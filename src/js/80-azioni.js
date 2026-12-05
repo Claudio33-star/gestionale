@@ -1,0 +1,143 @@
+/* ----- Azioni ----- */
+async function importaTabelle(files) {
+  for (const f of files) {
+    let r = null;
+    try { r = G.leggiTabella(f.name, await f.text()); } catch (e) { r = null; }
+    if (!r) { toast('Non riconosco il file ' + f.name + '.'); continue; }
+    if (r.tipo === 'tipi') { toast('La tabella dei tipi di alloggiato non serve: è già inclusa.'); continue; }
+    const pezzi = []; for (let i = 0; i < r.righe.length; i += 2000) pezzi.push(r.righe.slice(i, i + 2000));
+    let ok = true;
+    for (let i = 0; i < pezzi.length && ok; i++) ok = await salva('tabelle', r.tipo + '-' + i, { tipo: r.tipo, righe: pezzi[i].map(x => x.join('|')) });
+    for (const id of Object.keys(S.d.tabelle)) { const m = id.match(/^([a-z]+)-(\d+)$/); if (ok && m && m[1] === r.tipo && Number(m[2]) >= pezzi.length) await elimina('tabelle', id); }
+    if (ok) toast('Tabella ' + r.tipo + ': ' + r.righe.length + ' righe caricate.');
+  }
+  chiediRender();
+}
+async function segnaInviate(lista) {
+  const cancella = imp().cancellaDoc, ora = new Date().toISOString();
+  for (const p of lista) {
+    const cur = S.d.prenotazioni[p.id]; if (!cur) continue;
+    const doc = clona(cur); doc.schedineInviate = ora;
+    if (cancella) (doc.ospiti || []).forEach(o => { o.docNumero = ''; });
+    await salva('prenotazioni', p.id, doc);
+  }
+  toast(lista.length === 1 ? 'Segnata come inviata.' : lista.length + ' prenotazioni segnate come inviate.');
+}
+function confermaDue(btn, chiave) {
+  if (ui.conferma === chiave) { ui.conferma = ''; return true; }
+  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = 'Conferma eliminazione';
+  setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
+  return false;
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act, oggi = G.todayStr();
+  if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
+  else if (act === 'apri') apriPren(t.dataset.id);
+  else if (act === 'plan-prev') { ui.planStart = G.addDays(ui.planStart, -14); render(); }
+  else if (act === 'plan-next') { ui.planStart = G.addDays(ui.planStart, 14); render(); }
+  else if (act === 'plan-oggi') { ui.planStart = G.addDays(oggi, -2); render(); const sc = $('.plan-scroll'); if (sc) sc.scrollLeft = 0; }
+  else if (act === 'filtro') { ui.filtro = t.dataset.v; render(); }
+  else if (act === 'vai-filtro') { ui.filtro = t.dataset.v; ui.cerca = ''; $('#cerca-g').value = ''; if (vistaCorrente() === 'prenotazioni') render(); else location.hash = '#prenotazioni'; }
+  else if (act === 'plan-zoom') { ui.planZoom = t.dataset.v; render(); }
+  else if (act === 'tema') { ui.tema = t.dataset.v; try { localStorage.setItem('gestionale-tema', ui.tema); } catch (err) { /* la scelta vale fino alla chiusura della pagina */ } applicaTema(); render(); }
+  else if (act === 'sync-ora') sincronizza(true);
+  else if (act === 'esci') esci();
+  else if (act === 'acc-crea') suAccesso('crea');
+  else if (act === 'acc-reset') suAccesso('reset');
+  else if (act === 'pulizia') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await salva('prenotazioni', t.dataset.id, { ...cur, puliziaFatta: t.checked }); }
+  else if (act === 'sch-inviata') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await segnaInviate([{ id: t.dataset.id }]); }
+  else if (act === 'sch-scarica' || act === 'sch-copia' || act === 'sch-segna') {
+    const dati = schedineDati(ui.sch.str, ui.sch.data), testo = dati.righe.join('\r\n');
+    if (act === 'sch-segna') await segnaInviate(dati.pronte);
+    else if (act === 'sch-copia') { try { await navigator.clipboard.writeText(testo); toast('Testo copiato: incollalo in un file .txt.'); } catch (err) { toast('Il browser non permette la copia: usa Scarica il file.'); } }
+    else if (S.dl) { try { await S.dl.save({ filename: 'schedine-' + ui.sch.data + '.txt', data: testo }); toast('File salvato.'); } catch (err) { if (!err || err.code !== 'declined') toast('Non riesco a salvare il file qui: usa Copia il testo.'); } }
+  }
+  else if (act === 'ev-add') {
+    const nome = $('#ev-nome').value.trim(), dal = $('#ev-dal').value, al = $('#ev-al').value, perc = Number($('#ev-perc').value) || 0;
+    if (!nome || !dal || !al || al < dal) { toast('Servono nome, data di inizio e data di fine, non prima dell\'inizio.'); return; }
+    await salva('eventi', nuovoId('eventi'), { nome, dal, al, perc }); render();
+  }
+  else if (act === 'str-add') { const nome = $('#str-nome').value.trim(); if (!nome) { toast('Scrivi il nome della struttura.'); return; } await salva('strutture', nuovoId('strutture'), { nome, tassa: 0, ordine: struttureOrd().length + 1 }); render(); }
+  else if (act === 'un-add') {
+    const nome = $('#un-nome').value.trim(), strutturaId = $('#un-str').value, posti = Number($('#un-posti').value) || 2;
+    if (!nome || !strutturaId) { toast('Servono il nome dell\'unità e una struttura.'); return; }
+    await salva('unita', nuovoId('unita'), { nome, strutturaId, posti, prezzoBase: 0, ordine: arr('unita').filter(u => u.strutturaId === strutturaId).length + 1, attiva: true }); render();
+  }
+  else if (act === 'elimina') { if (confermaDue(t, t.dataset.coll + ':' + t.dataset.id)) { await elimina(t.dataset.coll, t.dataset.id); render(); } }
+  else if (act === 'dlg-chiudi') chiudiDlg();
+  else if (act === 'dlg-elimina') { if (draft && draft.id && confermaDue(t, 'pren:' + draft.id)) { const id = draft.id; chiudiDlg(); if (await elimina('prenotazioni', id)) toast('Prenotazione eliminata.'); } }
+  else if (act === 'calcola') {
+    if (!draft) return; const u = S.d.unita[draft.unitaId], im = imp(), ev = arr('eventi'); let tot = 0, senza = false;
+    if (!(draft.arrivo && draft.partenza && draft.partenza > draft.arrivo)) { toast('Imposta prima arrivo e partenza.'); return; }
+    for (let g = draft.arrivo; g < draft.partenza; g = G.addDays(g, 1)) { const p = G.prezzoNotte(u, g, im, ev, oggi); if (!p) senza = true; tot += p; }
+    if (senza) { toast('Questa unità non ha un prezzo base: impostalo in Prezzi.'); return; }
+    draft.totale = tot; $('#b-tot').value = tot; aggiornaCalcoli();
+  }
+  else if (act === 'osp-add') {
+    if (!draft) return; const n = draft.ospiti.length;
+    if (n === 1 && draft.ospiti[0].tipo === '16') draft.ospiti[0].tipo = '17';
+    draft.ospiti.push({ tipo: n ? '19' : '16', cognome: '', nome: '', sesso: '', nascita: '', natoItalia: true });
+    draftAperti.add(n); $('#dlg-ospiti').innerHTML = ospitiHtml();
+  }
+  else if (act === 'osp-del') {
+    if (!draft) return; draft.ospiti.splice(Number(t.dataset.i), 1); draftAperti = new Set();
+    if (draft.ospiti.length === 1 && G.CAPI.includes(draft.ospiti[0].tipo)) draft.ospiti[0].tipo = '16';
+    $('#dlg-ospiti').innerHTML = ospitiHtml();
+  }
+});
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest && e.target.closest('.sugg button'); if (!b || !draft) return;
+  e.preventDefault();
+  const input = b.closest('.pick').querySelector('input'), o = draft.ospiti[Number(input.dataset.g)]; if (!o) return;
+  o[input.dataset.f] = { c: b.dataset.c, d: b.dataset.d, p: b.dataset.p };
+  input.value = b.dataset.d + (b.dataset.p ? ' (' + b.dataset.p + ')' : ''); input.classList.add('cod-ok');
+  b.closest('.sugg').hidden = true;
+  const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
+});
+document.addEventListener('focusout', e => {
+  if (e.target.dataset && e.target.dataset.pick) { const box = e.target.parentElement.querySelector('.sugg'); setTimeout(() => { if (box) box.hidden = true; }, 150); }
+  if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); }
+});
+document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'sync-link') { ui.linkAperti = d.open; return; } if (d.classList && d.classList.contains('osp')) { const i = Number(d.dataset.i); if (d.open) draftAperti.add(i); else draftAperti.delete(i); } }, true);
+document.addEventListener('input', e => {
+  const c = e.target;
+  if (c.id === 'cerca' || c.id === 'cerca-g') {
+    ui.cerca = c.value;
+    if (c.id === 'cerca') $('#cerca-g').value = c.value;
+    else if (vistaCorrente() !== 'prenotazioni') { if (c.value) { ui.filtro = 'tutte'; location.hash = '#prenotazioni'; } return; }
+    else if (c.value && ui.filtro !== 'tutte') { ui.filtro = 'tutte'; render(); return; }
+    const tb = $('#pren-body'); if (tb) tb.innerHTML = prenRighe(); return;
+  }
+  suCampo(e, false);
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
+  if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
+  if (t.id === 'tab-file') { const fs = Array.from(t.files || []); t.value = ''; await importaTabelle(fs); return; }
+  if (t.dataset && t.dataset.edit) {
+    const [c, id, f] = t.dataset.edit.split(':'), cur = { ...(S.d[c][id] || {}) };
+    cur[f] = t.type === 'checkbox' ? t.checked : t.dataset.type === 'num' ? (Number(String(t.value).replace(',', '.')) || 0) : t.value.trim();
+    if (f === 'nome' && !cur[f]) { toast('Il nome non può essere vuoto.'); render(); return; }
+    if ((f === 'icalBooking' || f === 'icalAirbnb') && cur[f] && !G.linkValido(cur[f], f === 'icalBooking' ? 'booking' : 'airbnb')) { toast('Questo non sembra un link calendario di ' + (f === 'icalBooking' ? 'Booking' : 'Airbnb') + '.'); render(); return; }
+    await salva(c, id, cur); return;
+  }
+  suCampo(e, true);
+});
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : 'entra'); });
+$('#dlg').addEventListener('close', () => { draft = null; $('#dlg').innerHTML = ''; });
+window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
+$('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
+/* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */
+function applicaTema() {
+  const r = document.documentElement, host = r.dataset.theme;
+  const chiaro = ui.tema === 'light' || (ui.tema === 'auto' && (host === 'light' || (host !== 'dark' && !matchMedia('(prefers-color-scheme: dark)').matches)));
+  if (chiaro) r.dataset.aspetto = 'chiaro'; else delete r.dataset.aspetto;
+}
+new MutationObserver(applicaTema).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applicaTema);
+applicaTema();
+avvia();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

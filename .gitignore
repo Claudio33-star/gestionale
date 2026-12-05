@@ -1,0 +1,6 @@
+# Schermate prodotte dalle prove
+test/esiti/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store

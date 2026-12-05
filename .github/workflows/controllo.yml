@@ -1,0 +1,35 @@
+# A ogni modifica: ricostruisce l'app dai sorgenti e lancia le prove veloci.
+# Sul ramo main, se docs/ non era allineata ai sorgenti, la aggiorna (docs/ è la cartella che GitHub Pages pubblica).
+name: Controllo
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: controllo-${{ github.ref }}
+jobs:
+  controllo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica l'archivio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" lavoro
+      - name: Costruisce e lancia le prove veloci
+        working-directory: lavoro
+        run: sh prove.sh --senza-browser
+      - name: Aggiorna docs/ se serve (solo su main)
+        if: github.ref == 'refs/heads/main'
+        working-directory: lavoro
+        run: |
+          git add -A docs
+          if git diff --cached --quiet; then
+            echo "docs/ è già allineata ai sorgenti"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet -m "Ricostruisce docs/ dai sorgenti"
+            git push --quiet
+          fi

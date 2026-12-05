@@ -1,0 +1,13 @@
+/* Tiene in memoria l'app perché si apra subito, anche con poca rete. I dati non passano mai di qui. */
+const NOME = 'gestionale-versione-5';
+const GUSCIO = ['./', 'manifest.webmanifest', 'icona-192.png', 'icona-180.png'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(NOME).then(c => c.addAll(GUSCIO)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== NOME).map(n => caches.delete(n)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET') return;
+  const nostro = u.origin === location.origin, libreria = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname);
+  if (!nostro && !libreria) return;
+  if (r.mode === 'navigate') { e.respondWith(fetch(r).then(x => { const copia = x.clone(); caches.open(NOME).then(c => c.put('./', copia)); return x; }).catch(() => caches.match('./'))); return; }
+  e.respondWith(caches.match(r).then(m => { const rete = fetch(r).then(x => { if (x.ok || x.type === 'opaque') { const copia = x.clone(); caches.open(NOME).then(c => c.put(r, copia)); } return x; }).catch(() => m); return m || rete; }));
+});
