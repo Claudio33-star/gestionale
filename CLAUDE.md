@@ -128,8 +128,21 @@ Il sito è la cartella `docs/` del ramo `main`. Non esiste un ambiente di prova 
 
 1. `./prove.sh` finisce con `TUTTE LE PROVE SUPERATE`.
 2. Se la modifica si vede nell'app, alza il numero in `VERSIONE` (`src/js/50-interfaccia.js`) e in `NOME` (`src/statici/sw.js`), poi ricostruisci.
-3. Porta su `main` i sorgenti e `docs/` insieme. Se la sessione può scrivere solo sul proprio ramo, apri la pull request e uniscila tu: non lasciarla in attesa del proprietario.
-4. Controlla su GitHub che il flusso "Controllo" sia verde. Dopo un minuto apri l'app e verifica il numero di versione.
+3. Porta su `main` i sorgenti e `docs/` insieme, passando da un ramo e da una richiesta di unione che unisci tu stesso. Non lasciarla in attesa del proprietario.
+4. Controlla che il flusso "Controllo" sia verde su `main` (`gh run list --limit 3`). Dopo un minuto apri l'app e verifica il numero di versione.
+
+I comandi, provati il 5 dicembre 2026 da una sessione di Claude Code nel cloud:
+
+```
+git checkout -b claude/<nome-breve>
+git commit ...
+git -c push.negotiate=true push -u origin claude/<nome-breve>
+gh run list --limit 3                    # aspetta che "Controllo" sul ramo sia verde
+gh api repos/Claudio33-star/gestionale/pulls -f title='<titolo>' -f head='claude/<nome-breve>' -f base='main' -F body=@<file con il testo>
+gh api -X PUT repos/Claudio33-star/gestionale/pulls/<numero>/merge -f merge_method=rebase
+```
+
+`gh pr create` e `gh pr merge` in queste sessioni non funzionano (usano GraphQL, che non è disponibile): servono le chiamate `gh api` qui sopra.
 
 Il flusso "Controllo" (`.github/workflows/controllo.yml`) rilancia le prove veloci a ogni modifica e, su `main`, riallinea `docs/` se qualcuno l'ha dimenticata.
 
