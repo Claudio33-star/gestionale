@@ -154,14 +154,16 @@ Si usano gli strumenti del connettore Supabase, sul progetto `cgfiwegaleixldezwb
 - **Funzione**: pubblica `supabase/functions/sync-portali/index.ts` con `deploy_edge_function` (nome `sync-portali`, controllo JWT spento). La versione online è la 1, caricata da questo file il 2 dicembre 2026.
 - **Persone abilitate**: `insert into riservato.membri (email) values ('...')`, tutto minuscolo. Con l'invio predefinito, Supabase manda le email di conferma solo agli indirizzi del gruppo che gestisce il progetto, al massimo due l'ora.
 - Le istruzioni che cancellano chiedono una conferma al proprietario.
+- **Tabelle di Alloggiati Web**: sono pubbliche, senza accesso, su `https://alloggiatiweb.poliziadistato.it/PortaleAlloggiati/Tabelle.aspx` (i file sono `ashx/Download.ashx?ID=0&N=COMUNI`, `ID=1&N=STATI`, `ID=2&N=DOCUMENTI`). Hanno le virgole, l'intestazione `Codice,Descrizione,Provincia,DataFineVal` e gli a capo di Windows. Caricate il 5 dicembre 2026: 11.294 comuni (3.396 cessati), 236 stati, 95 documenti, nelle schede `comuni-0`…`comuni-5`, `stati-0` e `documenti-0`, identiche a quelle che scriverebbe `importaTabelle`. Da una sessione nel cloud il portale non si raggiunge: le ha scaricate il database con `net.http_get` e una `insert` le ha divise in pezzi da 2000 righe. Il proprietario può anche importarle dalla sezione Schedine.
 
 ## Stato e cose da fare
 
 Aggiorna questo elenco quando chiudi o scopri qualcosa.
 
 - **"Password dimenticata" non funziona ancora.** Nel pannello di Supabase (Authentication, URL Configuration) vanno messi l'indirizzo dell'app come "Site URL" e tra i "Redirect URLs". Dal connettore non si può: serve che il proprietario entri nel pannello.
-- **Tabelle di Alloggiati Web non caricate**: senza, il file delle schedine non si può creare. Si importano dalla sezione Schedine.
-- **Prezzi base e tassa di soggiorno sono a zero**: vanno decisi con il proprietario.
+- **Tassa di soggiorno impostata il 5 dicembre 2026**: 3,50 € a persona a notte per il palazzo e per Salita Fontana del Ferro, massimo 4 notti. È la tariffa delle locazioni turistiche del Comune di Verona (in vigore dal 1 luglio 2024, confermata per il 2026; non pagano i minori di 15 anni). Resta da confermare con il proprietario la categoria del palazzo: se in Comune è registrato come B&B o altra struttura classificata, la tariffa va da 2 a 5 €. Teatro Romano resta a zero finché non apre.
+- **Prezzi base a zero**: vanno decisi con il proprietario, partendo dai prezzi caricati su Booking.
+- **Comuni cessati**: la tabella ufficiale ha la data di fine validità, che `leggiTabella` scarta. Ci sono 13 comuni con lo stesso nome e la stessa provincia, uno cessato e uno attuale (per esempio Bellagio), che nella scelta non si distinguono. Conviene conservare la data, mostrarla e proporre per primo il comune valido alla data di nascita.
 - **Prenotazioni di Booking da completare** (nome e importo): il calendario non li porta.
 - **Un solo accesso**, quello del proprietario. Un secondo accesso richiede di aggiungere la persona all'elenco e di farle arrivare l'email di conferma.
 - **Registrazioni**: quando tutti sono entrati, conviene chiuderle dal pannello di Supabase.
