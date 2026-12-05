@@ -5,7 +5,8 @@ Uso: python3 test/flussi.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, Esito
+from _base import servi, apri_browser, nuova_pagina, Esito, ESITI
+ESITI.mkdir(exist_ok=True)
 page_url = servi()
 t = datetime.date.today()
 d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
@@ -22,7 +23,7 @@ data = {
    'f': {'unitaId': 'f1', 'arrivo': d(4), 'partenza': d(6), 'referente': 'Occupata su Booking', 'adulti': 2, 'bambini': 0, 'canale': 'booking', 'totale': 0, 'stato': 'confermata', 'pagato': False, 'ospiti': [], 'sync': {'canale': 'booking', 'auto': True, 'daCompletare': True}},
    'g': {'unitaId': 'p2', 'arrivo': d(-20), 'partenza': d(-17), 'referente': 'PROVA Passata', 'adulti': 2, 'bambini': 0, 'canale': 'diretto', 'totale': 300, 'stato': 'confermata', 'pagato': True, 'ospiti': [], 'puliziaFatta': True, 'schedineInviate': 'x'}},
  'eventi': {'e1': {'nome': 'Periodo di prova', 'dal': d(6), 'al': d(9), 'perc': 30}},
- 'impostazioni': {'generale': {'weekendPerc': 10}}, 'tabelle': {'comuni-0': {'tipo': 'comuni', 'righe': ['111111111|VERONA|VR', '111111112|VERONELLA|VR']}, 'stati-0': {'tipo': 'stati', 'righe': ['222222222|ITALIA|']}, 'documenti-0': {'tipo': 'documenti', 'righe': ['ABCDE|DOCUMENTO DI PROVA|']}}}
+ 'impostazioni': {'generale': {'weekendPerc': 10}}, 'tabelle': {'comuni-0': {'tipo': 'comuni', 'righe': ['111111111|VERONA|VR', '111111112|VERONELLA|VR', '111111113|PAESE VECCHIO|VR|1975-12-31', '111111114|PAESE NUOVO|MI|1992-03-05', '111111115|PAESE NUOVO|LO']}, 'stati-0': {'tipo': 'stati', 'righe': ['222222222|ITALIA|', '222222223|ITALIA DI PROVA||1993-01-01']}, 'documenti-0': {'tipo': 'documenti', 'righe': ['ABCDE|DOCUMENTO DI PROVA|']}}}
 E = Esito(); ok = E.ok
 # Senza indirizzo del database l'app lavora in locale; i dati di prova vengono messi nella memoria del browser prima dell'avvio.
 LOCALE = "window.__GESTIONALE_CONFIG = { url: '', key: '' };"
@@ -77,6 +78,27 @@ with sync_playwright() as p:
     ok(pg.locator('.sugg button').count() == 2, 'ospite: suggerimenti dei comuni')
     pg.dispatch_event('.sugg button >> nth=0', 'pointerdown'); w(150)
     ok(pg.input_value('#o0-comuneNascita') == 'VERONA (VR)', 'ospite: comune scelto')
+    # comuni e stati cessati: valgono solo per chi è nato entro la data di fine (l'ospite di prova è nato il 1° gennaio 1980)
+    vis = '.sugg:visible button'
+    pg.fill('#o0-comuneNascita', 'paese'); w(200)
+    ok(pg.locator(vis).count() == 2 and 'PAESE NUOVO (MI)' in pg.inner_text(vis + ' >> nth=0') and 'Nati entro il 05/03/1992' in pg.inner_text(vis + ' >> nth=0') and 'PAESE NUOVO (LO)' in pg.inner_text(vis + ' >> nth=1'),
+       'comuni cessati: prima quello valido alla nascita, nascosto quello cessato prima', pg.inner_text('.sugg:visible').replace('\n', ' | '))
+    pg.screenshot(path=str(ESITI / 'comuni-cessati.png'))
+    pg.dispatch_event(vis + ' >> nth=0', 'pointerdown'); w(150)
+    ok(pg.evaluate("draft.ospiti[0].comuneNascita.fine") == '1992-03-05' and pg.input_value('#o0-comuneNascita') == 'PAESE NUOVO (MI)', 'comuni cessati: la data di fine resta nella scheda')
+    pg.fill('#o0-nascita', '1995-06-01'); w(150)
+    ok(pg.evaluate("G.schedinaRiga(draft.ospiti[0], draft.arrivo, 1, codItalia()).errori.includes('comune di nascita valido alla data di nascita')"), 'comuni cessati: se la data di nascita cambia, la schedina segnala il comune non più valido')
+    pg.fill('#o0-comuneNascita', 'paese'); w(200)
+    ok(pg.locator(vis).count() == 1 and 'PAESE NUOVO (LO)' in pg.inner_text(vis), 'comuni cessati: per chi è nato dopo resta solo quello attuale', pg.inner_text('.sugg:visible').replace('\n', ' | '))
+    pg.fill('#o0-cittadinanza', 'ital'); w(200)
+    ok(pg.locator(vis).count() == 1 and pg.inner_text(vis) == 'ITALIA', 'cittadinanza: gli stati cessati non vengono proposti', pg.inner_text('.sugg:visible').replace('\n', ' | '))
+    pg.fill('#o0-docLuogo', 'paese'); w(200)
+    ok(pg.locator(vis).count() == 3 and 'PAESE NUOVO (LO)' in pg.inner_text(vis + ' >> nth=0') and 'Cessato il 05/03/1992' in pg.inner_text(vis + ' >> nth=1') and 'PAESE VECCHIO' in pg.inner_text(vis + ' >> nth=2'),
+       'rilascio del documento: prima gli attuali, poi i cessati con la data', pg.inner_text('.sugg:visible').replace('\n', ' | '))
+    pg.fill('#o0-docLuogo', ''); pg.fill('#o0-cittadinanza', ''); pg.fill('#o0-nascita', '1980-01-01'); w(100)
+    pg.fill('#o0-comuneNascita', 'vero'); w(200)
+    pg.dispatch_event(vis + ' >> nth=0', 'pointerdown'); w(150)
+    ok(pg.input_value('#o0-comuneNascita') == 'VERONA (VR)' and pg.evaluate("draft.ospiti[0].comuneNascita.fine === undefined"), 'ospite: di nuovo Verona, senza data di fine')
     pg.fill('#b-ad', '3'); w(150)
     ok(pg.inner_text('#r-ospiti') == '3', 'riepilogo: gli ospiti si aggiornano mentre scrivi')
     pg.fill('#b-ad', '2'); w(100)

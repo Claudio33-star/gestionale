@@ -108,10 +108,20 @@ function aggiornaCalcoli() {
 function mostraSugg(input) {
   const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg'), q = G.normNome(input.value);
   if (!q || !tab.length) { box.hidden = true; return; }
+  /* Comuni e stati cessati hanno una data di fine validità (quarta voce della riga). Per la nascita valgono solo se l'ospite è nato
+     entro quella data, e allora vengono prima; per la cittadinanza non valgono più; per il rilascio del documento restano in fondo. */
+  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {};
+  const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? G.todayStr() : nascita ? (o.nascita || '') : '';
   const a = [], b = [];
-  for (const r of tab) { if (r[1].startsWith(q)) { a.push(r); if (a.length >= 8) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r); }
-  const res = a.concat(b).slice(0, 8);
-  box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}</button>`).join('') || '<div>Nessun risultato</div>';
+  for (const r of tab) {
+    if (rif && r[3] && r[3] < rif) continue;
+    if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r);
+  }
+  const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
+  const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
+  const res = a.sort(ordine).concat(b.sort(ordine)).slice(0, 8);
+  const nota = r => r[3] ? `<span class="nota">${nascita ? 'Nati entro il ' : 'Cessato il '}${esc(G.itDate(r[3]))}</span>` : '';
+  box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}" data-x="${esc(r[3] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}${nota(r)}</button>`).join('') || '<div>Nessun risultato</div>';
   box.hidden = false;
 }
 function suCampo(e, cambio) {

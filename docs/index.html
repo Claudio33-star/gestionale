@@ -506,6 +506,7 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 .sugg[hidden]{display:none}
 .sugg button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;cursor:pointer;font-size:14px}
 .sugg button:hover{background:var(--hover)}
+.sugg button .nota{display:block;margin-top:2px;font-size:12px;line-height:1.3;color:var(--muted)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #toast.on{opacity:1;transform:translateX(-50%)}
@@ -733,14 +734,20 @@ const G = (() => {
     if (!['1', '2'].includes(o.sesso)) errori.push('sesso');
     if (!itDate(o.nascita)) errori.push('data di nascita');
     let comune = ' '.repeat(9), prov = '  ', stato = '';
+    /* Un comune o uno stato cessato vale solo per chi è nato entro la sua data di fine validità. */
+    const dopoLaFine = l => /^\d{4}-\d{2}-\d{2}$/.test(l.fine || '') && /^\d{4}-\d{2}-\d{2}$/.test(o.nascita || '') && o.nascita > l.fine;
     if (o.natoItalia !== false) {
       const c = o.comuneNascita || {};
-      if (/^\d{9}$/.test(c.c || '')) comune = c.c; else errori.push('comune di nascita');
+      if (!/^\d{9}$/.test(c.c || '')) errori.push('comune di nascita');
+      else if (dopoLaFine(c)) errori.push('comune di nascita valido alla data di nascita');
+      else comune = c.c;
       if (/^[A-Z]{2}$/.test(c.p || '')) prov = c.p; else errori.push('provincia di nascita');
       if (/^\d{9}$/.test(codItalia || '')) stato = codItalia; else errori.push('tabella Stati non caricata');
     } else {
       const s = o.statoNascita || {};
-      if (/^\d{9}$/.test(s.c || '')) stato = s.c; else errori.push('stato di nascita');
+      if (!/^\d{9}$/.test(s.c || '')) errori.push('stato di nascita');
+      else if (dopoLaFine(s)) errori.push('stato di nascita valido alla data di nascita');
+      else stato = s.c;
     }
     const citt = (o.cittadinanza || {}).c || '';
     if (!/^\d{9}$/.test(citt)) errori.push('cittadinanza');
@@ -772,7 +779,8 @@ const G = (() => {
     if (!tipo) {
       const nove = rows.filter(r => r.some(x => /^\d{9}$/.test(x)));
       if (nove.length > rows.length * 0.6) {
-        const conProv = nove.filter(r => r.some(x => /^[A-Za-z]{2}$/.test(x))).length;
+        /* Nel file ufficiale degli stati la colonna della provincia vale sempre ES: non è una provincia. */
+        const conProv = nove.filter(r => r.some(x => /^[A-Za-z]{2}$/.test(x) && x.toUpperCase() !== 'ES')).length;
         tipo = conProv > nove.length * 0.6 ? 'comuni' : 'stati';
       } else if (rows.filter(r => /^[A-Z0-9]{5}$/.test(r[0] || '')).length > rows.length * 0.5) tipo = 'documenti';
     }
@@ -787,7 +795,10 @@ const G = (() => {
       if (!lett.length) continue;
       let p = '';
       if (tipo === 'comuni') { const pv = lett.slice(1).find(q => /^[A-Za-z]{2}$/.test(q.x)); if (pv) p = pv.x.toUpperCase(); }
-      out.push([r[ci], pulisci(lett[0].x), p]);
+      const riga = [r[ci], pulisci(lett[0].x), p];
+      /* Comuni e stati cessati hanno la data di fine validità (gg/mm/aaaa): la conservo come quarta voce, AAAA-MM-GG. */
+      if (tipo !== 'documenti') { const f = r.map(x => /^(\d{2})\/(\d{2})\/(\d{4})(\s|$)/.exec(x)).find(Boolean); if (f) riga.push(f[3] + '-' + f[2] + '-' + f[1]); }
+      out.push(riga);
     }
     return out.length ? { tipo, righe: out } : null;
   }
@@ -1237,7 +1248,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 5';
+const VERSIONE = 'Versione 6';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -1729,10 +1740,20 @@ function aggiornaCalcoli() {
 function mostraSugg(input) {
   const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg'), q = G.normNome(input.value);
   if (!q || !tab.length) { box.hidden = true; return; }
+  /* Comuni e stati cessati hanno una data di fine validità (quarta voce della riga). Per la nascita valgono solo se l'ospite è nato
+     entro quella data, e allora vengono prima; per la cittadinanza non valgono più; per il rilascio del documento restano in fondo. */
+  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {};
+  const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? G.todayStr() : nascita ? (o.nascita || '') : '';
   const a = [], b = [];
-  for (const r of tab) { if (r[1].startsWith(q)) { a.push(r); if (a.length >= 8) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r); }
-  const res = a.concat(b).slice(0, 8);
-  box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}</button>`).join('') || '<div>Nessun risultato</div>';
+  for (const r of tab) {
+    if (rif && r[3] && r[3] < rif) continue;
+    if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r);
+  }
+  const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
+  const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
+  const res = a.sort(ordine).concat(b.sort(ordine)).slice(0, 8);
+  const nota = r => r[3] ? `<span class="nota">${nascita ? 'Nati entro il ' : 'Cessato il '}${esc(G.itDate(r[3]))}</span>` : '';
+  box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}" data-x="${esc(r[3] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}${nota(r)}</button>`).join('') || '<div>Nessun risultato</div>';
   box.hidden = false;
 }
 function suCampo(e, cambio) {
@@ -1861,6 +1882,7 @@ document.addEventListener('pointerdown', e => {
   e.preventDefault();
   const input = b.closest('.pick').querySelector('input'), o = draft.ospiti[Number(input.dataset.g)]; if (!o) return;
   o[input.dataset.f] = { c: b.dataset.c, d: b.dataset.d, p: b.dataset.p };
+  if (b.dataset.x) o[input.dataset.f].fine = b.dataset.x;
   input.value = b.dataset.d + (b.dataset.p ? ' (' + b.dataset.p + ')' : ''); input.classList.add('cod-ok');
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);

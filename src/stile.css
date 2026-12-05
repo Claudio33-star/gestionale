@@ -484,6 +484,7 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 .sugg[hidden]{display:none}
 .sugg button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;cursor:pointer;font-size:14px}
 .sugg button:hover{background:var(--hover)}
+.sugg button .nota{display:block;margin-top:2px;font-size:12px;line-height:1.3;color:var(--muted)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #toast.on{opacity:1;transform:translateX(-50%)}
