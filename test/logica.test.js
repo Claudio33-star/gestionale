@@ -70,6 +70,16 @@ const td = G.leggiTabella('documenti.csv', 'Codice;Descrizione\nABCDE;DOCUMENTO 
 ok(td.tipo === 'documenti' && td.righe.length === 2 && td.righe[1][0] === 'FGHIJ', 'documenti');
 ok(G.leggiTabella('tipi_alloggiato.csv', '16;OSPITE SINGOLO').tipo === 'tipi', 'tipi alloggiato ignorati');
 ok(G.leggiTabella('boh.csv', 'ciao;mondo') === null, 'file non riconosciuto');
+// il formato vero dei file del portale Alloggiati Web (5 dicembre 2026): virgole, intestazione, a capo di Windows, data di fine validità
+const cu = G.leggiTabella('COMUNI.csv', 'Codice,Descrizione,Provincia,DataFineVal\r\n405028001,ABANO TERME,PD,\r\n403015699,ABBADIA CERRETO,MI,05/03/1992 00:00:00\r\n403098001,ABBADIA CERRETO,LO,\r\n');
+ok(cu.tipo === 'comuni' && cu.righe.map(r => r.join('|')).join(' ') === '405028001|ABANO TERME|PD 403015699|ABBADIA CERRETO|MI 403098001|ABBADIA CERRETO|LO', 'comuni nel formato ufficiale');
+const su = G.leggiTabella('STATI.csv', 'Codice,Descrizione,Provincia,DataFineVal\r\n100000100,ITALIA,ES,\r\n100000201,ALBANIA,ES,\r\n');
+ok(su.tipo === 'stati' && su.righe.map(r => r.join('|')).join(' ') === '100000100|ITALIA| 100000201|ALBANIA|', 'stati nel formato ufficiale: la sigla ES non diventa una provincia');
+const du = G.leggiTabella('DOCUMENTI.csv', "Codice,Descrizione\r\nIDENT,CARTA DI IDENTITA'\r\nPASOR,PASSAPORTO ORDINARIO\r\n");
+ok(du.tipo === 'documenti' && du.righe.map(r => r.join('|')).join(' ') === "IDENT|CARTA DI IDENTITA'| PASOR|PASSAPORTO ORDINARIO|", 'documenti nel formato ufficiale');
+ok(G.leggiTabella('TIPO_ALLOGGIATO.csv', 'Codice,Descrizione\r\n16,OSPITE SINGOLO\r\n17,CAPO FAMIGLIA\r\n').tipo === 'tipi', 'tipi alloggiato nel formato ufficiale: ignorati');
+const vera = G.schedinaRiga({ tipo: '16', cognome: 'Prova', nome: 'Uno', sesso: '1', nascita: '1980-05-17', comuneNascita: { c: '405023091', d: 'VERONA', p: 'VR' }, cittadinanza: { c: '100000100', d: 'ITALIA' }, docTipo: 'IDELE', docNumero: 'CA00000AA', docLuogo: { c: '405023091', d: 'VERONA', p: 'VR' } }, '2026-12-05', 2, '100000100');
+ok(vera.ok && vera.riga.slice(105, 134) === '405023091VR100000100100000100' && vera.riga.slice(134, 139) === 'IDELE', 'schedina con i codici veri di Verona e dell\'Italia');
 
 // calendari iCal
 ok(G.linkValido('https://ical.booking.com/v1/export?t=abc', 'booking') && !G.linkValido('http://ical.booking.com/x', 'booking'), 'link Booking: solo https');
