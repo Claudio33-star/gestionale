@@ -156,29 +156,45 @@ const G = (() => {
     }
     return out;
   }
-  /* Decide cosa fare con gli eventi di un calendario: quali prenotazioni creare, ripristinare o annullare. Non scrive nulla. */
+  /* Decide cosa fare con gli eventi di un calendario: quali prenotazioni creare, ripristinare o annullare. Non scrive nulla.
+     Un calendario dice solo quali notti sono occupate. Booking unisce in un blocco solo le prenotazioni attaccate, ci mette anche le date
+     chiuse a mano e ogni giorno toglie le notti passate: per questo si ragiona per notti e non per blocchi. */
   function pianoSync(unitaId, canale, eventi, tutte, oggi, ora) {
     const mie = tutte.filter(p => p.unitaId === unitaId), attive = mie.filter(p => p.stato !== 'cancellata');
     /* Fuori dal conto: i blocchi "non disponibile" di Airbnb e le chiusure lunghe o lontanissime (per esempio la fine del calendario prenotabile su Booking), che non sono prenotazioni. */
     const lontano = addDays(oggi, 450);
-    const validi = eventi.filter(e => e.al > oggi && !(canale === 'airbnb' && /not available/i.test(e.titolo || '')) && e.dal <= lontano && diffDays(e.dal, e.al) <= 60);
+    const futuri = eventi.filter(e => e.al > oggi && !(canale === 'airbnb' && /not available/i.test(e.titolo || '')));
+    const validi = futuri.filter(e => e.dal <= lontano && diffDays(e.dal, e.al) <= 60);
     const piano = { crea: [], ripristina: [], annulla: [], saltati: 0, sovrapposte: 0, avviso: '', ignorati: eventi.filter(e => e.al > oggi).length - validi.length };
-    const coppie = new Set(validi.map(e => e.dal + '|' + e.al));
+    const coperta = n => attive.some(p => p.arrivo <= n && n < p.partenza);
     for (const e of validi) {
-      const id = 'ic-' + canale + '-' + unitaId + '-' + e.dal + '-' + e.al, gia = mie.find(p => p.id === id);
-      if (gia) { if (gia.stato === 'cancellata' && gia.sync && gia.sync.sparita) piano.ripristina.push(id); continue; }
-      if (piano.crea.some(c => c.id === id)) continue;
-      if (attive.some(p => p.arrivo <= e.dal && p.partenza >= e.al)) { piano.saltati++; continue; }
-      if (attive.some(p => p.arrivo < e.al && e.dal < p.partenza)) piano.sovrapposte++;
-      const cod = (String(e.descr || '').match(/details\/([A-Z0-9]{6,})/i) || [])[1] || '', tel = (String(e.descr || '').match(/Last 4 Digits\)?:?\s*(\d{4})/i) || [])[1] || '';
-      piano.crea.push({ id, doc: {
-        unitaId, arrivo: e.dal, partenza: e.al, stato: 'confermata', canale,
-        referente: canale === 'airbnb' ? 'Airbnb ' + (cod || 'prenotazione') : 'Occupata su Booking',
-        telefono: '', email: '', adulti: 0, bambini: 0, totale: 0, pagato: false,
-        note: 'Importata dal calendario di ' + (canale === 'airbnb' ? 'Airbnb' : 'Booking') + '.' + (tel ? ' Telefono dell\'ospite, ultime 4 cifre: ' + tel + '.' : ''),
-        ospiti: [], sync: { canale, auto: true, dal: e.dal, al: e.al, uid: e.uid || '', daCompletare: true }, creato: ora } });
+      /* Le notti del blocco che nessuna prenotazione copre, a tratti: serve una scheda nuova solo per quelle. */
+      const tratti = [];
+      for (let n = e.dal; n < e.al; n = addDays(n, 1)) {
+        if (coperta(n)) continue;
+        const ultimo = tratti[tratti.length - 1];
+        if (ultimo && ultimo.al === n) ultimo.al = addDays(n, 1); else tratti.push({ dal: n, al: addDays(n, 1) });
+      }
+      if (!tratti.length) { piano.saltati++; continue; }
+      if (tratti.length > 1 || tratti[0].dal !== e.dal || tratti[0].al !== e.al) piano.sovrapposte++;
+      for (const t of tratti) {
+        const id = 'ic-' + canale + '-' + unitaId + '-' + t.dal + '-' + t.al;
+        const gia = mie.find(p => p.id === id) || mie.find(p => p.stato === 'cancellata' && p.sync && p.sync.sparita && p.sync.canale === canale && p.arrivo === t.dal && p.partenza === t.al);
+        if (gia) { if (gia.stato === 'cancellata' && gia.sync && gia.sync.sparita && !piano.ripristina.includes(gia.id)) piano.ripristina.push(gia.id); continue; }
+        if (piano.crea.some(c => c.id === id)) continue;
+        const cod = (String(e.descr || '').match(/details\/([A-Z0-9]{6,})/i) || [])[1] || '', tel = (String(e.descr || '').match(/Last 4 Digits\)?:?\s*(\d{4})/i) || [])[1] || '';
+        piano.crea.push({ id, doc: {
+          unitaId, arrivo: t.dal, partenza: t.al, stato: 'confermata', canale,
+          referente: canale === 'airbnb' ? 'Airbnb ' + (cod || 'prenotazione') : 'Occupata su Booking',
+          telefono: '', email: '', adulti: 0, bambini: 0, totale: 0, pagato: false,
+          note: 'Importata dal calendario di ' + (canale === 'airbnb' ? 'Airbnb' : 'Booking') + '.' + (tel ? ' Telefono dell\'ospite, ultime 4 cifre: ' + tel + '.' : ''),
+          ospiti: [], sync: { canale, auto: true, dal: t.dal, al: t.al, uid: e.uid || '', daCompletare: true }, creato: ora } });
+      }
     }
-    const candidati = attive.filter(p => p.sync && p.sync.auto && p.sync.canale === canale && p.arrivo > oggi && p.arrivo === p.sync.dal && p.partenza === p.sync.al && !coppie.has(p.arrivo + '|' + p.partenza));
+    /* Si annulla una prenotazione arrivata da questo portale solo se deve ancora arrivare, nessuno le ha cambiato le date e tutte le sue notti sono tornate libere. */
+    const occupata = n => futuri.some(e => e.dal <= n && n < e.al);
+    const tuttaLibera = p => { for (let n = p.arrivo; n < p.partenza; n = addDays(n, 1)) if (occupata(n)) return false; return true; };
+    const candidati = attive.filter(p => p.sync && p.sync.auto && p.sync.canale === canale && p.arrivo > oggi && p.arrivo === p.sync.dal && p.partenza === p.sync.al && tuttaLibera(p));
     if (candidati.length >= 2 && validi.length === 0) piano.avviso = 'Il calendario risulta vuoto: non ho annullato nulla, controlla il link.';
     else piano.annulla = candidati.map(p => p.id);
     return piano;

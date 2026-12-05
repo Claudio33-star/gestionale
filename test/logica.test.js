@@ -130,6 +130,28 @@ ok(pl.ripristina.length === 1 && pl.crea.length === 1, 'riappare nel calendario:
 pl = G.pianoSync('u1', 'booking', book, [{ ...b2, stato: 'cancellata' }], '2026-12-01', ORA);
 ok(pl.ripristina.length === 0 && pl.crea.length === 1, 'cancellata a mano dall utente: non la riapro');
 
+// Booking unisce in un blocco solo le prenotazioni attaccate e ogni giorno toglie le notti passate: si ragiona per notti
+const blocco = (dal, al) => ({ dal, al, titolo: 'CLOSED - Not available', uid: 'x' });
+const daPortale = (id, canale, arrivo, partenza) => ({ id, unitaId: 'u1', arrivo, partenza, stato: 'confermata', canale, sync: { canale, auto: true, dal: arrivo, al: partenza } });
+const prima = { ...daPortale('ic-booking-u1-2026-12-07-2026-12-12', 'booking', '2026-12-07', '2026-12-09') }, seconda = daPortale('x9', 'booking', '2026-12-09', '2026-12-12');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-07', '2026-12-12')], [prima, seconda], '2026-12-01', ORA);
+ok(pl.crea.length === 0 && pl.annulla.length === 0 && pl.saltati === 1, 'blocco unico coperto da due prenotazioni di seguito: nessun doppione');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-08', '2026-12-12')], [prima, seconda], '2026-12-08', ORA);
+ok(pl.crea.length === 0 && pl.annulla.length === 0, 'blocco accorciato perche le prime notti sono passate: nessun doppione');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-07', '2026-12-14')], [prima, seconda], '2026-12-01', ORA);
+ok(pl.crea.length === 1 && pl.crea[0].id === 'ic-booking-u1-2026-12-12-2026-12-14' && pl.crea[0].doc.arrivo === '2026-12-12' && pl.crea[0].doc.sync.dal === '2026-12-12' && pl.annulla.length === 0 && pl.sovrapposte === 1, 'prenotazione nuova attaccata a un blocco: scheda solo per le notti nuove, le altre restano');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-07', '2026-12-09')], [prima, seconda], '2026-12-01', ORA);
+ok(pl.crea.length === 0 && pl.annulla.join() === 'x9', 'una delle due prenotazioni del blocco sparisce: annullata solo quella');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-07', '2026-12-11')], [prima, seconda], '2026-12-01', ORA);
+ok(pl.crea.length === 0 && pl.annulla.length === 0, 'soggiorno accorciato sul portale: restano notti occupate, non annullo');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-09', '2026-12-12')], [{ ...seconda, stato: 'cancellata', sync: { ...seconda.sync, sparita: '2026-12-01' } }], '2026-12-01', ORA);
+ok(pl.ripristina.join() === 'x9' && pl.crea.length === 0, 'riappare una prenotazione annullata che ha un identificativo suo: ripristinata, non doppiata');
+pl = G.pianoSync('u1', 'booking', [blocco('2026-12-10', '2026-12-13'), blocco('2026-12-15', '2026-12-18')], [{ id: 'm3', unitaId: 'u1', arrivo: '2026-12-16', partenza: '2026-12-20', stato: 'confermata' }], '2026-12-01', ORA);
+ok(pl.crea.length === 2 && pl.crea[1].doc.arrivo === '2026-12-15' && pl.crea[1].doc.partenza === '2026-12-16', 'blocco coperto solo in parte: scheda per la sola notte scoperta');
+const suAirbnb = daPortale('ic-airbnb-u1-2026-12-20-2026-12-22', 'airbnb', '2026-12-20', '2026-12-22');
+pl = G.pianoSync('u1', 'airbnb', evs, [creata, suAirbnb], '2026-12-01', ORA);
+ok(pl.annulla.join() === suAirbnb.id && pl.crea.length === 0, 'Airbnb: prenotazione sparita, le notti ora sono solo bloccate: annullata lo stesso');
+
 // dati reali: chiusura di fine calendario su Booking e blocco lungo su Airbnb
 const reali = G.leggiIcs('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261205\r\nDTEND;VALUE=DATE:20261206\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20271001\r\nDTEND;VALUE=DATE:20271005\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20280327\r\nDTEND;VALUE=DATE:20280601\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nEND:VCALENDAR');
 pl = G.pianoSync('u9', 'booking', reali, [], '2026-12-01', ORA);
