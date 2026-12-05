@@ -55,6 +55,24 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   ok(stato().includes('ic-booking-p1-D-D PROVA Modificata a mano confermata') && !docs.find(x => x.id.startsWith('ic-booking-p1')).data.sync.sparita, 'periodo ricomparso: ripristinata', stato());
   ok(stato().includes('vecchia PROVA Vecchia confermata'), 'le prenotazioni passate non vengono toccate');
 
+  // Booking unisce due prenotazioni attaccate in un blocco solo: chi usa l'app le separa in due schede.
+  const base = [[5, 8, 'CLOSED - Not available'], [10, 12, 'CLOSED - Not available'], [20, 23, 'CLOSED - Not available']];
+  feeds[B] = ics(base.concat([[30, 35, 'CLOSED - Not available']]));
+  r = await mod.esegui(archivio, OGGI, '2026-12-02T11:00:00Z', scarica);
+  const bl = docs.find(x => x.id === 'ic-booking-p1-' + g(30) + '-' + g(35));
+  ok(r.nuove === 1 && !!bl, 'blocco nuovo di cinque notti: una scheda sola', stato());
+  bl.data = { ...bl.data, partenza: g(32), referente: 'PROVA Prima', sync: { ...bl.data.sync, al: g(32), daCompletare: false } }; bl.v = 'divisa';
+  docs.push({ coll: 'prenotazioni', id: 'xseconda', v: 'v0', data: { unitaId: 'p1', arrivo: g(32), partenza: g(35), referente: 'PROVA Seconda', stato: 'confermata', canale: 'booking', sync: { canale: 'booking', auto: true, dal: g(32), al: g(35) } } });
+  r = await mod.esegui(archivio, OGGI, '2026-12-02T11:15:00Z', scarica);
+  ok(r.nuove === 0 && r.annullate === 0 && stato().length === 6, 'blocco diviso a mano in due prenotazioni: nessun doppione, nessun annullamento', stato());
+  feeds[B] = ics(base.concat([[30, 37, 'CLOSED - Not available']]));
+  r = await mod.esegui(archivio, OGGI, '2026-12-02T11:30:00Z', scarica);
+  const coda = docs.find(x => x.id === 'ic-booking-p1-' + g(35) + '-' + g(37));
+  ok(r.nuove === 1 && r.annullate === 0 && !!coda && coda.data.arrivo === g(35), 'prenotazione nuova attaccata al blocco: scheda solo per le due notti nuove', stato());
+  feeds[B] = ics(base.concat([[30, 32, 'CLOSED - Not available'], [35, 37, 'CLOSED - Not available']]));
+  r = await mod.esegui(archivio, OGGI, '2026-12-02T11:45:00Z', scarica);
+  ok(r.annullate === 1 && docs.find(x => x.id === 'xseconda').data.stato === 'cancellata' && bl.data.stato === 'confermata' && coda.data.stato === 'confermata', 'cancellata sul portale la prenotazione di mezzo: annullata solo quella', stato());
+
   // L'archivio vero, provato con un finto database che risponde a pagine come quello reale.
   const righe = []; for (let i = 0; i < 2350; i++) righe.push({ coll: 'prenotazioni', id: 'r' + String(i).padStart(5, '0'), updated_at: 't' + i, data: { partenza: i < 100 ? '2020-01-01' : '2030-01-01' } });
   righe.push({ coll: 'unita', id: 'u1', updated_at: 't', data: { nome: 'U' } });
