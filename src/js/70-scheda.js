@@ -1,0 +1,148 @@
+/* ----- Scheda prenotazione ----- */
+function apriPren(id, preset) {
+  const oggi = G.todayStr();
+  if (id && S.d.prenotazioni[id]) draft = { ...clona(S.d.prenotazioni[id]), id };
+  else {
+    const u = (preset && preset.unitaId) || (unitaOrd().find(x => x.attiva !== false) || {}).id || '';
+    const a = (preset && preset.arrivo) || oggi;
+    draft = { id: '', unitaId: u, arrivo: a, partenza: G.addDays(a, 1), stato: 'confermata', canale: 'diretto', referente: '', telefono: '', email: '', adulti: 2, bambini: 0, totale: '', pagato: false, note: '', ospiti: [] };
+  }
+  if (!Array.isArray(draft.ospiti)) draft.ospiti = [];
+  draftAperti = new Set(); ui.conferma = '';
+  $('#dlg').innerHTML = dlgHtml();
+  aggiornaCalcoli();
+  if (!$('#dlg').open) $('#dlg').showModal();
+  $('.dlg-b').scrollTop = 0;
+  if (!draft.id || (draft.sync && draft.sync.daCompletare)) { const r = $('#b-ref'); r.focus(); r.select(); }
+}
+function chiudiDlg() { draft = null; if ($('#dlg').open) $('#dlg').close(); }
+function campo(label, id, inner) { return `<div class="f"><label for="${id}">${label}</label>${inner}</div>`; }
+function avatarDlg() {
+  const b = draft;
+  if (!String(b.referente || '').trim() && !(b.sync && b.sync.daCompletare)) return `<span class="av lg ch-${esc(CANALI[b.canale] ? b.canale : 'altro')}" aria-hidden="true">${icona('utenti')}</span>`;
+  return avatar(b, 'lg');
+}
+function bloccoDlg(icn, titolo, corpo) { return `<div class="blocco"><h3>${ico(icn)}${titolo}</h3>${corpo}</div>`; }
+function dlgHtml() {
+  const b = draft, strutture = struttureOrd(), unita = unitaOrd();
+  const optU = strutture.map(s => { const us = unita.filter(u => u.strutturaId === s.id && (u.attiva !== false || u.id === b.unitaId)); return us.length ? `<optgroup label="${esc(s.nome)}">${us.map(u => `<option value="${esc(u.id)}"${u.id === b.unitaId ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  const sel = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('');
+  return `<form id="dlg-form" novalidate>
+  <div class="dlg-h">
+    <div class="dlg-h-top"><span id="dlg-av"></span><div><h2 id="dlg-t"></h2><div class="tools" id="dlg-chips"></div></div><button type="button" class="btn icona" data-act="dlg-chiudi" aria-label="Chiudi">${icona('chiudi')}</button></div>
+    <div class="riepilogo"><div><small>Date</small><b id="r-date"></b></div><div><small>Notti</small><b id="r-notti"></b></div><div><small>Ospiti</small><b id="r-ospiti"></b></div><div><small>Totale</small><b id="r-tot"></b></div></div>
+  </div>
+  <div class="dlg-b">
+    ${b.sync && b.sync.daCompletare ? `<div class="avviso">${icona('allerta')}<span>Arrivata dal calendario di ${esc(CANALI[b.sync.canale] || 'un portale')}, che porta solo le date. Scrivi il nome, gli ospiti e l'importo, poi salva.</span></div>` : ''}
+    ${bloccoDlg('utenti', 'Chi prenota', `<div class="grid due">
+      <div class="f tutta"><label for="b-ref">Nome e cognome</label><input id="b-ref" data-b="referente" value="${esc(b.referente)}" autocomplete="off"></div>
+      ${campo('Telefono', 'b-tel', `<input id="b-tel" type="tel" data-b="telefono" value="${esc(b.telefono)}" autocomplete="off">`)}
+      ${campo('Email', 'b-mail', `<input id="b-mail" type="email" data-b="email" value="${esc(b.email)}" autocomplete="off">`)}
+    </div>`)}
+    ${bloccoDlg('planning', 'Soggiorno', `<div class="grid">
+      <div class="f tutta"><label for="b-unita">Unità</label><select id="b-unita" data-b="unitaId">${optU}</select></div>
+      ${campo('Arrivo', 'b-arrivo', `<input id="b-arrivo" type="date" data-b="arrivo" value="${esc(b.arrivo)}">`)}
+      ${campo('Partenza', 'b-partenza', `<input id="b-partenza" type="date" data-b="partenza" value="${esc(b.partenza)}">`)}
+      ${campo('Stato', 'b-stato', `<select id="b-stato" data-b="stato">${sel(STATI, b.stato)}</select>`)}
+      ${campo('Adulti', 'b-ad', `<input id="b-ad" type="number" min="0" step="1" data-b="adulti" value="${esc(b.adulti)}">`)}
+      ${campo('Bambini esenti dalla tassa', 'b-ba', `<input id="b-ba" type="number" min="0" step="1" data-b="bambini" value="${esc(b.bambini)}">`)}
+      ${campo('Canale', 'b-canale', `<select id="b-canale" data-b="canale">${sel(CANALI, b.canale)}</select>`)}
+    </div><p id="dlg-notti" role="alert"></p>`)}
+    ${bloccoDlg('euro', 'Importi', `<div class="tools" style="align-items:flex-end">
+      <div class="f" style="flex:1 1 170px"><label for="b-tot">Totale del soggiorno, euro</label><input id="b-tot" type="number" min="0" step="1" inputmode="decimal" data-b="totale" value="${esc(b.totale)}"></div>
+      <button type="button" class="btn" data-act="calcola">Calcola dal listino</button>
+      <label class="check" style="min-height:40px;padding:0 6px"><input type="checkbox" data-b="pagato" ${b.pagato ? 'checked' : ''}> Già saldato</label>
+    </div><p class="small muted" id="dlg-tassa"></p>`)}
+    ${bloccoDlg('nota', 'Note', `<textarea id="b-note" rows="2" data-b="note" aria-label="Note" placeholder="Orario di arrivo, richieste, accordi presi">${esc(b.note)}</textarea>`)}
+    ${bloccoDlg('schedine', 'Ospiti per le schedine', `<div id="dlg-ospiti">${ospitiHtml()}</div>`)}
+  </div>
+  <div class="dlg-f"><p id="dlg-err" role="alert"></p><div>${b.id ? '<button type="button" class="btn danger" data-act="dlg-elimina">Elimina</button>' : ''}</div>
+    <div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary"><span class="t-lunga">Salva prenotazione</span><span class="t-corta">Salva</span></button></div></div></form>`;
+}
+function pickHtml(label, tab, i, f, v) {
+  v = v || {}; const id = 'o' + i + '-' + f, txt = v.d ? v.d + (v.p ? ' (' + v.p + ')' : '') : '', ok = /^\d{9}$/.test(v.c || '');
+  return campo(label, id, `<span class="pick"><input id="${id}" autocomplete="off" data-pick="${tab}" data-g="${i}" data-f="${f}" value="${esc(txt)}" class="${ok ? 'cod-ok' : ''}" placeholder="${(T[tab] || []).length ? 'Scrivi e scegli' : 'Servono le tabelle'}"><span class="sugg" hidden></span></span>`);
+}
+function ospPill(o) { const r = G.schedinaRiga(o, draft.arrivo || G.todayStr(), 1, codItalia()); return r.ok ? pill('Completa', 'ok') : pill(r.errori.length === 1 ? 'Manca 1 dato' : 'Mancano ' + r.errori.length + ' dati', 'bad'); }
+function ospHtml(o, i) {
+  const capo = G.CAPI.includes(o.tipo), it = o.natoItalia !== false, nome = ((o.cognome || '') + ' ' + (o.nome || '')).trim() || 'Nuovo ospite';
+  const sel = (ob, v) => Object.entries(ob).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('');
+  const docs = T.documenti.map(r => `<option value="${esc(r[0])}"${r[0] === o.docTipo ? ' selected' : ''}>${esc(r[1])}</option>`).join('');
+  return `<details class="osp" data-i="${i}" ${draftAperti.has(i) ? 'open' : ''}><summary><span>${esc(nome)} <span class="muted small" style="font-weight:400">${esc(TIPI[o.tipo] || '')}</span></span><span id="osp-p-${i}">${ospPill(o)}</span></summary>
+    <div class="grid">
+      ${campo('Tipo', `o${i}-tipo`, `<select id="o${i}-tipo" data-g="${i}" data-f="tipo">${sel(TIPI, o.tipo)}</select>`)}
+      ${campo('Cognome', `o${i}-cognome`, `<input id="o${i}-cognome" data-g="${i}" data-f="cognome" value="${esc(o.cognome)}" autocomplete="off">`)}
+      ${campo('Nome', `o${i}-nome`, `<input id="o${i}-nome" data-g="${i}" data-f="nome" value="${esc(o.nome)}" autocomplete="off">`)}
+      ${campo('Sesso', `o${i}-sesso`, `<select id="o${i}-sesso" data-g="${i}" data-f="sesso"><option value="">Scegli</option>${sel({ '1': 'Maschio', '2': 'Femmina' }, o.sesso)}</select>`)}
+      ${campo('Data di nascita', `o${i}-nascita`, `<input id="o${i}-nascita" type="date" data-g="${i}" data-f="nascita" value="${esc(o.nascita)}">`)}
+      <div class="f"><label>&nbsp;</label><label class="check" style="min-height:38px"><input type="checkbox" data-g="${i}" data-f="natoItalia" ${it ? 'checked' : ''}> Nato in Italia</label></div>
+      ${it ? pickHtml('Comune di nascita', 'comuni', i, 'comuneNascita', o.comuneNascita) : pickHtml('Stato di nascita', 'stati', i, 'statoNascita', o.statoNascita)}
+      ${pickHtml('Cittadinanza', 'stati', i, 'cittadinanza', o.cittadinanza)}
+      ${capo ? campo('Tipo di documento', `o${i}-docTipo`, `<select id="o${i}-docTipo" data-g="${i}" data-f="docTipo"><option value="">${T.documenti.length ? 'Scegli' : 'Servono le tabelle dei codici'}</option>${docs}</select>`)
+        + campo('Numero del documento', `o${i}-docNumero`, `<input id="o${i}-docNumero" data-g="${i}" data-f="docNumero" value="${esc(o.docNumero)}" autocomplete="off">`)
+        + pickHtml('Rilasciato da', 'luoghi', i, 'docLuogo', o.docLuogo) : ''}
+    </div>
+    <div style="margin-top:12px"><button type="button" class="btn sm danger" data-act="osp-del" data-i="${i}">Rimuovi ospite</button></div></details>`;
+}
+function ospitiHtml() {
+  const att = persone(draft);
+  return `<div class="blocco">${draft.ospiti.map(ospHtml).join('') || '<p class="vuoto">Nessun ospite inserito. Servono i dati di tutte le persone che dormono, bambini compresi.</p>'}
+    <div class="tools"><button type="button" class="btn" data-act="osp-add">${icona('plus')}Aggiungi ospite</button><span class="muted small">${draft.ospiti.length} di ${att} inseriti. Familiari e membri di un gruppo non hanno bisogno del documento.</span></div></div>`;
+}
+function aggiornaCalcoli() {
+  if (!draft) return;
+  const n = draft.arrivo && draft.partenza ? G.diffDays(draft.arrivo, draft.partenza) : 0, ok = n > 0;
+  const t = G.tassa({ ...draft, partenza: draft.partenza || draft.arrivo }, strutturaDi(draft.unitaId), imp());
+  const metti = (s, v) => { const el = $(s); if (el) el.textContent = v; };
+  metti('#dlg-t', String(draft.referente || '').trim() || (draft.id ? 'Prenotazione' : 'Nuova prenotazione'));
+  const av = $('#dlg-av'), ch = $('#dlg-chips');
+  if (av) av.innerHTML = avatarDlg();
+  if (ch) ch.innerHTML = canale(draft.canale) + (draft.id ? statoPren(draft) : pill('Nuova', 'brass')) + `<span class="muted small">${esc(nomeUnita(draft.unitaId))}</span>`;
+  metti('#r-date', ok ? intervallo(draft.arrivo, draft.partenza) : '–');
+  metti('#r-notti', ok ? String(n) : '–');
+  metti('#r-ospiti', String(persone(draft)));
+  metti('#r-tot', Number(draft.totale) ? eur(draft.totale) : '–');
+  metti('#dlg-notti', ok ? '' : 'La partenza deve essere dopo l\'arrivo.');
+  metti('#dlg-tassa', (strutturaDi(draft.unitaId) || {}).tassa ? 'Tassa di soggiorno da incassare: ' + EUR2.format(t) + '.' : 'Tassa di soggiorno non calcolata: imposta la tariffa della struttura in Impostazioni.');
+}
+function mostraSugg(input) {
+  const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg'), q = G.normNome(input.value);
+  if (!q || !tab.length) { box.hidden = true; return; }
+  const a = [], b = [];
+  for (const r of tab) { if (r[1].startsWith(q)) { a.push(r); if (a.length >= 8) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r); }
+  const res = a.concat(b).slice(0, 8);
+  box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}</button>`).join('') || '<div>Nessun risultato</div>';
+  box.hidden = false;
+}
+function suCampo(e, cambio) {
+  const t = e.target;
+  if (!draft || !t.closest || !t.closest('#dlg')) return;
+  if (t.dataset.b) {
+    draft[t.dataset.b] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
+    aggiornaCalcoli();
+    if (cambio && (t.dataset.b === 'adulti' || t.dataset.b === 'bambini')) $('#dlg-ospiti').innerHTML = ospitiHtml();
+    return;
+  }
+  if (t.dataset.g == null || !t.dataset.f) return;
+  const i = Number(t.dataset.g), o = draft.ospiti[i], f = t.dataset.f; if (!o) return;
+  if (t.dataset.pick) { if (cambio) return; o[f] = { c: '', d: t.value, p: '' }; t.classList.remove('cod-ok'); mostraSugg(t); }
+  else if (t.type === 'checkbox') o[f] = t.checked;
+  else o[f] = t.value;
+  if (cambio && (f === 'tipo' || f === 'natoItalia')) { draftAperti.add(i); $('#dlg-ospiti').innerHTML = ospitiHtml(); return; }
+  const pl = $('#osp-p-' + i); if (pl) pl.innerHTML = ospPill(o);
+}
+async function salvaPren() {
+  const b = draft, err = [];
+  if (!b.unitaId) err.push('Scegli l\'unità.');
+  if (!b.arrivo || !b.partenza || b.partenza <= b.arrivo) err.push('La partenza deve essere dopo l\'arrivo.');
+  if (!String(b.referente || '').trim()) err.push('Scrivi il nome di chi prenota.');
+  if (!err.length && b.stato !== 'cancellata') { const c = G.conflitto(b, arr('prenotazioni')); if (c) err.push('L\'unità è già occupata da ' + (c.referente || 'un\'altra prenotazione') + ' dal ' + G.itDate(c.arrivo) + ' al ' + G.itDate(c.partenza) + '.'); }
+  if (err.length) { $('#dlg-err').textContent = err.join(' '); return; }
+  const id = b.id || nuovoId('prenotazioni'), doc = clona(b);
+  delete doc.id;
+  doc.referente = String(doc.referente).trim(); doc.adulti = Number(doc.adulti) || 0; doc.bambini = Number(doc.bambini) || 0; doc.totale = Number(doc.totale) || 0;
+  if (!doc.creato) doc.creato = new Date().toISOString();
+  if (doc.sync) doc.sync.daCompletare = false;
+  if (await salva('prenotazioni', id, doc)) { chiudiDlg(); toast('Prenotazione salvata.'); }
+}
+

@@ -1,0 +1,157 @@
+# Gestionale affitti: istruzioni per chi ci lavora
+
+Questo file è per Claude Code (e per chiunque metta mano al progetto). Leggilo tutto prima di cambiare qualcosa.
+
+## Che cos'è
+
+Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, schedine per Alloggiati Web, prezzi e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
+
+- **App online**: https://claudio33-star.github.io/gestionale/ (si installa con la sua icona su Mac e iPhone).
+- **È in uso con dati veri.** Quello che arriva sul ramo `main` è online in circa un minuto.
+- **Questo archivio è pubblico.** Contiene solo il programma. I dati stanno nel database, dietro accesso.
+
+## Con chi lavori
+
+Il proprietario non è un programmatore. Con lui:
+
+- Scrivi in italiano, breve, prima la conclusione. Spiega da zero, un passo alla volta, con parole semplici.
+- Non chiedergli di rivedere codice, approvare pull request o usare un terminale. Fai tu, poi digli che cosa è cambiato nell'app, in parole sue.
+- Chiedi solo le decisioni che sono davvero sue: come deve comportarsi l'app, prezzi, regole.
+- Non chiedergli mai password o codici e non scriverli mai tu al posto suo.
+- Tiene molto all'aspetto: scuro, curato, semplice da usare come un'app Apple. Ogni schermata nuova deve essere a quel livello, anche su telefono.
+
+## Regole che non si rompono
+
+1. **Niente segreti nell'archivio.** In `config.json` sta solo la chiave pubblica di Supabase (`sb_publishable_...`). Chiavi segrete, password, token: mai, nemmeno nei messaggi di commit.
+2. **Niente dati veri nell'archivio né nelle prove.** Nomi di ospiti, email, telefoni, documenti, link dei calendari (contengono un codice segreto): mai. Nelle prove si usano dati di fantasia (`PROVA Uno`, `titolare@example.com`).
+3. **`docs/` non si tocca a mano.** Si modifica `src/` e si ricostruisce con `python3 build.py`.
+4. **Prima di pubblicare, `./prove.sh` deve finire con `TUTTE LE PROVE SUPERATE`.** Se aggiungi una funzione, aggiungi la sua prova.
+5. **Il database contiene dati personali di ospiti.** Leggili solo se serve al compito, non riportarli in chat più del necessario, non copiarli in file.
+6. **Senza l'ok esplicito del proprietario non si fa**: cambiare il database (migrazioni), ripubblicare la funzione del server, toccare l'elenco delle persone abilitate, cancellare dati, cambiare impostazioni di Supabase o di GitHub.
+7. **Sui portali (Booking, Airbnb) non si aprono date chiuse.** Si toccano solo i prezzi, e si caricano solo dopo il suo ok.
+8. **La lettura dei portali non cancella mai una prenotazione**: la segna come cancellata. E non sovrascrive una scheda che qualcuno ha modificato nel frattempo.
+
+## Com'è fatto
+
+```
+src/                    i sorgenti dell'app: si lavora qui
+  pagina.html           lo scheletro della pagina (intestazione, regole di sicurezza CSP, struttura, schermata di accesso)
+  stile.css             tutto lo stile
+  js/00-logica.js       logica pura, senza interfaccia: date, conflitti, prezzi, tassa, schedine, calendari (oggetto G)
+  js/10-stato.js        costanti, icone, stato (S), stato dell'interfaccia (ui), piccoli aiuti ($, esc, toast)
+  js/20-archivio.js     lettura e scrittura dei dati su Supabase (caricaTutto, salva, elimina, aggiornamenti dal vivo)
+  js/30-accesso.js      accesso con email e password, registrazione, password dimenticata, uscita
+  js/40-portali.js      stato della lettura di Booking e Airbnb e pulsante "Leggi i portali adesso"
+  js/45-avvio.js        avvio dell'app (avvia)
+  js/50-interfaccia.js  disegno della pagina (render), navigazione, numero di versione (VERSIONE)
+  js/60..66-*.js        una sezione per file: Oggi, Planning, Prenotazioni, Pulizie, Schedine, Prezzi, Impostazioni
+  js/70-scheda.js       la scheda di una prenotazione (finestra con ospiti, importi, date)
+  js/80-azioni.js       tutti i clic e gli eventi, scelta dell'aspetto, partenza
+  statici/              file copiati così come sono: icone, manifest, sw.js (memoria per aprirsi subito)
+docs/                   l'app costruita: è quello che GitHub Pages pubblica. Si rigenera, non si modifica
+config.json             indirizzo e chiave pubblica del database
+build.py                unisce src/ in docs/index.html
+prove.sh                costruisce e lancia tutte le prove
+test/                   le prove
+supabase/migrations/    la struttura del database, nell'ordine in cui è stata applicata
+supabase/functions/     la funzione del server che legge Booking e Airbnb
+```
+
+I file di `src/js/` vengono uniti in ordine di nome in un unico blocco, quindi condividono le stesse variabili: non sono moduli. `00-logica.js` sta in un blocco suo, perché le prove lo leggono da solo.
+
+L'app è una pagina sola, senza framework e senza passaggi di compilazione oltre a `build.py`. Le sezioni si scelgono con l'indirizzo (`#oggi`, `#planning`, ...). Ogni modifica ai dati passa da `salva(raccolta, id, oggetto)` o `elimina(raccolta, id)`, che aggiornano subito lo schermo e poi scrivono sul database; se la scrittura fallisce tornano indietro e avvisano.
+
+### Aspetto
+
+- Scuro di partenza. I colori sono variabili CSS in cima a `stile.css`: i valori scuri in `:root`, quelli chiari in `:root[data-aspetto="chiaro"]`. Non usare `data-theme` né `prefers-color-scheme` per i colori: la scelta dell'utente (Scuro, Chiaro, Automatico) è gestita da `applicaTema()` in `80-azioni.js`.
+- Larghezze di passaggio: 1180, 1060, 960, 820 e 640 pixel. Sotto i 640 è la versione telefono, con la barra delle sezioni in basso. Ogni novità va guardata almeno a 1360 e a 390 pixel.
+- Testi in italiano semplice, senza termini tecnici. Un pulsante dice che cosa succede ("Salva prenotazione", non "Invia").
+- Tutto ciò che viene dai dati passa da `esc()` prima di finire nell'HTML.
+
+### Dati
+
+Il database è Supabase (progetto `cgfiwegaleixldezwbyk`, Francoforte, piano gratuito). C'è una sola tabella, `public.docs`, con una riga per scheda: `coll` (raccolta), `id`, `data` (JSON), `updated_at`.
+
+| Raccolta | Contenuto di `data` |
+| --- | --- |
+| `strutture` | `nome`, `ordine`, `tassa` (tassa di soggiorno, euro per persona per notte) |
+| `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `attiva`, `icalBooking`, `icalAirbnb` |
+| `prenotazioni` | `unitaId`, `arrivo`, `partenza` (AAAA-MM-GG, il giorno di partenza è libero), `referente`, `telefono`, `email`, `adulti`, `bambini`, `canale` (booking, airbnb, diretto, altro), `totale`, `pagato`, `stato` (confermata, opzione, cancellata), `note`, `ospiti`, `puliziaFatta`, `schedineInviate`, `creato`, `sync` |
+| `eventi` | periodi di prezzo: `nome`, `dal`, `al`, `perc` (più o meno percento) |
+| `impostazioni` | scheda `generale`: `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `tassaMaxNotti`, `cancellaDoc` |
+| `tabelle` | tabelle dei codici di Alloggiati Web (comuni, stati, documenti), a pezzi |
+| `stato` | scheda `sync`: esito dell'ultima lettura dei portali, scritta dal server |
+
+Le prenotazioni arrivate dai portali hanno `id` `ic-<canale>-<unità>-<arrivo>-<partenza>` e un campo `sync` (`canale`, `auto`, `dal`, `al`, `daCompletare`, `sparita`). Dal calendario arrivano solo le date: nome e importo si completano a mano, e finché mancano la prenotazione resta "da completare".
+
+Un ospite (`ospiti[]`) ha i campi che servono alla schedina: `tipo` (16–20), `cognome`, `nome`, `sesso`, `nascita`, `natoItalia`, `comuneNascita`, `statoNascita`, `cittadinanza`, `docTipo`, `docNumero`, `docLuogo`. Il tracciato della riga (168 caratteri) è in `schedinaRiga`.
+
+### Sicurezza
+
+- Si entra con email e password. Può registrarsi solo un indirizzo presente in `riservato.membri`, e legge o scrive solo chi ha confermato l'email ed è in quell'elenco. Lo schema `riservato` non è raggiungibile da internet.
+- Senza accesso non si legge né si scrive niente: lo garantiscono le regole del database, non l'app.
+- La pagina può parlare solo con il proprio sito e con il database (regole CSP in `pagina.html`). Se aggiungi un servizio esterno devi aggiornare la CSP e l'elenco in `statici/sw.js`: pensaci due volte.
+- La libreria di Supabase è caricata con un controllo di integrità: se cambi versione, aggiorna anche l'impronta.
+
+### Lettura di Booking e Airbnb
+
+La fa la funzione `sync-portali` sul server, chiamata ogni 15 minuti dal database (`pg_cron`, lavoro `leggi-portali`) oppure dal pulsante nell'app. Si autorizza da sola: accetta il timer (con un segreto che vive solo nel database) o una persona abilitata che ha fatto l'accesso. Per questo è pubblicata con il controllo JWT spento.
+
+La funzione contiene una copia di alcune funzioni di `00-logica.js` (`linkValido`, `leggiIcs`, `pianoSync` e gli aiuti per le date). **Se ne cambi una, cambia anche l'altra**: `test/allineamento.test.js` fallisce se differiscono.
+
+## Lavorare
+
+```
+python3 build.py            costruisce docs/
+python3 build.py --verifica dice se docs/ è allineata ai sorgenti
+./prove.sh                  costruisce e lancia tutte le prove
+./prove.sh --senza-browser  solo le prove veloci
+```
+
+Le prove:
+
+| File | Che cosa copre |
+| --- | --- |
+| `test/logica.test.js` | date, conflitti, prezzi, tassa, schedine, lettura dei calendari |
+| `test/funzione.test.js` | la funzione del server, con calendari e archivio finti |
+| `test/allineamento.test.js` | le due copie della logica sono uguali |
+| `test/flussi.py` | l'app nel browser, senza database: tutte le sezioni, la scheda, il telefono |
+| `test/accesso.py` | accesso, indirizzi non abilitati, dati da un altro dispositivo, rete che cade, password dimenticata |
+
+Le prove nel browser usano Playwright con Chrome o Chromium. Non toccano mai il database vero: ogni richiesta verso internet viene fermata e Supabase è sostituito da uno finto. Le schermate finiscono in `test/esiti/`: guardale quando cambi l'aspetto.
+
+Per provare a mano senza database: l'app parte "in locale" (dati nel browser, nessun accesso) se prima dei suoi script esiste `window.__GESTIONALE_CONFIG = { url: '', key: '' }`. È quello che fa `test/flussi.py`.
+
+## Pubblicare
+
+Il sito è la cartella `docs/` del ramo `main`. Non esiste un ambiente di prova online.
+
+1. `./prove.sh` finisce con `TUTTE LE PROVE SUPERATE`.
+2. Se la modifica si vede nell'app, alza il numero in `VERSIONE` (`src/js/50-interfaccia.js`) e in `NOME` (`src/statici/sw.js`), poi ricostruisci.
+3. Porta su `main` i sorgenti e `docs/` insieme. Se la sessione può scrivere solo sul proprio ramo, apri la pull request e uniscila tu: non lasciarla in attesa del proprietario.
+4. Controlla su GitHub che il flusso "Controllo" sia verde. Dopo un minuto apri l'app e verifica il numero di versione.
+
+Il flusso "Controllo" (`.github/workflows/controllo.yml`) rilancia le prove veloci a ogni modifica e, su `main`, riallinea `docs/` se qualcuno l'ha dimenticata.
+
+### Database e funzione del server
+
+Si usano gli strumenti del connettore Supabase, sul progetto `cgfiwegaleixldezwbyk`. Sempre con l'ok del proprietario.
+
+- **Struttura**: scrivi un nuovo file in `supabase/migrations/` e applicalo con `apply_migration`. Non modificare i file già applicati. Dopo, controlla gli avvisi di sicurezza (`get_issues`).
+- **Funzione**: pubblica `supabase/functions/sync-portali/index.ts` con `deploy_edge_function` (nome `sync-portali`, controllo JWT spento). La versione online è la 1, caricata da questo file il 2 dicembre 2026.
+- **Persone abilitate**: `insert into riservato.membri (email) values ('...')`, tutto minuscolo. Con l'invio predefinito, Supabase manda le email di conferma solo agli indirizzi del gruppo che gestisce il progetto, al massimo due l'ora.
+- Le istruzioni che cancellano chiedono una conferma al proprietario.
+
+## Stato e cose da fare
+
+Aggiorna questo elenco quando chiudi o scopri qualcosa.
+
+- **"Password dimenticata" non funziona ancora.** Nel pannello di Supabase (Authentication, URL Configuration) vanno messi l'indirizzo dell'app come "Site URL" e tra i "Redirect URLs". Dal connettore non si può: serve che il proprietario entri nel pannello.
+- **Tabelle di Alloggiati Web non caricate**: senza, il file delle schedine non si può creare. Si importano dalla sezione Schedine.
+- **Prezzi base e tassa di soggiorno sono a zero**: vanno decisi con il proprietario.
+- **Prenotazioni di Booking da completare** (nome e importo): il calendario non li porta.
+- **Un solo accesso**, quello del proprietario. Un secondo accesso richiede di aggiungere la persona all'elenco e di farle arrivare l'email di conferma.
+- **Registrazioni**: quando tutti sono entrati, conviene chiuderle dal pannello di Supabase.
+- **Crescita**: l'app carica tutte le schede all'apertura. Con migliaia di prenotazioni converrà caricare solo le recenti.
+- **Pulizia**: `applicaTema()` ascolta ancora `data-theme`, un residuo di quando l'app viveva dentro Claude. Si può semplificare.
+- **Pubblicazione protetta**: oggi `main` va online subito. Passando la sorgente di GitHub Pages a "GitHub Actions" si potrebbe pubblicare solo dopo le prove.
