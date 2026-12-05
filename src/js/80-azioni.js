@@ -92,6 +92,7 @@ document.addEventListener('pointerdown', e => {
   e.preventDefault();
   const input = b.closest('.pick').querySelector('input'), o = draft.ospiti[Number(input.dataset.g)]; if (!o) return;
   o[input.dataset.f] = { c: b.dataset.c, d: b.dataset.d, p: b.dataset.p };
+  if (b.dataset.x) o[input.dataset.f].fine = b.dataset.x;
   input.value = b.dataset.d + (b.dataset.p ? ' (' + b.dataset.p + ')' : ''); input.classList.add('cod-ok');
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);

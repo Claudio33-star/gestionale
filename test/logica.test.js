@@ -64,6 +64,7 @@ const tc = G.leggiTabella('comuni.csv', comuni);
 ok(tc.tipo === 'comuni' && tc.righe.length === 3 && tc.righe[0].join('|') === '111111111|VERONA|VR', 'comuni');
 ok(tc.righe[1].join('|') === '111111112|RE|VB', 'comune di due lettere');
 ok(tc.righe[2][1] === "FORLI'", 'virgolette tolte');
+ok(tc.righe[0].length === 3 && tc.righe[2].join('|') === "111111113|FORLI'|FC|1990-12-31", 'comune cessato: la data di fine validità diventa la quarta voce');
 const ts = G.leggiTabella('tabella.txt', '100000001,AAA\n100000002,BBB\n100000003,CCC');
 ok(ts.tipo === 'stati' && ts.righe.length === 3, 'stati riconosciuti dal contenuto');
 const td = G.leggiTabella('documenti.csv', 'Codice;Descrizione\nABCDE;DOCUMENTO DI PROVA\nFGHIJ;ALTRO');
@@ -72,14 +73,22 @@ ok(G.leggiTabella('tipi_alloggiato.csv', '16;OSPITE SINGOLO').tipo === 'tipi', '
 ok(G.leggiTabella('boh.csv', 'ciao;mondo') === null, 'file non riconosciuto');
 // il formato vero dei file del portale Alloggiati Web (5 dicembre 2026): virgole, intestazione, a capo di Windows, data di fine validità
 const cu = G.leggiTabella('COMUNI.csv', 'Codice,Descrizione,Provincia,DataFineVal\r\n405028001,ABANO TERME,PD,\r\n403015699,ABBADIA CERRETO,MI,05/03/1992 00:00:00\r\n403098001,ABBADIA CERRETO,LO,\r\n');
-ok(cu.tipo === 'comuni' && cu.righe.map(r => r.join('|')).join(' ') === '405028001|ABANO TERME|PD 403015699|ABBADIA CERRETO|MI 403098001|ABBADIA CERRETO|LO', 'comuni nel formato ufficiale');
-const su = G.leggiTabella('STATI.csv', 'Codice,Descrizione,Provincia,DataFineVal\r\n100000100,ITALIA,ES,\r\n100000201,ALBANIA,ES,\r\n');
-ok(su.tipo === 'stati' && su.righe.map(r => r.join('|')).join(' ') === '100000100|ITALIA| 100000201|ALBANIA|', 'stati nel formato ufficiale: la sigla ES non diventa una provincia');
+ok(cu.tipo === 'comuni' && cu.righe.map(r => r.join('|')).join(' ') === '405028001|ABANO TERME|PD 403015699|ABBADIA CERRETO|MI|1992-03-05 403098001|ABBADIA CERRETO|LO', 'comuni nel formato ufficiale, con la data di fine dei cessati');
+const statiUff = 'Codice,Descrizione,Provincia,DataFineVal\r\n100000100,ITALIA,ES,\r\n100000201,ALBANIA,ES,\r\n999999998,STATO DI PROVA,ES,01/01/1993 00:00:00\r\n';
+const su = G.leggiTabella('STATI.csv', statiUff);
+ok(su.tipo === 'stati' && su.righe.map(r => r.join('|')).join(' ') === '100000100|ITALIA| 100000201|ALBANIA| 999999998|STATO DI PROVA||1993-01-01', 'stati nel formato ufficiale: la sigla ES non diventa una provincia, i cessati hanno la data');
+ok(G.leggiTabella('Download.ashx', statiUff).tipo === 'stati' && G.leggiTabella('Download.ashx', 'Codice,Descrizione,Provincia,DataFineVal\r\n405028001,ABANO TERME,PD,\r\n405023091,VERONA,VR,\r\n').tipo === 'comuni', 'formato ufficiale riconosciuto anche se il file ha un nome qualsiasi');
 const du = G.leggiTabella('DOCUMENTI.csv', "Codice,Descrizione\r\nIDENT,CARTA DI IDENTITA'\r\nPASOR,PASSAPORTO ORDINARIO\r\n");
 ok(du.tipo === 'documenti' && du.righe.map(r => r.join('|')).join(' ') === "IDENT|CARTA DI IDENTITA'| PASOR|PASSAPORTO ORDINARIO|", 'documenti nel formato ufficiale');
 ok(G.leggiTabella('TIPO_ALLOGGIATO.csv', 'Codice,Descrizione\r\n16,OSPITE SINGOLO\r\n17,CAPO FAMIGLIA\r\n').tipo === 'tipi', 'tipi alloggiato nel formato ufficiale: ignorati');
 const vera = G.schedinaRiga({ tipo: '16', cognome: 'Prova', nome: 'Uno', sesso: '1', nascita: '1980-05-17', comuneNascita: { c: '405023091', d: 'VERONA', p: 'VR' }, cittadinanza: { c: '100000100', d: 'ITALIA' }, docTipo: 'IDELE', docNumero: 'CA00000AA', docLuogo: { c: '405023091', d: 'VERONA', p: 'VR' } }, '2026-12-05', 2, '100000100');
 ok(vera.ok && vera.riga.slice(105, 134) === '405023091VR100000100100000100' && vera.riga.slice(134, 139) === 'IDELE', 'schedina con i codici veri di Verona e dell\'Italia');
+// un comune o uno stato cessato vale solo per chi è nato entro la data di fine validità
+const natoA = (nascita, extra) => G.schedinaRiga({ tipo: '19', cognome: 'Prova', nome: 'Due', sesso: '2', nascita, comuneNascita: { c: '403015699', d: 'ABBADIA CERRETO', p: 'MI', fine: '1992-03-05' }, cittadinanza: { c: '100000100', d: 'ITALIA' }, ...extra }, '2026-12-05', 1, '100000100');
+ok(natoA('1992-03-05').ok && natoA('1980-01-01').riga.slice(105, 116) === '403015699MI', 'comune cessato: valido per chi è nato entro la data di fine, giorno compreso');
+ok(!natoA('1992-03-06').ok && natoA('1992-03-06').errori.join() === 'comune di nascita valido alla data di nascita', 'comune cessato: non valido per chi è nato dopo');
+const estero = natoA('1995-01-01', { natoItalia: false, statoNascita: { c: '999999998', d: 'STATO DI PROVA', p: '', fine: '1993-01-01' } });
+ok(!estero.ok && estero.errori.join() === 'stato di nascita valido alla data di nascita' && natoA('1990-01-01', { natoItalia: false, statoNascita: { c: '999999998', d: 'STATO DI PROVA', p: '', fine: '1993-01-01' } }).ok, 'stato cessato: stessa regola');
 
 // calendari iCal
 ok(G.linkValido('https://ical.booking.com/v1/export?t=abc', 'booking') && !G.linkValido('http://ical.booking.com/x', 'booking'), 'link Booking: solo https');

@@ -94,7 +94,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 5', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 6', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()

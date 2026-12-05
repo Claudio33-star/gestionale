@@ -61,14 +61,20 @@ const G = (() => {
     if (!['1', '2'].includes(o.sesso)) errori.push('sesso');
     if (!itDate(o.nascita)) errori.push('data di nascita');
     let comune = ' '.repeat(9), prov = '  ', stato = '';
+    /* Un comune o uno stato cessato vale solo per chi è nato entro la sua data di fine validità. */
+    const dopoLaFine = l => /^\d{4}-\d{2}-\d{2}$/.test(l.fine || '') && /^\d{4}-\d{2}-\d{2}$/.test(o.nascita || '') && o.nascita > l.fine;
     if (o.natoItalia !== false) {
       const c = o.comuneNascita || {};
-      if (/^\d{9}$/.test(c.c || '')) comune = c.c; else errori.push('comune di nascita');
+      if (!/^\d{9}$/.test(c.c || '')) errori.push('comune di nascita');
+      else if (dopoLaFine(c)) errori.push('comune di nascita valido alla data di nascita');
+      else comune = c.c;
       if (/^[A-Z]{2}$/.test(c.p || '')) prov = c.p; else errori.push('provincia di nascita');
       if (/^\d{9}$/.test(codItalia || '')) stato = codItalia; else errori.push('tabella Stati non caricata');
     } else {
       const s = o.statoNascita || {};
-      if (/^\d{9}$/.test(s.c || '')) stato = s.c; else errori.push('stato di nascita');
+      if (!/^\d{9}$/.test(s.c || '')) errori.push('stato di nascita');
+      else if (dopoLaFine(s)) errori.push('stato di nascita valido alla data di nascita');
+      else stato = s.c;
     }
     const citt = (o.cittadinanza || {}).c || '';
     if (!/^\d{9}$/.test(citt)) errori.push('cittadinanza');
@@ -100,7 +106,8 @@ const G = (() => {
     if (!tipo) {
       const nove = rows.filter(r => r.some(x => /^\d{9}$/.test(x)));
       if (nove.length > rows.length * 0.6) {
-        const conProv = nove.filter(r => r.some(x => /^[A-Za-z]{2}$/.test(x))).length;
+        /* Nel file ufficiale degli stati la colonna della provincia vale sempre ES: non è una provincia. */
+        const conProv = nove.filter(r => r.some(x => /^[A-Za-z]{2}$/.test(x) && x.toUpperCase() !== 'ES')).length;
         tipo = conProv > nove.length * 0.6 ? 'comuni' : 'stati';
       } else if (rows.filter(r => /^[A-Z0-9]{5}$/.test(r[0] || '')).length > rows.length * 0.5) tipo = 'documenti';
     }
@@ -115,7 +122,10 @@ const G = (() => {
       if (!lett.length) continue;
       let p = '';
       if (tipo === 'comuni') { const pv = lett.slice(1).find(q => /^[A-Za-z]{2}$/.test(q.x)); if (pv) p = pv.x.toUpperCase(); }
-      out.push([r[ci], pulisci(lett[0].x), p]);
+      const riga = [r[ci], pulisci(lett[0].x), p];
+      /* Comuni e stati cessati hanno la data di fine validità (gg/mm/aaaa): la conservo come quarta voce, AAAA-MM-GG. */
+      if (tipo !== 'documenti') { const f = r.map(x => /^(\d{2})\/(\d{2})\/(\d{4})(\s|$)/.exec(x)).find(Boolean); if (f) riga.push(f[3] + '-' + f[2] + '-' + f[1]); }
+      out.push(riga);
     }
     return out.length ? { tipo, righe: out } : null;
   }
