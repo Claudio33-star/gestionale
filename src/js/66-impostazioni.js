@@ -24,7 +24,7 @@ function vImpostazioni() {
     ${S.mode === 'cloud' ? '<div><button class="btn" data-act="esci">Esci da questo dispositivo</button></div>' : ''}` })}` };
 }
 function vAltro() {
-  const voci = [['schedine', 'Schedine', 'Ospiti da comunicare ad Alloggiati Web'], ['prezzi', 'Prezzi', 'Listino, regole, periodi ed eventi'], ['impostazioni', 'Impostazioni', 'Booking e Airbnb, strutture, camere, aspetto']];
+  const voci = [['risposte', 'Risposte', 'Messaggi per gli ospiti, in cinque lingue'], ['schedine', 'Schedine', 'Ospiti da comunicare ad Alloggiati Web'], ['prezzi', 'Prezzi', 'Listino, regole, periodi ed eventi'], ['impostazioni', 'Impostazioni', 'Booking e Airbnb, strutture, camere, aspetto']];
   return { t: 'Altro', s: '', h: `<div class="voci">${voci.map(([k, l, d]) => `<a class="voce" href="#${k}"><span class="nav-i n-${k}">${icona(k)}</span><span><b>${l}</b><small>${d}</small></span><span class="freccia">${icona('dx')}</span></a>`).join('')}</div><p class="muted small" style="text-align:center">${VERSIONE}</p>` };
 }
 

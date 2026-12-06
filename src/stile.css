@@ -12,7 +12,7 @@
   --ombra:0 0 0 1px rgba(255,255,255,.08);
   --ombra-2:0 0 0 1px rgba(255,255,255,.14),0 16px 36px rgba(0,0,0,.6);
   --ombra-lg:0 24px 70px rgba(0,0,0,.75);
-  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6;
+  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6; --rosa:#ff5c8a;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
   --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --w:46px;
@@ -64,6 +64,7 @@ svg.ic.s{width:16px;height:16px}
 .n-pulizie{background:linear-gradient(180deg,#52cfe2,#1f9fb8)}
 .n-schedine{background:linear-gradient(180deg,#8482ff,#5856d6)}
 .n-prezzi{background:linear-gradient(180deg,#56d37e,#22a955)}
+.n-risposte{background:linear-gradient(180deg,#ff8fb0,#f5325f)}
 .n-impostazioni,.n-altro{background:linear-gradient(180deg,#a9a9b0,#85858b)}
 .cnt{font-size:11.5px;font-weight:700;background:var(--rosso);color:#fff;border-radius:99px;min-width:20px;height:20px;padding:0 6px;display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;line-height:1}
 .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding:0 8px;font-size:12.5px;color:var(--muted);line-height:1.35}
@@ -485,6 +486,22 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 .sugg button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;cursor:pointer;font-size:14px}
 .sugg button:hover{background:var(--hover)}
 .sugg button .nota{display:block;margin-top:2px;font-size:12px;line-height:1.3;color:var(--muted)}
+/* Risposte agli ospiti */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:600;min-height:36px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.chip:hover{background:var(--surface-2)}
+.chip.trovato{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
+.risp textarea{resize:vertical;line-height:1.5;width:100%}
+#risp-testo{min-height:270px}
+.azioni{display:flex;flex-wrap:wrap;gap:10px}
+.avviso[hidden]{display:none}
+.spunte{display:flex;flex-wrap:wrap;gap:6px 24px}
+.f.doppia{grid-column:span 2}
+@media (max-width:359px){.f.doppia{grid-column:auto}}
+/* L'assistente aperto da solo (risposte.html): niente menu, niente ricerca, niente prenotazione nuova */
+:root[data-solo] .rail,:root[data-solo] .tabs,:root[data-solo] .cerca,:root[data-solo] [data-act=nuova]{display:none}
+:root[data-solo] .app{grid-template-columns:minmax(0,1fr)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #toast.on{opacity:1;transform:translateX(-50%)}

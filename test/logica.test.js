@@ -156,5 +156,119 @@ ok(pl.annulla.join() === suAirbnb.id && pl.crea.length === 0, 'Airbnb: prenotazi
 const reali = G.leggiIcs('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261205\r\nDTEND;VALUE=DATE:20261206\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20271001\r\nDTEND;VALUE=DATE:20271005\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20280327\r\nDTEND;VALUE=DATE:20280601\r\nSUMMARY:CLOSED - Not available\r\nEND:VEVENT\r\nEND:VCALENDAR');
 pl = G.pianoSync('u9', 'booking', reali, [], '2026-12-01', ORA);
 ok(pl.crea.length === 2 && pl.ignorati === 1 && pl.crea[1].doc.arrivo === '2027-10-01', 'chiusura di fine calendario ignorata, prenotazione lontana tenuta');
+// Risposte agli ospiti: lingua e argomenti del messaggio, risposta composta con i dati della prenotazione e della casa
+const R = G.risposte;
+ok(R.lingua('Hello, what time can we check in? We will arrive by car.') === 'en' && R.lingua('Guten Tag, wir kommen um 22 Uhr an. Gibt es einen Parkplatz?') === 'de' && R.lingua('Bonjour, est-ce possible de laisser nos bagages le matin ?') === 'fr'
+  && R.lingua('Hola, ¿podemos llegar a las 23:00? Gracias') === 'es' && R.lingua('Buongiorno, a che ora possiamo arrivare?') === 'it' && R.lingua('ok 123') === '', 'risposte: lingua riconosciuta in cinque lingue, vuota se non si capisce');
+ok(R.argomenti('Can we have a late check-out?').join() === 'partenza' && R.argomenti('Possiamo lasciare le valigie la mattina prima del check-in?')[0] === 'anticipo' && R.argomenti('How much is the city tax?').join() === 'tassa'
+  && R.argomenti('Guten Tag, wir kommen erst um 22 Uhr an').join() === 'tardi' && R.argomenti('Is breakfast included? And the wifi?').sort().join() === 'colazione,wifi' && R.argomenti('xyz').length === 0, 'risposte: argomenti riconosciuti, nessuno se il messaggio parla d\'altro');
+// Messaggi tipici, inventati: [lingua, argomenti attesi (il primo, oppure tutti se sono più d'uno), testo]
+const messaggi = [
+ ['it', 'tardi', 'Buonasera, arriveremo verso le 23, è un problema?'],
+ ['en', 'anticipo', 'Hi! Is it possible to leave our bags before check-in? We land at 9am.'],
+ ['de', 'anticipo', 'Hallo, können wir früher einchecken?'],
+ ['fr', 'parcheggio', 'Bonjour, y a-t-il un parking à proximité ? Nous arrivons en voiture.'],
+ ['es', 'partenza', 'Hola, ¿a qué hora es el check-out? ¿Podemos salir más tarde?'],
+ ['en', 'wifi', "What's the wifi password?"],
+ ['en', 'tassa', 'Do we need to pay anything on arrival? City tax?'],
+ ['en', 'documenti', 'Do you need our passports?'],
+ ['en', 'colazione', 'Is breakfast included?'],
+ ['en', 'grazie', 'Thank you for everything, we had a great stay!'],
+ ['it', '', "Buongiorno, c'è l'ascensore?"],
+ ['de', 'anticipo', 'Wir kommen mit dem Zug um 14 Uhr an, können wir das Gepäck abstellen?'],
+ ['', '', 'Hallo, hoe laat kunnen we inchecken?'],
+ ['it', '', 'ok grazie'],
+ ['it', 'arrivo', 'A che ora si può fare il check-in?'],
+ ['it', 'parcheggio', 'Salve, arriviamo in macchina, dove possiamo parcheggiare?'],
+ ['it', 'tassa', 'La tassa di soggiorno è compresa?'],
+ ['it', 'partenza', 'Possiamo lasciare la camera un po più tardi, verso le 12?'],
+ ['it', 'anticipo', 'Arriviamo la mattina presto, possiamo lasciare le valigie?'],
+ ['en', 'arrivo', 'Hello, how does the check-in work? Where do we get the keys?'],
+ ['en', 'tardi', 'Our flight lands at 22:30 so we will be there around midnight, is late check in ok?'],
+ ['en', 'partenza', 'Could we check out a bit later, around 1pm?'],
+ ['en', 'parcheggio', 'Hi, we are coming by car. Where can we park?'],
+ ['de', 'tassa', 'Ist die Kurtaxe im Preis enthalten?'],
+ ['de', 'colazione', 'Guten Tag, gibt es Frühstück?'],
+ ['de', 'wifi', 'Wie lautet das WLAN Passwort?'],
+ ['de', 'partenza', 'Bis wann müssen wir auschecken?'],
+ ['fr', 'tardi', 'Bonsoir, nous arriverons tard, vers 23h. Est-ce possible ?'],
+ ['fr', 'colazione', 'Le petit-déjeuner est-il inclus ?'],
+ ['fr', 'tassa', 'Faut-il payer la taxe de séjour sur place ?'],
+ ['fr', 'anticipo', 'Pouvons-nous déposer nos bagages le matin avant le check-in ?'],
+ ['es', 'tardi', 'Buenas noches, llegaremos tarde, sobre las 23:30. ¿Hay algún problema?'],
+ ['es', 'parcheggio', '¿Hay aparcamiento cerca? Vamos en coche.'],
+ ['es', 'documenti', '¿Necesitan nuestros pasaportes o DNI?'],
+ ['es', 'wifi', '¿Cuál es la contraseña del wifi?'],
+ ['en', '', 'Thanks a lot!'],
+ ['it', 'documenti', 'Vi mando le foto delle carte di identità?'],
+ ['en', '', 'Do you have a baby cot?'],
+ ['it', 'colazione', 'Buongiorno, la colazione è inclusa nel prezzo?'],
+ ['en', 'anticipo', 'Is early check-in possible? We arrive at 10 am'],
+ ['en', 'arrivo,partenza', 'What time is check-in and check-out?'],
+ ['it', 'arrivo,parcheggio', "Buongiorno, a che ora possiamo fare il check in? E c'è un parcheggio?"],
+ ['en', 'partenza', 'Can we leave the luggage after check-out?'],
+ ['es', 'tassa', 'Llegamos por la tarde, ¿hay que pagar la tasa turística?'],
+ ['en', 'anticipo', 'We arrive tomorrow morning around 10, can we check in early?'],
+ ['it', 'partenza', 'Domani mattina partiamo presto, a che ora dobbiamo lasciare la stanza?'],
+ ['en', 'tardi', "Hello, we'll arrive at 2 am, is that ok?"],
+ ['de', 'partenza', 'Wir reisen morgen ab, wann müssen wir das Zimmer verlassen?'],
+ ['en', 'arrivo', "Where exactly is the apartment? What's the address?"],
+ ['en', '', 'Is there an elevator?'],
+ ['it', 'parcheggio', 'Avete un parcheggio privato? Quanto costa?'],
+ ['it', 'tassa', 'Buongiorno, vorremmo sapere se la tassa di soggiorno si paga in contanti'],
+ ['en', '', 'Do you offer airport transfer?'],
+ ['en', 'colazione,wifi', 'What is the wifi password and is breakfast included?'],
+ ['it', 'arrivo', 'Salve, a che ora è il check-in?'],
+ ['de', 'arrivo', 'Guten Morgen, wann ist Check-in?'],
+ ['es', 'arrivo', 'Hola buenas tardes, llegamos mañana'],
+ ['fr', '', 'Merci beaucoup'], ['de', '', 'Danke schön'], ['en', '', 'Thank you'], ['it', '', 'Grazie mille'], ['es', '', 'Gracias'],
+ ['en', '', 'Hi'], ['it', '', 'Ciao'], ['fr', '', 'Bonjour'], ['es', '', 'Hola'], ['de', '', 'Hallo'], ['en', 'arrivo', 'Check-in?'],
+ ['fr', 'arrivo', 'Bonjour, nous arrivons le 23 décembre.'],
+ ['en', 'arrivo', 'We arrive around 22 December, is the room ready?'],
+ ['it', 'tardi', 'Arriveremo verso le 22 circa'],
+ ['it', 'anticipo', 'Arriviamo domani mattina verso le 10, è possibile entrare prima?'],
+ ['fr', 'anticipo', 'Nous arrivons le matin, peut-on laisser les valises ?'],
+ ['de', 'tardi', 'Wir kommen leider erst spät an, gegen 23 Uhr.'],
+ ['it', 'tardi', 'Purtroppo il treno è in ritardo, arriviamo alle 22'],
+ ['en', 'documenti', 'Do you need a copy of our ID cards before arrival?'],
+ ['it', 'wifi', 'Qual è la password del wifi?'],
+ ['en', 'parcheggio', 'Is there parking available at the property?'],
+ ['fr', 'partenza', 'À quelle heure faut-il libérer la chambre ?'],
+ ['es', 'colazione', '¿El desayuno está incluido?'],
+];
+const sbagliati = messaggi.filter(([l, a, t]) => { const ta = R.argomenti(t); return R.lingua(t) !== l || !(a.includes(',') ? ta.slice().sort().join() === a : (ta[0] || '') === a && ta.length <= 1); }).map(x => x[2] + ' -> ' + R.lingua(x[2]) + ' ' + R.argomenti(x[2]).join());
+ok(sbagliati.length === 0 && messaggi.length >= 80, 'risposte: lingua e argomento giusti su ' + messaggi.length + ' messaggi tipici', sbagliati);
+const casa = { checkinDa: '15:00', checkinA: '20:00', checkoutEntro: '10:30', indirizzo: 'via di Prova 1, Verona', telefono: '+39 000 0000000', ingresso: 'autonomo', parcheggioNome: 'Parcheggio di Prova', parcheggioPrezzo: 15, ztl: true, bagagli: true, colazione: 'inclusa', wifiNome: 'Rete di prova', wifiPassword: 'prova1234', firma: 'PROVA Firma' };
+const conPren = { pren: { referente: 'PROVA Uno', arrivo: '2026-12-11', partenza: '2026-12-16', adulti: 2, bambini: 0 }, unita: 'Camera 1', struttura: 'Residenza di prova', tassa: 3.5, tassaMaxNotti: 4, info: casa };
+let tx = R.componi('tassa', 'it', conPren);
+ok(tx.startsWith('Buongiorno PROVA Uno,\n') && tx.includes('3,50 € a persona a notte, per un massimo di 4 notti') && tx.includes('28,00 € in tutto') && tx.endsWith('Un caro saluto,\nPROVA Firma'), 'risposte: tassa di soggiorno con la tariffa, il massimo di notti e il totale del soggiorno', tx);
+tx = R.componi('arrivo', 'en', conPren);
+ok(tx.startsWith('Hello PROVA Uno,\nThank you for your message.') && tx.includes('from 15:00 to 20:00') && tx.includes('via di Prova 1, Verona') && tx.includes('self-service') && !tx.includes('in person'), 'risposte: arrivo in inglese con orari, indirizzo e ingresso autonomo', tx);
+tx = R.componi(['parcheggio', 'tardi'], 'de', conPren);
+ok(tx.includes('ZTL') && tx.includes('Parcheggio di Prova (ca. 15 € pro Tag)') && tx.includes('jederzeit anreisen') && tx.split('Guten Tag').length === 2 && tx.split('vielen Dank').length === 2 && tx.split('Viele Grüße').length === 2
+  && tx.split('\n\n').length === 3 && tx.split('\n\n')[1].startsWith('Der Check-in erfolgt selbstständig'), 'risposte: due argomenti in una risposta sola, un capoverso per argomento e un saluto solo', tx);
+ok(R.componi('benvenuto', 'it', conPren).includes('Vi aspettiamo dall\'11 dicembre al 16 dicembre.') && R.componi('benvenuto', 'it', { ...conPren, pren: { ...conPren.pren, arrivo: '2026-12-08', partenza: '2026-12-11' } }).includes('dall\'8 dicembre all\'11 dicembre')
+  && R.componi('benvenuto', 'fr', conPren).includes('du 11 décembre au 16 décembre') && R.componi('benvenuto', 'de', conPren).includes('vom 11. Dezember bis zum 16. Dezember') && R.componi('benvenuto', 'es', conPren).includes('del 11 de diciembre al 16 de diciembre'), 'risposte: date del soggiorno scritte bene in ogni lingua');
+ok(R.componi('wifi', 'it', {}).includes('Il Wi-Fi è gratuito: all\'arrivo vi diamo il nome della rete e la password.') && R.componi('tassa', 'en', {}).includes('We will shortly confirm the amount of the city tax and how it is paid.')
+  && R.componi('arrivo', 'fr', {}).includes('votre heure d\'arrivée prévue') && !R.componi('arrivo', 'fr', {}).includes('en personne') && R.componi('colazione', 'de', {}).includes('bestätigen wir Ihnen in Kürze') && !R.componi('colazione', 'de', {}).includes('inbegriffen')
+  && !R.componi('documenti', 'es', {}).includes('foto'), 'risposte: dove manca un\'informazione la risposta non afferma niente, resta sul generico');
+// Come si paga la tassa dipende dal canale (su Airbnb spesso la incassa il portale): la risposta lo dice solo se è stato indicato
+const paga = { ...casa, tassaPagamento: 'struttura', tassaAirbnb: 'compresa' }, rispAirbnb = { ...conPren, pren: { ...conPren.pren, canale: 'airbnb' }, info: paga };
+ok(R.componi('tassa', 'it', { ...conPren, info: paga }).includes('Non è compresa nel prezzo della prenotazione e si paga in struttura.') && R.componi('tassa', 'it', rispAirbnb).includes('L\'avete già pagata insieme alla prenotazione: in struttura non c\'è altro da pagare.')
+  && !R.componi('tassa', 'it', rispAirbnb).includes('si paga in struttura') && R.componi('tassa', 'it', conPren).includes('Vi confermiamo a breve come si paga.') && !R.componi('tassa', 'it', conPren).includes('si paga in struttura'), 'risposte: tassa pagata in struttura, già pagata sul portale oppure da confermare, secondo il canale');
+ok(R.componi('tassa', 'en', { tassa: 3.5, tassaMaxNotti: 4, info: paga }).includes('We will shortly confirm how it is paid.') && R.componi('tassa', 'en', { tassa: 3.5, tassaMaxNotti: 4, info: { ...paga, tassaAirbnb: 'struttura' } }).includes('is paid at the property'), 'risposte: senza prenotazione il modo di pagare si dice solo se è uguale su tutti i canali');
+ok(R.componi('benvenuto', 'it', { ...conPren, info: paga }).includes('Vi ricordiamo la tassa di soggiorno, 28,00 € in tutto, da pagare in struttura.') && !R.componi('benvenuto', 'it', rispAirbnb).includes('tassa') && !R.componi('benvenuto', 'it', conPren).includes('tassa'), 'risposte: il benvenuto ricorda la tassa solo quando si paga in struttura');
+ok(!R.componi('tassa', 'it', { ...conPren, info: paga, pren: { ...conPren.pren, sync: { daCompletare: true } } }).includes('in tutto'), 'risposte: per una prenotazione ancora da completare non si calcola il totale della tassa');
+ok(R.componi('colazione', 'it', { info: { colazione: 'inclusa' } }).includes('è compresa nel soggiorno') && R.componi('colazione', 'it', { info: { colazione: 'no' } }).includes('non è compresa') && R.componi('arrivo', 'it', { info: { ingresso: 'persona' } }).includes('Vi aspettiamo di persona')
+  && R.componi('arrivo', 'it', { info: { ingresso: 'autonomo' } }).includes('L\'ingresso è autonomo') && R.componi('arrivo', 'it', {}).includes('così organizziamo al meglio il vostro arrivo') && R.componi('documenti', 'it', { info: { documentiFoto: true } }).includes('una foto dei documenti'), 'risposte: colazione, ingresso e foto dei documenti seguono le informazioni della casa');
+tx = R.componi('arrivo', 'it', { ...conPren, pren: { ...conPren.pren, referente: 'Occupata su Booking', sync: { daCompletare: true } } });
+ok(tx.startsWith('Buongiorno,\n'), 'risposte: una prenotazione ancora senza nome non mette il segnaposto nel saluto', tx.slice(0, 40));
+let sporchi = [];
+for (const [l] of R.LINGUE) for (const [a] of R.ARGOMENTI) for (const dati of [{}, conPren, rispAirbnb, { ...conPren, info: { ...paga, documentiFoto: true } }, { ...conPren, info: { ingresso: 'persona', colazione: 'no' } }]) { const t = R.componi(a, l, dati); if (/[{}]|<<|>>|undefined|null|NaN|  | [.,]|\n |[^.!?:»“"]\n\n/.test(t.replace(/\n\n[^\n]+(,\n[^\n]+)?$/, '')) || t.length < 40) sporchi.push(l + '/' + a); }
+ok(sporchi.length === 0 && R.LINGUE.length === 5 && R.ARGOMENTI.length === 12, 'risposte: ogni argomento in ogni lingua esce pulito, con e senza dati', sporchi);
+ok(R.componi('argomento che non esiste', 'xx', {}).startsWith('Hello,') && R.componi([], 'it', {}).includes('Vi rispondiamo al più presto'), 'risposte: lingua o argomento sconosciuti ripiegano su inglese e risposta di cortesia');
+tx = R.richiesta('Haben Sie ein Babybett?', 'de', conPren);
+ok(tx.includes('in tedesco') && tx.includes('«Haben Sie ein Babybett?»') && tx.includes('- Struttura: Residenza di prova') && tx.includes('- Ospite: PROVA Uno') && tx.includes('per questo soggiorno 28,00 € in tutto') && tx.includes('- Wi-Fi: Rete di prova, password prova1234') && R.richiesta('x', 'it', rispAirbnb).includes('in tutto; già pagata con la prenotazione') && R.richiesta('x', 'it', { ...conPren, info: paga }).includes('in tutto; si paga in struttura')
+  && R.richiesta('x', '', {}).includes('nella stessa lingua in cui è scritto') && !R.richiesta('x', '', {}).includes('- Struttura'), 'risposte: la richiesta su misura porta messaggio, lingua e solo i dati che ci sono', tx);
 console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
 process.exit(fail ? 1 : 0);

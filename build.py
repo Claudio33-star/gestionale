@@ -36,9 +36,23 @@ def pagina():
     return testo
 
 
+def pagina_risposte(testo):
+    """La stessa app aperta da sola come assistente per le risposte: cambia solo l'intestazione (titolo, icona, nome sulla schermata Home)."""
+    cambi = [('<title>Gestionale affitti</title>', '<title>Risposte agli ospiti</title>'),
+             ('<meta name="apple-mobile-web-app-title" content="Gestionale">', '<meta name="apple-mobile-web-app-title" content="Risposte">'),
+             ('<link rel="manifest" href="manifest.webmanifest">', '<link rel="manifest" href="risposte.webmanifest">'),
+             ('<link rel="icon" type="image/png" sizes="192x192" href="icona-192.png">', '<link rel="icon" type="image/png" sizes="192x192" href="risposte-192.png">'),
+             ('<link rel="apple-touch-icon" href="icona-180.png">', '<link rel="apple-touch-icon" href="risposte-180.png">')]
+    for vecchio, nuovo in cambi:
+        assert testo.count(vecchio) == 1, "nell'intestazione della pagina manca o è doppio: %s" % vecchio
+        testo = testo.replace(vecchio, nuovo)
+    return testo
+
+
 def file_previsti():
     """Tutti i file di docs/ con il loro contenuto: la pagina più i file di contorno copiati così come sono."""
-    previsti = {'index.html': pagina().encode('utf-8')}
+    testo = pagina()
+    previsti = {'index.html': testo.encode('utf-8'), 'risposte.html': pagina_risposte(testo).encode('utf-8')}
     for f in sorted((SRC / 'statici').iterdir()):
         if f.is_file():
             previsti[f.name] = f.read_bytes()

@@ -200,5 +200,183 @@ const G = (() => {
     return piano;
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync };
+  /* ----- Risposte agli ospiti: riconosce lingua e argomento di un messaggio e compone la risposta con i dati della prenotazione e della casa -----
+     Nei modelli {chiave} mette un valore, <<chiave? frase>> tiene la frase solo se il dato c'è, <<!chiave? frase>> solo se manca. */
+  const R_LINGUE = [['it', 'Italiano'], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español']];
+  const R_ARGOMENTI = [['arrivo', 'Arrivo e check-in'], ['tardi', 'Arrivo in tarda serata'], ['anticipo', 'Arrivo anticipato e bagagli'], ['partenza', 'Check-out'], ['parcheggio', 'Parcheggio'], ['tassa', 'Tassa di soggiorno'], ['documenti', 'Documenti'], ['wifi', 'Wi-Fi'], ['colazione', 'Colazione'], ['benvenuto', 'Benvenuto'], ['grazie', 'Grazie e recensione'], ['generica', 'Risposta di cortesia']];
+  const R_TESTI = {
+    it: { ciao: `Buongiorno{nome},`, saluti: `Un caro saluto`, apri: `grazie per il messaggio.`,
+      arrivo: `<<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? Ci trovate in {indirizzo}.>><<autonomo? L'ingresso è autonomo: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<diPersona? Vi aspettiamo di persona per la consegna delle chiavi: fateci sapere a che ora pensate di arrivare.>><<ingressoIgnoto? Fateci sapere a che ora pensate di arrivare, così organizziamo al meglio il vostro arrivo.>><<telefono? Per qualsiasi cosa potete scriverci o chiamarci al {telefono}.>>`,
+      tardi: [`grazie per averci avvisato dell'orario di arrivo.`, `<<autonomo? L'ingresso è autonomo, quindi potete arrivare a qualsiasi ora: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<!autonomo? Diteci l'orario previsto, così ci organizziamo per accogliervi.>><<telefono? In caso di ritardo potete avvisarci al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Il check-in è previsto {orarioArrivo}.>> Se la camera è pronta prima ve la consegniamo volentieri: ve lo confermiamo la mattina dell'arrivo.<<bagagli? In ogni caso potete lasciarci i bagagli già dal mattino.>>`,
+      partenza: `<<checkoutEntro? Il check-out è entro le {checkoutEntro}.>> Se avete bisogno di più tempo scriveteci: quando la camera non è prenotata per lo stesso giorno cerchiamo di venirvi incontro.<<bagagli? Dopo il check-out potete lasciarci i bagagli fino alla partenza.>>`,
+      parcheggio: `<<ztl? La struttura è in zona a traffico limitato (ZTL): vi consigliamo di non entrare in auto nella zona.>><<parcheggio? Il parcheggio più comodo è {parcheggio}.>><<!parcheggio? Vi indichiamo volentieri il parcheggio più comodo.>>`,
+      tassa: `<<tassaRegola? La tassa di soggiorno del Comune di Verona è di {tassaRegola}; i ragazzi sotto i 15 anni non la pagano.>><<tassaTotale? Per il vostro soggiorno sono {tassaTotale} in tutto.>><<tassaInStruttura? Non è compresa nel prezzo della prenotazione e si paga in struttura.>><<tassaCompresa? L'avete già pagata insieme alla prenotazione: in struttura non c'è altro da pagare.>><<tassaDaConfermare? Vi confermiamo a breve come si paga.>><<!tassaRegola? Vi confermiamo a breve l'importo della tassa di soggiorno e come si paga.>>`,
+      documenti: ` Per legge dobbiamo registrare tutti gli ospiti presso la Questura. All'arrivo ci serve quindi un documento d'identità valido (carta d'identità o passaporto) per ogni ospite.<<documentiFoto? Se volete fare prima, potete mandarci già ora una foto dei documenti rispondendo a questo messaggio.>>`,
+      wifi: `<<wifiNome? La rete Wi-Fi si chiama «{wifiNome}».>><<wifiPassword? La password è: {wifiPassword}>><<!wifiNome? Il Wi-Fi è gratuito: all'arrivo vi diamo il nome della rete e la password.>>`,
+      colazione: `<<colazione? La colazione è compresa nel soggiorno.>><<colazioneNo? La colazione non è compresa, ma a pochi passi ci sono ottimi bar e pasticcerie: all'arrivo vi consigliamo volentieri i nostri preferiti.>><<colazioneIgnota? Vi confermiamo a breve i dettagli sulla colazione.>>`,
+      benvenuto: [`grazie per aver prenotato da noi!`, `<<periodo? Vi aspettiamo {periodo}.>><<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? L'indirizzo è {indirizzo}.>> Per organizzarci al meglio, ci dite a che ora pensate di arrivare?<<tassaDaPagare? Vi ricordiamo la tassa di soggiorno, {tassaDaPagare} in tutto, da pagare in struttura.>>`],
+      grazie: [`grazie per aver soggiornato da noi: speriamo che vi siate trovati bene.`, ` Se vi va di lasciare una recensione, per noi è un aiuto prezioso. Speriamo di rivedervi presto a Verona!`],
+      generica: ` Vi rispondiamo al più presto con tutte le informazioni.` },
+    en: { ciao: `Hello{nome},`, saluti: `Kind regards`, apri: `Thank you for your message.`,
+      arrivo: `<<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? You will find us at {indirizzo}.>><<autonomo? Check-in is self-service: on the day of arrival we will send you the instructions to get in.>><<diPersona? We will welcome you in person to hand over the keys, so please let us know what time you expect to arrive.>><<ingressoIgnoto? Please let us know what time you expect to arrive, so that we can organise your arrival.>><<telefono? If you need anything, you can write to us or call us on {telefono}.>>`,
+      tardi: [`Thank you for letting us know your arrival time.`, `<<autonomo? Check-in is self-service, so you can arrive at any time: on the day of arrival we will send you the instructions to get in.>><<!autonomo? Please tell us the time you expect to arrive, so that we can arrange to welcome you.>><<telefono? In case of delays you can reach us on {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Check-in is {orarioArrivo}.>> If the room is ready earlier, we will be happy to let you in: we will confirm on the morning of your arrival.<<bagagli? In any case, you are welcome to leave your luggage with us from the morning.>>`,
+      partenza: `<<checkoutEntro? Check-out is by {checkoutEntro}.>> If you need more time, just write to us: when the room is not booked for the same day, we do our best to help.<<bagagli? After check-out you can leave your luggage with us until you leave.>>`,
+      parcheggio: `<<ztl? The property is in a limited traffic zone (ZTL), so we recommend not driving into the area.>><<parcheggio? The most convenient car park is {parcheggio}.>><<!parcheggio? We will gladly send you directions to the most convenient car park.>>`,
+      tassa: `<<tassaRegola? The Verona city tax is {tassaRegola}; children under 15 do not pay.>><<tassaTotale? For your stay it comes to {tassaTotale} in total.>><<tassaInStruttura? It is not included in the booking price and is paid at the property.>><<tassaCompresa? You have already paid it with your booking, so there is nothing more to pay at the property.>><<tassaDaConfermare? We will shortly confirm how it is paid.>><<!tassaRegola? We will shortly confirm the amount of the city tax and how it is paid.>>`,
+      documenti: ` By law we must register all guests with the local police. On arrival we therefore need a valid identity document (ID card or passport) for each guest.<<documentiFoto? If you would like to save time, you can already send us a photo of the documents by replying to this message.>>`,
+      wifi: `<<wifiNome? The Wi-Fi network is "{wifiNome}".>><<wifiPassword? The password is: {wifiPassword}>><<!wifiNome? Wi-Fi is free: on arrival we will give you the network name and password.>>`,
+      colazione: `<<colazione? Breakfast is included in your stay.>><<colazioneNo? Breakfast is not included, but there are excellent cafés and pastry shops just a few steps away: on arrival we will gladly recommend our favourites.>><<colazioneIgnota? We will shortly confirm the details about breakfast.>>`,
+      benvenuto: [`Thank you for booking with us!`, `<<periodo? We look forward to welcoming you {periodo}.>><<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? The address is {indirizzo}.>> To help us organise your arrival, could you tell us what time you expect to arrive?<<tassaDaPagare? Please note the city tax, {tassaDaPagare} in total, to be paid at the property.>>`],
+      grazie: [`Thank you for staying with us: we hope you had a lovely time.`, ` If you would like to leave a review, it would be a great help to us. We hope to see you again in Verona soon!`],
+      generica: ` We will get back to you as soon as possible with all the information.` },
+    de: { ciao: `Guten Tag{nome},`, saluti: `Viele Grüße`, apri: `vielen Dank für Ihre Nachricht.`,
+      arrivo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Sie finden uns hier: {indirizzo}.>><<autonomo? Der Check-in erfolgt selbstständig: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<diPersona? Wir empfangen Sie persönlich zur Schlüsselübergabe. Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit.>><<ingressoIgnoto? Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit, damit wir Ihre Ankunft gut vorbereiten können.>><<telefono? Bei Fragen können Sie uns schreiben oder unter {telefono} anrufen.>>`,
+      tardi: [`vielen Dank für die Information zu Ihrer Ankunftszeit.`, `<<autonomo? Der Check-in erfolgt selbstständig, Sie können also jederzeit anreisen: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<!autonomo? Bitte teilen Sie uns die voraussichtliche Uhrzeit mit, damit wir Ihren Empfang organisieren können.>><<telefono? Bei Verspätungen erreichen Sie uns unter {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>> Wenn das Zimmer früher fertig ist, lassen wir Sie gern schon früher hinein: Wir bestätigen es Ihnen am Morgen der Anreise.<<bagagli? Ihr Gepäck können Sie in jedem Fall schon am Vormittag bei uns abstellen.>>`,
+      partenza: `<<checkoutEntro? Der Check-out ist bis {checkoutEntro} Uhr.>> Wenn Sie mehr Zeit brauchen, schreiben Sie uns einfach: Wenn das Zimmer am selben Tag nicht neu belegt ist, kommen wir Ihnen gern entgegen.<<bagagli? Nach dem Check-out können Sie Ihr Gepäck bis zur Abreise bei uns lassen.>>`,
+      parcheggio: `<<ztl? Die Unterkunft liegt in einer verkehrsbeschränkten Zone (ZTL): Wir empfehlen, nicht mit dem Auto in die Zone zu fahren.>><<parcheggio? Am bequemsten parken Sie hier: {parcheggio}.>><<!parcheggio? Gern nennen wir Ihnen den am besten gelegenen Parkplatz.>>`,
+      tassa: `<<tassaRegola? Die Touristensteuer der Stadt Verona beträgt {tassaRegola}; Kinder unter 15 Jahren zahlen nichts.>><<tassaTotale? Für Ihren Aufenthalt sind das insgesamt {tassaTotale}.>><<tassaInStruttura? Sie ist nicht im Buchungspreis enthalten und wird vor Ort bezahlt.>><<tassaCompresa? Sie haben sie bereits mit Ihrer Buchung bezahlt, vor Ort fällt nichts weiter an.>><<tassaDaConfermare? Wie sie bezahlt wird, bestätigen wir Ihnen in Kürze.>><<!tassaRegola? Den Betrag der Touristensteuer und die Zahlungsweise bestätigen wir Ihnen in Kürze.>>`,
+      documenti: ` Laut Gesetz müssen wir alle Gäste bei der Polizei anmelden. Deshalb benötigen wir bei der Ankunft von jedem Gast einen gültigen Ausweis (Personalausweis oder Reisepass).<<documentiFoto? Um Zeit zu sparen, können Sie uns schon jetzt ein Foto der Ausweise als Antwort auf diese Nachricht senden.>>`,
+      wifi: `<<wifiNome? Das WLAN heißt „{wifiNome}“.>><<wifiPassword? Das Passwort lautet: {wifiPassword}>><<!wifiNome? Das WLAN ist kostenlos: Netzwerkname und Passwort erhalten Sie bei der Ankunft.>>`,
+      colazione: `<<colazione? Das Frühstück ist im Aufenthalt inbegriffen.>><<colazioneNo? Das Frühstück ist nicht inbegriffen, aber nur wenige Schritte entfernt gibt es ausgezeichnete Cafés und Konditoreien: Bei der Ankunft empfehlen wir Ihnen gern unsere Favoriten.>><<colazioneIgnota? Die Details zum Frühstück bestätigen wir Ihnen in Kürze.>>`,
+      benvenuto: [`vielen Dank für Ihre Buchung!`, `<<periodo? Wir freuen uns auf Ihren Aufenthalt {periodo}.>><<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Die Adresse lautet: {indirizzo}.>> Damit wir Ihre Ankunft gut vorbereiten können: Um wie viel Uhr werden Sie voraussichtlich ankommen?<<tassaDaPagare? Bitte beachten Sie die Touristensteuer von insgesamt {tassaDaPagare}, die vor Ort bezahlt wird.>>`],
+      grazie: [`vielen Dank für Ihren Aufenthalt bei uns: Wir hoffen, es hat Ihnen gefallen.`, ` Wenn Sie eine Bewertung hinterlassen möchten, wäre das eine große Hilfe für uns. Wir würden uns freuen, Sie bald wieder in Verona zu begrüßen!`],
+      generica: ` Wir melden uns so schnell wie möglich mit allen Informationen bei Ihnen.` },
+    fr: { ciao: `Bonjour{nome},`, saluti: `Bien cordialement`, apri: `merci pour votre message.`,
+      arrivo: `<<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? Vous nous trouverez à cette adresse : {indirizzo}.>><<autonomo? L'arrivée est autonome : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<diPersona? Nous vous accueillerons en personne pour la remise des clés : merci de nous indiquer votre heure d'arrivée prévue.>><<ingressoIgnoto? Merci de nous indiquer votre heure d'arrivée prévue, afin que nous puissions organiser votre arrivée.>><<telefono? Pour toute question, vous pouvez nous écrire ou nous appeler au {telefono}.>>`,
+      tardi: [`merci de nous avoir prévenus de votre heure d'arrivée.`, `<<autonomo? L'arrivée est autonome, vous pouvez donc arriver à toute heure : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<!autonomo? Merci de nous indiquer l'heure prévue, afin que nous puissions organiser votre accueil.>><<telefono? En cas de retard, vous pouvez nous joindre au {telefono}.>>`],
+      anticipo: `<<orarioArrivo? L'arrivée est prévue {orarioArrivo}.>> Si la chambre est prête plus tôt, nous vous la remettrons volontiers : nous vous le confirmerons le matin de votre arrivée.<<bagagli? Dans tous les cas, vous pouvez déposer vos bagages chez nous dès le matin.>>`,
+      partenza: `<<checkoutEntro? Le départ se fait avant {checkoutEntro}.>> Si vous avez besoin de plus de temps, écrivez-nous : lorsque la chambre n'est pas réservée le jour même, nous faisons de notre mieux pour vous arranger.<<bagagli? Après le départ, vous pouvez laisser vos bagages chez nous jusqu'à ce que vous quittiez Vérone.>>`,
+      parcheggio: `<<ztl? L'établissement se trouve en zone à circulation limitée (ZTL) : nous vous conseillons de ne pas y entrer en voiture.>><<parcheggio? Le parking le plus pratique est {parcheggio}.>><<!parcheggio? Nous vous indiquerons volontiers le parking le plus pratique.>>`,
+      tassa: `<<tassaRegola? La taxe de séjour de Vérone est de {tassaRegola} ; les enfants de moins de 15 ans ne la paient pas.>><<tassaTotale? Pour votre séjour, cela représente {tassaTotale} au total.>><<tassaInStruttura? Elle n'est pas comprise dans le prix de la réservation et se règle sur place.>><<tassaCompresa? Vous l'avez déjà réglée avec votre réservation : il n'y a rien d'autre à payer sur place.>><<tassaDaConfermare? Nous vous confirmerons très vite son mode de règlement.>><<!tassaRegola? Nous vous confirmerons très vite le montant de la taxe de séjour et son mode de règlement.>>`,
+      documenti: ` La loi nous oblige à enregistrer tous les voyageurs auprès de la police. À l'arrivée, nous aurons donc besoin d'une pièce d'identité valide (carte d'identité ou passeport) pour chaque personne.<<documentiFoto? Pour gagner du temps, vous pouvez déjà nous envoyer une photo des documents en répondant à ce message.>>`,
+      wifi: `<<wifiNome? Le réseau Wi-Fi s'appelle « {wifiNome} ».>><<wifiPassword? Le mot de passe est : {wifiPassword}>><<!wifiNome? Le Wi-Fi est gratuit : à votre arrivée, nous vous donnerons le nom du réseau et le mot de passe.>>`,
+      colazione: `<<colazione? Le petit-déjeuner est compris dans votre séjour.>><<colazioneNo? Le petit-déjeuner n'est pas compris, mais vous trouverez d'excellents cafés et pâtisseries à deux pas : à votre arrivée, nous vous conseillerons volontiers nos adresses préférées.>><<colazioneIgnota? Nous vous confirmerons très vite les détails concernant le petit-déjeuner.>>`,
+      benvenuto: [`merci pour votre réservation !`, `<<periodo? Nous vous attendons {periodo}.>><<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? L'adresse est : {indirizzo}.>> Pour bien organiser votre accueil, pourriez-vous nous indiquer votre heure d'arrivée prévue ?<<tassaDaPagare? Nous vous rappelons la taxe de séjour, {tassaDaPagare} au total, à régler sur place.>>`],
+      grazie: [`merci d'avoir séjourné chez nous : nous espérons que vous avez passé un agréable séjour.`, ` Si vous souhaitez laisser un avis, cela nous aiderait beaucoup. Au plaisir de vous revoir bientôt à Vérone !`],
+      generica: ` Nous vous répondrons au plus vite avec toutes les informations.` },
+    es: { ciao: `Hola{nome}:`, saluti: `Un cordial saludo`, apri: `Gracias por su mensaje.`,
+      arrivo: `<<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? Nos encontrará en {indirizzo}.>><<autonomo? La entrada es autónoma: el día de la llegada le enviaremos las instrucciones para entrar.>><<diPersona? Le recibiremos en persona para entregarle las llaves: por favor, indíquenos a qué hora tiene previsto llegar.>><<ingressoIgnoto? Por favor, indíquenos a qué hora tiene previsto llegar para que podamos organizar su llegada.>><<telefono? Para cualquier cosa puede escribirnos o llamarnos al {telefono}.>>`,
+      tardi: [`Gracias por avisarnos de su hora de llegada.`, `<<autonomo? La entrada es autónoma, así que puede llegar a cualquier hora: el día de la llegada le enviaremos las instrucciones para entrar.>><<!autonomo? Por favor, indíquenos la hora prevista para poder organizar su recepción.>><<telefono? Si hay algún retraso puede avisarnos al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? El check-in es {orarioArrivo}.>> Si la habitación está lista antes, se la entregaremos con mucho gusto: se lo confirmaremos la mañana de su llegada.<<bagagli? En cualquier caso, puede dejarnos el equipaje desde la mañana.>>`,
+      partenza: `<<checkoutEntro? El check-out es antes de las {checkoutEntro}.>> Si necesita más tiempo, escríbanos: cuando la habitación no está reservada para el mismo día, hacemos lo posible por ayudarle.<<bagagli? Después del check-out puede dejarnos el equipaje hasta su salida.>>`,
+      parcheggio: `<<ztl? El alojamiento está en zona de tráfico limitado (ZTL): le recomendamos no entrar en coche en la zona.>><<parcheggio? El aparcamiento más cómodo es {parcheggio}.>><<!parcheggio? Con mucho gusto le indicaremos el aparcamiento más cómodo.>>`,
+      tassa: `<<tassaRegola? La tasa turística de Verona es de {tassaRegola}; los menores de 15 años no la pagan.>><<tassaTotale? Para su estancia son {tassaTotale} en total.>><<tassaInStruttura? No está incluida en el precio de la reserva y se paga en el alojamiento.>><<tassaCompresa? Ya la ha pagado junto con la reserva: en el alojamiento no hay nada más que pagar.>><<tassaDaConfermare? Le confirmaremos en breve cómo se paga.>><<!tassaRegola? Le confirmaremos en breve el importe de la tasa turística y cómo se paga.>>`,
+      documenti: ` Por ley debemos registrar a todos los huéspedes ante la policía. Por eso, a la llegada necesitaremos un documento de identidad válido (DNI o pasaporte) de cada huésped.<<documentiFoto? Si quiere ahorrar tiempo, puede enviarnos ya una foto de los documentos respondiendo a este mensaje.>>`,
+      wifi: `<<wifiNome? La red Wi-Fi se llama «{wifiNome}».>><<wifiPassword? La contraseña es: {wifiPassword}>><<!wifiNome? El Wi-Fi es gratuito: a su llegada le daremos el nombre de la red y la contraseña.>>`,
+      colazione: `<<colazione? El desayuno está incluido en su estancia.>><<colazioneNo? El desayuno no está incluido, pero a pocos pasos hay excelentes cafeterías y pastelerías: a su llegada le recomendaremos con gusto nuestras favoritas.>><<colazioneIgnota? Le confirmaremos en breve los detalles sobre el desayuno.>>`,
+      benvenuto: [`¡Gracias por su reserva!`, `<<periodo? Le esperamos {periodo}.>><<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? La dirección es {indirizzo}.>> Para organizarnos mejor, ¿podría decirnos a qué hora tiene previsto llegar?<<tassaDaPagare? Le recordamos la tasa turística, {tassaDaPagare} en total, que se paga en el alojamiento.>>`],
+      grazie: [`Gracias por alojarse con nosotros: esperamos que haya disfrutado de su estancia.`, ` Si desea dejar una reseña, sería de gran ayuda para nosotros. ¡Esperamos volver a verle pronto en Verona!`],
+      generica: ` Le responderemos lo antes posible con toda la información.` },
+  };
+  const R_LOC = { it: 'it-IT', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+  /* Le piccole frasi che cambiano con la lingua: orari, parcheggio, regola della tassa. */
+  const R_FRASI = {
+    it: { periodo: (a, b) => (/^(1|8|11)\b/.test(a) ? `dall'${a}` : `dal ${a}`) + (/^(1|8|11)\b/.test(b) ? ` all'${b}` : ` al ${b}`), daA: (a, b) => `dalle ${a} alle ${b}`, da: a => `dalle ${a}`, park: (n, p) => p ? `${n} (circa ${p} € al giorno)` : n, tassa: (t, n) => `${t} a persona a notte` + (n ? `, per un massimo di ${n} notti` : '') },
+    en: { periodo: (a, b) => `from ${a} to ${b}`, daA: (a, b) => `from ${a} to ${b}`, da: a => `from ${a}`, park: (n, p) => p ? `${n} (about €${p} per day)` : n, tassa: (t, n) => `${t} per person per night` + (n ? `, for a maximum of ${n} nights` : '') },
+    de: { periodo: (a, b) => `vom ${a} bis zum ${b}`, daA: (a, b) => `von ${a} bis ${b} Uhr`, da: a => `ab ${a} Uhr`, park: (n, p) => p ? `${n} (ca. ${p} € pro Tag)` : n, tassa: (t, n) => `${t} pro Person und Nacht` + (n ? `, für höchstens ${n} Nächte` : '') },
+    fr: { periodo: (a, b) => `du ${a} au ${b}`, daA: (a, b) => `de ${a} à ${b}`, da: a => `à partir de ${a}`, park: (n, p) => p ? `${n} (environ ${p} € par jour)` : n, tassa: (t, n) => `${t} par personne et par nuit` + (n ? `, pour ${n} nuits au maximum` : '') },
+    es: { periodo: (a, b) => `del ${a} al ${b}`, daA: (a, b) => `de ${a} a ${b}`, da: a => `a partir de las ${a}`, park: (n, p) => p ? `${n} (unos ${p} € al día)` : n, tassa: (t, n) => `${t} por persona y noche` + (n ? `, con un máximo de ${n} noches` : '') },
+  };
+  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const R_PAROLE = {
+    it: 'il lo la i gli le un una uno di del della dei delle degli che e a per non con su sono siamo sara ho abbiamo avete c l d ci vi mi si ma se come quando dove quanto cosa anche piu molto buongiorno buonasera salve ciao grazie prego possibile possiamo potremmo vorrei vorremmo arriviamo arriveremo arrivo alle alla al dal dalla nel nella questo questa camera stanza appartamento macchina giorno notte sera mattina oggi domani ora ore saremo potete posso puo fare lasciare mando verso perfetto bene va buona giornata arrivederci presto tutto noi voi nostro nostra qui gia ancora allora mille',
+    en: 'the a an is are am was we you i it they and or but hello hi hey thanks thank please would could can may our your my will what where when how there have has do does did room be arrive arriving at on in to of for with from this that any some need want get if not yes perfect great see tomorrow today tonight morning evening night us me so just about around by time early late lot',
+    de: 'der die das den dem des ein eine einen einem und oder aber wir ich sie ihr ist sind nicht kein guten hallo danke bitte konnen kann mochten mochte uhr gibt wann wo wie was zimmer mit es werden ankommen um im am auf fur von zu zum zur bei bis noch auch schon haben hat unser unsere uns ob perfekt morgen heute abend nacht vielen dank gerne ja nein spat fruher moglich',
+    fr: 'le la les un une des du de au aux nous vous je il elle ils on est sont et ou mais bonjour bonsoir merci pour pas ne que qui quoi avec sans serait possible pouvons pouvez peut arriverons arrivons chambre quelle quel heure sommes notre nos votre vos ce cette ces sur dans chez tres plus faut y a t avons avez j qu n l d c en parfait demain soir matin nuit beaucoup oui non tard tot accord',
+    es: 'el la los las un una unos de del al que y o a en pero para por con sin hola gracias podemos puedo puede llegamos llegaremos habitacion buenos buenas dias tardes noches donde cuando como cual cuanto hay es son esta estamos nos nuestra nuestro nuestros su sus muy mas tiene tienen necesitan necesitamos hora si perfecto manana hoy tarde noche muchas vale bien usted ustedes tenemos queremos quisiera seria posible',
+  };
+  const R_SEGNI = [[/[¿¡ñ]/, 'es', 2], [/ß/, 'de', 2], [/[äöü]/, 'de', 1], [/[çœ]/, 'fr', 1.5], [/[êâîôûëï]/, 'fr', 1], [/[òì]/, 'it', 1.5]];
+  const R_INSIEMI = Object.fromEntries(Object.keys(R_PAROLE).map(l => [l, new Set(R_PAROLE[l].split(' '))]));
+  /* La lingua di un messaggio: conta le parole più comuni di ogni lingua (una parola che esiste in più lingue vale meno) e le lettere tipiche. Vuota se non si capisce. */
+  function linguaMessaggio(testo) {
+    const grezzo = String(testo || '').toLowerCase(), parole = senzaAccenti(grezzo).split(/[^a-z]+/).filter(Boolean), lingue = Object.keys(R_PAROLE), punti = {};
+    for (const l of lingue) punti[l] = 0;
+    for (const w of parole) { const dove = lingue.filter(l => R_INSIEMI[l].has(w)); for (const l of dove) punti[l] += 1 / dove.length; }
+    for (const [segno, l, peso] of R_SEGNI) if (segno.test(grezzo)) punti[l] += peso;
+    const ordine = lingue.slice().sort((x, y) => punti[y] - punti[x]);
+    return punti[ordine[0]] >= 1 && punti[ordine[0]] - punti[ordine[1]] >= 0.6 ? ordine[0] : '';
+  }
+  const R_CHIAVI = {
+    arrivo: /check.?in|eincheck|arriv|ankunft|ankommen|anreise|llega|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/g,
+    tardi: /tardi|\blate\b|spat|\btard\b|\btarde\b|mezzanotte|midnight|mitternacht|minuit|medianoche|ritardo|delay|verspat|retard|retraso|\b2[0-3]([:.h]\d\d|\s*(uhr|h|pm)\b)|\b(9|1[01])\s*pm\b|\b(12|0?[1-4])\s*am\b|\b(alle|le|ore|verso|circa|um|gegen|vers|las|at|around|about)\s+2[1-4]\b(?!\s*(de\s+)?(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|may|jun|jul|aug|sep|oct|dec|mai|okt|dez|janv|fevr|avr|juin|juil|aout|ene|abr))/g,
+    anticipo: /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora|bagagl|valig|luggage|baggage|\bbags?\b|suitcase|gepack|koffer|bagages?|valise|equipaje|maleta/g,
+    partenza: /check.?out|partenza|(lasciare|liberare) la (camera|stanza)|abreise|auschecken|zimmer (verlassen|raumen)|depart\b|(quitter|liberer) la chambre|salida|dejar la habitacion|leave the room|\bleave\b(?! (our|my|the|your|some) (bags?|luggage|baggage|suitcases?))/g,
+    parcheggio: /parchegg|parking|\bpark\b|parken|parkplatz|stellplatz|garage|aparca|estaciona|voiture|\bcoche\b|\bauto\b|\bcar\b|macchina|\bztl\b/g,
+    tassa: /tassa|imposta di soggiorno|\btax\b|taxe|kurtaxe|steuer|\btasa\b|impuesto/g,
+    documenti: /document|passaport|passport|reisepass|ausweis|pasaporte|identit|identidad|\bdni\b|\bid cards?\b|registra/g,
+    wifi: /wi.?fi|wlan|internet/g,
+    colazione: /colazion|breakfast|fruhstuck|petit.?dejeuner|desayuno/g,
+    grazie: /grazie di tutto|thank you for everything|thanks for everything|great stay|wonderful stay|lovely stay|ci siamo trovati|vielen dank fur alles|merci pour tout|gracias por todo/g,
+  };
+  const R_ARRIVO_CHIARO = /check.?in|eincheck|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/;
+  /* Gli argomenti di un messaggio, dal più probabile. Vuoto se non se ne riconosce nessuno. */
+  function argomentiMessaggio(testo) {
+    /* "All'arrivo" e "por la tarde" sono modi di dire, non domande sull'arrivo o sul ritardo: si tolgono prima di cercare. */
+    const t = senzaAccenti(testo).replace(/\b(on|upon) arrival\b|\ball.arrivo\b|\bbei (der )?ankunft\b|\ba l.arrivee\b|\ba la llegada\b|\b(por|de) la tarde\b|\besta tarde\b/g, ' '), punti = {};
+    for (const k of Object.keys(R_CHIAVI)) { const n = (t.match(R_CHIAVI[k]) || []).length; if (n) punti[k] = n; }
+    const presto = /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora/.test(t), mattina = /\b(0?[6-9]|1[01])\s*am\b|mattin|morgens|vormittag|\bmatin\b|(por|de) la manana|morning/.test(t);
+    if (punti.partenza && punti.tardi) { punti.partenza += 2; delete punti.tardi; }
+    /* I bagagli dopo il check-out sono già nella risposta sulla partenza. */
+    if (punti.partenza && punti.anticipo && !presto && !/check.?in/.test(t)) delete punti.anticipo;
+    if (mattina && punti.arrivo && !punti.partenza && !punti.tardi) punti.anticipo = (punti.anticipo || 0) + 1;
+    /* Arrivo tardi e arrivo anticipato dicono già quello che serve sull'arrivo; e un "arriviamo" detto di passaggio non è una domanda sull'arrivo. */
+    if (punti.arrivo && (punti.tardi || punti.anticipo || (Object.keys(punti).length > 1 && !R_ARRIVO_CHIARO.test(t)))) delete punti.arrivo;
+    return Object.keys(punti).sort((a, b) => punti[b] - punti[a]);
+  }
+  /* I dati che servono ai modelli, già scritti nella lingua giusta. "o" ha: pren (o niente), unita, struttura, tassa, tassaMaxNotti, info (le informazioni per gli ospiti). */
+  function datiRisposta(lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', f = R_FRASI[l], info = o.info || {}, p = o.pren || null;
+    const soldi = n => new Intl.NumberFormat(R_LOC[l], { style: 'currency', currency: 'EUR' }).format(n).replace(/[  ]/g, ' ');
+    const giorno = s => new Intl.DateTimeFormat(R_LOC[l], { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(toDate(s));
+    const vera = p && String(p.referente || '').trim() && !(p.sync && p.sync.daCompletare) && !/^(occupata|chiusa|doppione|airbnb )/i.test(String(p.referente).trim());
+    const tariffa = Number(o.tassa) || 0, maxN = Number(o.tassaMaxNotti) || 0, daCompletare = !!(p && p.sync && p.sync.daCompletare);
+    const totale = p && tariffa && !daCompletare ? tassa(p, { tassa: tariffa }, { tassaMaxNotti: maxN }) : 0;
+    /* Come si paga la tassa dipende dal canale: su Airbnb spesso la incassa il portale. Se non è stato detto, la risposta non lo afferma. */
+    const modoB = info.tassaPagamento || '', modoA = info.tassaAirbnb || '', modo = !tariffa ? '' : p ? (p.canale === 'airbnb' ? modoA : modoB) : (modoA === modoB ? modoB : '');
+    const inclusa = info.colazione === true || info.colazione === 'inclusa';
+    return {
+      nome: vera ? ' ' + String(p.referente).trim() : '', periodo: p ? f.periodo(giorno(p.arrivo), giorno(p.partenza)) : '',
+      unita: o.unita || '', struttura: o.struttura || '', firma: String(info.firma || o.struttura || '').trim(),
+      orarioArrivo: info.checkinDa ? (info.checkinA ? f.daA(info.checkinDa, info.checkinA) : f.da(info.checkinDa)) : '', checkoutEntro: info.checkoutEntro || '',
+      indirizzo: String(info.indirizzo || '').trim(), telefono: String(info.telefono || '').trim(),
+      autonomo: info.ingresso === 'autonomo', diPersona: info.ingresso === 'persona', ingressoIgnoto: info.ingresso !== 'autonomo' && info.ingresso !== 'persona',
+      wifiNome: String(info.wifiNome || '').trim(), wifiPassword: String(info.wifiPassword || '').trim(),
+      parcheggio: String(info.parcheggioNome || '').trim() ? f.park(String(info.parcheggioNome).trim(), Number(info.parcheggioPrezzo) || 0) : '', ztl: !!info.ztl,
+      bagagli: !!info.bagagli, documentiFoto: !!info.documentiFoto, colazione: inclusa, colazioneNo: !inclusa && info.colazione === 'no', colazioneIgnota: !inclusa && info.colazione !== 'no',
+      tassaRegola: tariffa ? f.tassa(soldi(tariffa), maxN) : '', tassaTotale: totale ? soldi(totale) : '',
+      tassaInStruttura: modo === 'struttura', tassaCompresa: modo === 'compresa', tassaDaConfermare: !!tariffa && !modo, tassaDaPagare: totale && modo === 'struttura' ? soldi(totale) : '',
+    };
+  }
+  const riempiModello = (modello, d) => String(modello)
+    .replace(/<<(!?)(\w+)\? ([\s\S]*?)>>/g, (_, no, k, t) => (no ? !d[k] : !!d[k]) ? ' ' + t : '')
+    .replace(/\{(\w+)\}/g, (_, k) => d[k] == null ? '' : String(d[k]));
+  /* La risposta pronta: saluto, un capoverso per argomento, firma. La frase di apertura è quella del primo argomento. */
+  function componiRisposta(argomenti, lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', t = R_TESTI[l], d = datiRisposta(l, o || {});
+    const modelli = [].concat(argomenti || []).map(a => t[a] != null ? t[a] : t.generica);
+    if (!modelli.length) modelli.push(t.generica);
+    const frase = m => riempiModello(m, d).replace(/\s+/g, ' ').replace(/ ([.,])/g, '$1').trim();
+    const corpi = modelli.map(m => frase(Array.isArray(m) ? m[1] : m)).filter(Boolean);
+    corpi[0] = (frase(Array.isArray(modelli[0]) ? modelli[0][0] : t.apri) + ' ' + (corpi[0] || '')).trim();
+    return frase(t.ciao) + '\n' + corpi.join('\n\n') + '\n\n' + t.saluti + (d.firma ? ',\n' + d.firma : '');
+  }
+  /* La richiesta da incollare in Claude quando serve una risposta scritta su misura. */
+  function richiestaSuMisura(messaggio, lingua, o) {
+    const d = datiRisposta('it', o || {}), info = (o && o.info) || {}, p = (o && o.pren) || null, nomeLingua = { it: 'italiano', en: 'inglese', de: 'tedesco', fr: 'francese', es: 'spagnolo' }[lingua];
+    const righe = [
+      ['Struttura', d.struttura], ['Alloggio', d.unita], ['Ospite', d.nome.trim()], ['Soggiorno', p ? `${d.periodo}, ${Number(p.adulti) || 0} adulti` + (Number(p.bambini) ? ` e ${Number(p.bambini)} bambini` : '') : ''],
+      ['Indirizzo', d.indirizzo], ['Check-in', d.orarioArrivo], ['Check-out', d.checkoutEntro ? 'entro le ' + d.checkoutEntro : ''], ['Ingresso', d.autonomo ? 'autonomo, le istruzioni si mandano il giorno dell\'arrivo' : d.diPersona ? 'di persona, con consegna delle chiavi' : ''],
+      ['Telefono', d.telefono], ['Wi-Fi', d.wifiNome ? d.wifiNome + (d.wifiPassword ? ', password ' + d.wifiPassword : '') : ''], ['Parcheggio', d.parcheggio], ['Zona a traffico limitato', d.ztl ? 'sì' : ''],
+      ['Bagagli', info.bagagli ? 'si possono lasciare prima del check-in e dopo il check-out' : ''], ['Colazione', d.colazione ? 'compresa' : d.colazioneNo ? 'non compresa' : ''],
+      ['Tassa di soggiorno', d.tassaRegola + (d.tassaTotale ? `; per questo soggiorno ${d.tassaTotale} in tutto` : '') + (d.tassaInStruttura ? '; si paga in struttura' : d.tassaCompresa ? '; già pagata con la prenotazione' : '')],
+      ['Documenti', d.documentiFoto ? 'chiediamo una foto dei documenti prima dell\'arrivo' : ''], ['Altro da sapere', String(info.altro || '').trim()], ['Firma', d.firma],
+    ].filter(r => r[1]);
+    return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
+  }
+
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+    risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();

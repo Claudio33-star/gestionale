@@ -34,7 +34,7 @@
   --ombra:0 0 0 1px rgba(255,255,255,.08);
   --ombra-2:0 0 0 1px rgba(255,255,255,.14),0 16px 36px rgba(0,0,0,.6);
   --ombra-lg:0 24px 70px rgba(0,0,0,.75);
-  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6;
+  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6; --rosa:#ff5c8a;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
   --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --w:46px;
@@ -86,6 +86,7 @@ svg.ic.s{width:16px;height:16px}
 .n-pulizie{background:linear-gradient(180deg,#52cfe2,#1f9fb8)}
 .n-schedine{background:linear-gradient(180deg,#8482ff,#5856d6)}
 .n-prezzi{background:linear-gradient(180deg,#56d37e,#22a955)}
+.n-risposte{background:linear-gradient(180deg,#ff8fb0,#f5325f)}
 .n-impostazioni,.n-altro{background:linear-gradient(180deg,#a9a9b0,#85858b)}
 .cnt{font-size:11.5px;font-weight:700;background:var(--rosso);color:#fff;border-radius:99px;min-width:20px;height:20px;padding:0 6px;display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;line-height:1}
 .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding:0 8px;font-size:12.5px;color:var(--muted);line-height:1.35}
@@ -507,6 +508,22 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 .sugg button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;cursor:pointer;font-size:14px}
 .sugg button:hover{background:var(--hover)}
 .sugg button .nota{display:block;margin-top:2px;font-size:12px;line-height:1.3;color:var(--muted)}
+/* Risposte agli ospiti */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:600;min-height:36px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.chip:hover{background:var(--surface-2)}
+.chip.trovato{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
+.risp textarea{resize:vertical;line-height:1.5;width:100%}
+#risp-testo{min-height:270px}
+.azioni{display:flex;flex-wrap:wrap;gap:10px}
+.avviso[hidden]{display:none}
+.spunte{display:flex;flex-wrap:wrap;gap:6px 24px}
+.f.doppia{grid-column:span 2}
+@media (max-width:359px){.f.doppia{grid-column:auto}}
+/* L'assistente aperto da solo (risposte.html): niente menu, niente ricerca, niente prenotazione nuova */
+:root[data-solo] .rail,:root[data-solo] .tabs,:root[data-solo] .cerca,:root[data-solo] [data-act=nuova]{display:none}
+:root[data-solo] .app{grid-template-columns:minmax(0,1fr)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #toast.on{opacity:1;transform:translateX(-50%)}
@@ -873,7 +890,185 @@ const G = (() => {
     return piano;
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync };
+  /* ----- Risposte agli ospiti: riconosce lingua e argomento di un messaggio e compone la risposta con i dati della prenotazione e della casa -----
+     Nei modelli {chiave} mette un valore, <<chiave? frase>> tiene la frase solo se il dato c'è, <<!chiave? frase>> solo se manca. */
+  const R_LINGUE = [['it', 'Italiano'], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español']];
+  const R_ARGOMENTI = [['arrivo', 'Arrivo e check-in'], ['tardi', 'Arrivo in tarda serata'], ['anticipo', 'Arrivo anticipato e bagagli'], ['partenza', 'Check-out'], ['parcheggio', 'Parcheggio'], ['tassa', 'Tassa di soggiorno'], ['documenti', 'Documenti'], ['wifi', 'Wi-Fi'], ['colazione', 'Colazione'], ['benvenuto', 'Benvenuto'], ['grazie', 'Grazie e recensione'], ['generica', 'Risposta di cortesia']];
+  const R_TESTI = {
+    it: { ciao: `Buongiorno{nome},`, saluti: `Un caro saluto`, apri: `grazie per il messaggio.`,
+      arrivo: `<<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? Ci trovate in {indirizzo}.>><<autonomo? L'ingresso è autonomo: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<diPersona? Vi aspettiamo di persona per la consegna delle chiavi: fateci sapere a che ora pensate di arrivare.>><<ingressoIgnoto? Fateci sapere a che ora pensate di arrivare, così organizziamo al meglio il vostro arrivo.>><<telefono? Per qualsiasi cosa potete scriverci o chiamarci al {telefono}.>>`,
+      tardi: [`grazie per averci avvisato dell'orario di arrivo.`, `<<autonomo? L'ingresso è autonomo, quindi potete arrivare a qualsiasi ora: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<!autonomo? Diteci l'orario previsto, così ci organizziamo per accogliervi.>><<telefono? In caso di ritardo potete avvisarci al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Il check-in è previsto {orarioArrivo}.>> Se la camera è pronta prima ve la consegniamo volentieri: ve lo confermiamo la mattina dell'arrivo.<<bagagli? In ogni caso potete lasciarci i bagagli già dal mattino.>>`,
+      partenza: `<<checkoutEntro? Il check-out è entro le {checkoutEntro}.>> Se avete bisogno di più tempo scriveteci: quando la camera non è prenotata per lo stesso giorno cerchiamo di venirvi incontro.<<bagagli? Dopo il check-out potete lasciarci i bagagli fino alla partenza.>>`,
+      parcheggio: `<<ztl? La struttura è in zona a traffico limitato (ZTL): vi consigliamo di non entrare in auto nella zona.>><<parcheggio? Il parcheggio più comodo è {parcheggio}.>><<!parcheggio? Vi indichiamo volentieri il parcheggio più comodo.>>`,
+      tassa: `<<tassaRegola? La tassa di soggiorno del Comune di Verona è di {tassaRegola}; i ragazzi sotto i 15 anni non la pagano.>><<tassaTotale? Per il vostro soggiorno sono {tassaTotale} in tutto.>><<tassaInStruttura? Non è compresa nel prezzo della prenotazione e si paga in struttura.>><<tassaCompresa? L'avete già pagata insieme alla prenotazione: in struttura non c'è altro da pagare.>><<tassaDaConfermare? Vi confermiamo a breve come si paga.>><<!tassaRegola? Vi confermiamo a breve l'importo della tassa di soggiorno e come si paga.>>`,
+      documenti: ` Per legge dobbiamo registrare tutti gli ospiti presso la Questura. All'arrivo ci serve quindi un documento d'identità valido (carta d'identità o passaporto) per ogni ospite.<<documentiFoto? Se volete fare prima, potete mandarci già ora una foto dei documenti rispondendo a questo messaggio.>>`,
+      wifi: `<<wifiNome? La rete Wi-Fi si chiama «{wifiNome}».>><<wifiPassword? La password è: {wifiPassword}>><<!wifiNome? Il Wi-Fi è gratuito: all'arrivo vi diamo il nome della rete e la password.>>`,
+      colazione: `<<colazione? La colazione è compresa nel soggiorno.>><<colazioneNo? La colazione non è compresa, ma a pochi passi ci sono ottimi bar e pasticcerie: all'arrivo vi consigliamo volentieri i nostri preferiti.>><<colazioneIgnota? Vi confermiamo a breve i dettagli sulla colazione.>>`,
+      benvenuto: [`grazie per aver prenotato da noi!`, `<<periodo? Vi aspettiamo {periodo}.>><<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? L'indirizzo è {indirizzo}.>> Per organizzarci al meglio, ci dite a che ora pensate di arrivare?<<tassaDaPagare? Vi ricordiamo la tassa di soggiorno, {tassaDaPagare} in tutto, da pagare in struttura.>>`],
+      grazie: [`grazie per aver soggiornato da noi: speriamo che vi siate trovati bene.`, ` Se vi va di lasciare una recensione, per noi è un aiuto prezioso. Speriamo di rivedervi presto a Verona!`],
+      generica: ` Vi rispondiamo al più presto con tutte le informazioni.` },
+    en: { ciao: `Hello{nome},`, saluti: `Kind regards`, apri: `Thank you for your message.`,
+      arrivo: `<<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? You will find us at {indirizzo}.>><<autonomo? Check-in is self-service: on the day of arrival we will send you the instructions to get in.>><<diPersona? We will welcome you in person to hand over the keys, so please let us know what time you expect to arrive.>><<ingressoIgnoto? Please let us know what time you expect to arrive, so that we can organise your arrival.>><<telefono? If you need anything, you can write to us or call us on {telefono}.>>`,
+      tardi: [`Thank you for letting us know your arrival time.`, `<<autonomo? Check-in is self-service, so you can arrive at any time: on the day of arrival we will send you the instructions to get in.>><<!autonomo? Please tell us the time you expect to arrive, so that we can arrange to welcome you.>><<telefono? In case of delays you can reach us on {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Check-in is {orarioArrivo}.>> If the room is ready earlier, we will be happy to let you in: we will confirm on the morning of your arrival.<<bagagli? In any case, you are welcome to leave your luggage with us from the morning.>>`,
+      partenza: `<<checkoutEntro? Check-out is by {checkoutEntro}.>> If you need more time, just write to us: when the room is not booked for the same day, we do our best to help.<<bagagli? After check-out you can leave your luggage with us until you leave.>>`,
+      parcheggio: `<<ztl? The property is in a limited traffic zone (ZTL), so we recommend not driving into the area.>><<parcheggio? The most convenient car park is {parcheggio}.>><<!parcheggio? We will gladly send you directions to the most convenient car park.>>`,
+      tassa: `<<tassaRegola? The Verona city tax is {tassaRegola}; children under 15 do not pay.>><<tassaTotale? For your stay it comes to {tassaTotale} in total.>><<tassaInStruttura? It is not included in the booking price and is paid at the property.>><<tassaCompresa? You have already paid it with your booking, so there is nothing more to pay at the property.>><<tassaDaConfermare? We will shortly confirm how it is paid.>><<!tassaRegola? We will shortly confirm the amount of the city tax and how it is paid.>>`,
+      documenti: ` By law we must register all guests with the local police. On arrival we therefore need a valid identity document (ID card or passport) for each guest.<<documentiFoto? If you would like to save time, you can already send us a photo of the documents by replying to this message.>>`,
+      wifi: `<<wifiNome? The Wi-Fi network is "{wifiNome}".>><<wifiPassword? The password is: {wifiPassword}>><<!wifiNome? Wi-Fi is free: on arrival we will give you the network name and password.>>`,
+      colazione: `<<colazione? Breakfast is included in your stay.>><<colazioneNo? Breakfast is not included, but there are excellent cafés and pastry shops just a few steps away: on arrival we will gladly recommend our favourites.>><<colazioneIgnota? We will shortly confirm the details about breakfast.>>`,
+      benvenuto: [`Thank you for booking with us!`, `<<periodo? We look forward to welcoming you {periodo}.>><<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? The address is {indirizzo}.>> To help us organise your arrival, could you tell us what time you expect to arrive?<<tassaDaPagare? Please note the city tax, {tassaDaPagare} in total, to be paid at the property.>>`],
+      grazie: [`Thank you for staying with us: we hope you had a lovely time.`, ` If you would like to leave a review, it would be a great help to us. We hope to see you again in Verona soon!`],
+      generica: ` We will get back to you as soon as possible with all the information.` },
+    de: { ciao: `Guten Tag{nome},`, saluti: `Viele Grüße`, apri: `vielen Dank für Ihre Nachricht.`,
+      arrivo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Sie finden uns hier: {indirizzo}.>><<autonomo? Der Check-in erfolgt selbstständig: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<diPersona? Wir empfangen Sie persönlich zur Schlüsselübergabe. Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit.>><<ingressoIgnoto? Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit, damit wir Ihre Ankunft gut vorbereiten können.>><<telefono? Bei Fragen können Sie uns schreiben oder unter {telefono} anrufen.>>`,
+      tardi: [`vielen Dank für die Information zu Ihrer Ankunftszeit.`, `<<autonomo? Der Check-in erfolgt selbstständig, Sie können also jederzeit anreisen: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<!autonomo? Bitte teilen Sie uns die voraussichtliche Uhrzeit mit, damit wir Ihren Empfang organisieren können.>><<telefono? Bei Verspätungen erreichen Sie uns unter {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>> Wenn das Zimmer früher fertig ist, lassen wir Sie gern schon früher hinein: Wir bestätigen es Ihnen am Morgen der Anreise.<<bagagli? Ihr Gepäck können Sie in jedem Fall schon am Vormittag bei uns abstellen.>>`,
+      partenza: `<<checkoutEntro? Der Check-out ist bis {checkoutEntro} Uhr.>> Wenn Sie mehr Zeit brauchen, schreiben Sie uns einfach: Wenn das Zimmer am selben Tag nicht neu belegt ist, kommen wir Ihnen gern entgegen.<<bagagli? Nach dem Check-out können Sie Ihr Gepäck bis zur Abreise bei uns lassen.>>`,
+      parcheggio: `<<ztl? Die Unterkunft liegt in einer verkehrsbeschränkten Zone (ZTL): Wir empfehlen, nicht mit dem Auto in die Zone zu fahren.>><<parcheggio? Am bequemsten parken Sie hier: {parcheggio}.>><<!parcheggio? Gern nennen wir Ihnen den am besten gelegenen Parkplatz.>>`,
+      tassa: `<<tassaRegola? Die Touristensteuer der Stadt Verona beträgt {tassaRegola}; Kinder unter 15 Jahren zahlen nichts.>><<tassaTotale? Für Ihren Aufenthalt sind das insgesamt {tassaTotale}.>><<tassaInStruttura? Sie ist nicht im Buchungspreis enthalten und wird vor Ort bezahlt.>><<tassaCompresa? Sie haben sie bereits mit Ihrer Buchung bezahlt, vor Ort fällt nichts weiter an.>><<tassaDaConfermare? Wie sie bezahlt wird, bestätigen wir Ihnen in Kürze.>><<!tassaRegola? Den Betrag der Touristensteuer und die Zahlungsweise bestätigen wir Ihnen in Kürze.>>`,
+      documenti: ` Laut Gesetz müssen wir alle Gäste bei der Polizei anmelden. Deshalb benötigen wir bei der Ankunft von jedem Gast einen gültigen Ausweis (Personalausweis oder Reisepass).<<documentiFoto? Um Zeit zu sparen, können Sie uns schon jetzt ein Foto der Ausweise als Antwort auf diese Nachricht senden.>>`,
+      wifi: `<<wifiNome? Das WLAN heißt „{wifiNome}“.>><<wifiPassword? Das Passwort lautet: {wifiPassword}>><<!wifiNome? Das WLAN ist kostenlos: Netzwerkname und Passwort erhalten Sie bei der Ankunft.>>`,
+      colazione: `<<colazione? Das Frühstück ist im Aufenthalt inbegriffen.>><<colazioneNo? Das Frühstück ist nicht inbegriffen, aber nur wenige Schritte entfernt gibt es ausgezeichnete Cafés und Konditoreien: Bei der Ankunft empfehlen wir Ihnen gern unsere Favoriten.>><<colazioneIgnota? Die Details zum Frühstück bestätigen wir Ihnen in Kürze.>>`,
+      benvenuto: [`vielen Dank für Ihre Buchung!`, `<<periodo? Wir freuen uns auf Ihren Aufenthalt {periodo}.>><<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Die Adresse lautet: {indirizzo}.>> Damit wir Ihre Ankunft gut vorbereiten können: Um wie viel Uhr werden Sie voraussichtlich ankommen?<<tassaDaPagare? Bitte beachten Sie die Touristensteuer von insgesamt {tassaDaPagare}, die vor Ort bezahlt wird.>>`],
+      grazie: [`vielen Dank für Ihren Aufenthalt bei uns: Wir hoffen, es hat Ihnen gefallen.`, ` Wenn Sie eine Bewertung hinterlassen möchten, wäre das eine große Hilfe für uns. Wir würden uns freuen, Sie bald wieder in Verona zu begrüßen!`],
+      generica: ` Wir melden uns so schnell wie möglich mit allen Informationen bei Ihnen.` },
+    fr: { ciao: `Bonjour{nome},`, saluti: `Bien cordialement`, apri: `merci pour votre message.`,
+      arrivo: `<<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? Vous nous trouverez à cette adresse : {indirizzo}.>><<autonomo? L'arrivée est autonome : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<diPersona? Nous vous accueillerons en personne pour la remise des clés : merci de nous indiquer votre heure d'arrivée prévue.>><<ingressoIgnoto? Merci de nous indiquer votre heure d'arrivée prévue, afin que nous puissions organiser votre arrivée.>><<telefono? Pour toute question, vous pouvez nous écrire ou nous appeler au {telefono}.>>`,
+      tardi: [`merci de nous avoir prévenus de votre heure d'arrivée.`, `<<autonomo? L'arrivée est autonome, vous pouvez donc arriver à toute heure : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<!autonomo? Merci de nous indiquer l'heure prévue, afin que nous puissions organiser votre accueil.>><<telefono? En cas de retard, vous pouvez nous joindre au {telefono}.>>`],
+      anticipo: `<<orarioArrivo? L'arrivée est prévue {orarioArrivo}.>> Si la chambre est prête plus tôt, nous vous la remettrons volontiers : nous vous le confirmerons le matin de votre arrivée.<<bagagli? Dans tous les cas, vous pouvez déposer vos bagages chez nous dès le matin.>>`,
+      partenza: `<<checkoutEntro? Le départ se fait avant {checkoutEntro}.>> Si vous avez besoin de plus de temps, écrivez-nous : lorsque la chambre n'est pas réservée le jour même, nous faisons de notre mieux pour vous arranger.<<bagagli? Après le départ, vous pouvez laisser vos bagages chez nous jusqu'à ce que vous quittiez Vérone.>>`,
+      parcheggio: `<<ztl? L'établissement se trouve en zone à circulation limitée (ZTL) : nous vous conseillons de ne pas y entrer en voiture.>><<parcheggio? Le parking le plus pratique est {parcheggio}.>><<!parcheggio? Nous vous indiquerons volontiers le parking le plus pratique.>>`,
+      tassa: `<<tassaRegola? La taxe de séjour de Vérone est de {tassaRegola} ; les enfants de moins de 15 ans ne la paient pas.>><<tassaTotale? Pour votre séjour, cela représente {tassaTotale} au total.>><<tassaInStruttura? Elle n'est pas comprise dans le prix de la réservation et se règle sur place.>><<tassaCompresa? Vous l'avez déjà réglée avec votre réservation : il n'y a rien d'autre à payer sur place.>><<tassaDaConfermare? Nous vous confirmerons très vite son mode de règlement.>><<!tassaRegola? Nous vous confirmerons très vite le montant de la taxe de séjour et son mode de règlement.>>`,
+      documenti: ` La loi nous oblige à enregistrer tous les voyageurs auprès de la police. À l'arrivée, nous aurons donc besoin d'une pièce d'identité valide (carte d'identité ou passeport) pour chaque personne.<<documentiFoto? Pour gagner du temps, vous pouvez déjà nous envoyer une photo des documents en répondant à ce message.>>`,
+      wifi: `<<wifiNome? Le réseau Wi-Fi s'appelle « {wifiNome} ».>><<wifiPassword? Le mot de passe est : {wifiPassword}>><<!wifiNome? Le Wi-Fi est gratuit : à votre arrivée, nous vous donnerons le nom du réseau et le mot de passe.>>`,
+      colazione: `<<colazione? Le petit-déjeuner est compris dans votre séjour.>><<colazioneNo? Le petit-déjeuner n'est pas compris, mais vous trouverez d'excellents cafés et pâtisseries à deux pas : à votre arrivée, nous vous conseillerons volontiers nos adresses préférées.>><<colazioneIgnota? Nous vous confirmerons très vite les détails concernant le petit-déjeuner.>>`,
+      benvenuto: [`merci pour votre réservation !`, `<<periodo? Nous vous attendons {periodo}.>><<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? L'adresse est : {indirizzo}.>> Pour bien organiser votre accueil, pourriez-vous nous indiquer votre heure d'arrivée prévue ?<<tassaDaPagare? Nous vous rappelons la taxe de séjour, {tassaDaPagare} au total, à régler sur place.>>`],
+      grazie: [`merci d'avoir séjourné chez nous : nous espérons que vous avez passé un agréable séjour.`, ` Si vous souhaitez laisser un avis, cela nous aiderait beaucoup. Au plaisir de vous revoir bientôt à Vérone !`],
+      generica: ` Nous vous répondrons au plus vite avec toutes les informations.` },
+    es: { ciao: `Hola{nome}:`, saluti: `Un cordial saludo`, apri: `Gracias por su mensaje.`,
+      arrivo: `<<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? Nos encontrará en {indirizzo}.>><<autonomo? La entrada es autónoma: el día de la llegada le enviaremos las instrucciones para entrar.>><<diPersona? Le recibiremos en persona para entregarle las llaves: por favor, indíquenos a qué hora tiene previsto llegar.>><<ingressoIgnoto? Por favor, indíquenos a qué hora tiene previsto llegar para que podamos organizar su llegada.>><<telefono? Para cualquier cosa puede escribirnos o llamarnos al {telefono}.>>`,
+      tardi: [`Gracias por avisarnos de su hora de llegada.`, `<<autonomo? La entrada es autónoma, así que puede llegar a cualquier hora: el día de la llegada le enviaremos las instrucciones para entrar.>><<!autonomo? Por favor, indíquenos la hora prevista para poder organizar su recepción.>><<telefono? Si hay algún retraso puede avisarnos al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? El check-in es {orarioArrivo}.>> Si la habitación está lista antes, se la entregaremos con mucho gusto: se lo confirmaremos la mañana de su llegada.<<bagagli? En cualquier caso, puede dejarnos el equipaje desde la mañana.>>`,
+      partenza: `<<checkoutEntro? El check-out es antes de las {checkoutEntro}.>> Si necesita más tiempo, escríbanos: cuando la habitación no está reservada para el mismo día, hacemos lo posible por ayudarle.<<bagagli? Después del check-out puede dejarnos el equipaje hasta su salida.>>`,
+      parcheggio: `<<ztl? El alojamiento está en zona de tráfico limitado (ZTL): le recomendamos no entrar en coche en la zona.>><<parcheggio? El aparcamiento más cómodo es {parcheggio}.>><<!parcheggio? Con mucho gusto le indicaremos el aparcamiento más cómodo.>>`,
+      tassa: `<<tassaRegola? La tasa turística de Verona es de {tassaRegola}; los menores de 15 años no la pagan.>><<tassaTotale? Para su estancia son {tassaTotale} en total.>><<tassaInStruttura? No está incluida en el precio de la reserva y se paga en el alojamiento.>><<tassaCompresa? Ya la ha pagado junto con la reserva: en el alojamiento no hay nada más que pagar.>><<tassaDaConfermare? Le confirmaremos en breve cómo se paga.>><<!tassaRegola? Le confirmaremos en breve el importe de la tasa turística y cómo se paga.>>`,
+      documenti: ` Por ley debemos registrar a todos los huéspedes ante la policía. Por eso, a la llegada necesitaremos un documento de identidad válido (DNI o pasaporte) de cada huésped.<<documentiFoto? Si quiere ahorrar tiempo, puede enviarnos ya una foto de los documentos respondiendo a este mensaje.>>`,
+      wifi: `<<wifiNome? La red Wi-Fi se llama «{wifiNome}».>><<wifiPassword? La contraseña es: {wifiPassword}>><<!wifiNome? El Wi-Fi es gratuito: a su llegada le daremos el nombre de la red y la contraseña.>>`,
+      colazione: `<<colazione? El desayuno está incluido en su estancia.>><<colazioneNo? El desayuno no está incluido, pero a pocos pasos hay excelentes cafeterías y pastelerías: a su llegada le recomendaremos con gusto nuestras favoritas.>><<colazioneIgnota? Le confirmaremos en breve los detalles sobre el desayuno.>>`,
+      benvenuto: [`¡Gracias por su reserva!`, `<<periodo? Le esperamos {periodo}.>><<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? La dirección es {indirizzo}.>> Para organizarnos mejor, ¿podría decirnos a qué hora tiene previsto llegar?<<tassaDaPagare? Le recordamos la tasa turística, {tassaDaPagare} en total, que se paga en el alojamiento.>>`],
+      grazie: [`Gracias por alojarse con nosotros: esperamos que haya disfrutado de su estancia.`, ` Si desea dejar una reseña, sería de gran ayuda para nosotros. ¡Esperamos volver a verle pronto en Verona!`],
+      generica: ` Le responderemos lo antes posible con toda la información.` },
+  };
+  const R_LOC = { it: 'it-IT', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+  /* Le piccole frasi che cambiano con la lingua: orari, parcheggio, regola della tassa. */
+  const R_FRASI = {
+    it: { periodo: (a, b) => (/^(1|8|11)\b/.test(a) ? `dall'${a}` : `dal ${a}`) + (/^(1|8|11)\b/.test(b) ? ` all'${b}` : ` al ${b}`), daA: (a, b) => `dalle ${a} alle ${b}`, da: a => `dalle ${a}`, park: (n, p) => p ? `${n} (circa ${p} € al giorno)` : n, tassa: (t, n) => `${t} a persona a notte` + (n ? `, per un massimo di ${n} notti` : '') },
+    en: { periodo: (a, b) => `from ${a} to ${b}`, daA: (a, b) => `from ${a} to ${b}`, da: a => `from ${a}`, park: (n, p) => p ? `${n} (about €${p} per day)` : n, tassa: (t, n) => `${t} per person per night` + (n ? `, for a maximum of ${n} nights` : '') },
+    de: { periodo: (a, b) => `vom ${a} bis zum ${b}`, daA: (a, b) => `von ${a} bis ${b} Uhr`, da: a => `ab ${a} Uhr`, park: (n, p) => p ? `${n} (ca. ${p} € pro Tag)` : n, tassa: (t, n) => `${t} pro Person und Nacht` + (n ? `, für höchstens ${n} Nächte` : '') },
+    fr: { periodo: (a, b) => `du ${a} au ${b}`, daA: (a, b) => `de ${a} à ${b}`, da: a => `à partir de ${a}`, park: (n, p) => p ? `${n} (environ ${p} € par jour)` : n, tassa: (t, n) => `${t} par personne et par nuit` + (n ? `, pour ${n} nuits au maximum` : '') },
+    es: { periodo: (a, b) => `del ${a} al ${b}`, daA: (a, b) => `de ${a} a ${b}`, da: a => `a partir de las ${a}`, park: (n, p) => p ? `${n} (unos ${p} € al día)` : n, tassa: (t, n) => `${t} por persona y noche` + (n ? `, con un máximo de ${n} noches` : '') },
+  };
+  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const R_PAROLE = {
+    it: 'il lo la i gli le un una uno di del della dei delle degli che e a per non con su sono siamo sara ho abbiamo avete c l d ci vi mi si ma se come quando dove quanto cosa anche piu molto buongiorno buonasera salve ciao grazie prego possibile possiamo potremmo vorrei vorremmo arriviamo arriveremo arrivo alle alla al dal dalla nel nella questo questa camera stanza appartamento macchina giorno notte sera mattina oggi domani ora ore saremo potete posso puo fare lasciare mando verso perfetto bene va buona giornata arrivederci presto tutto noi voi nostro nostra qui gia ancora allora mille',
+    en: 'the a an is are am was we you i it they and or but hello hi hey thanks thank please would could can may our your my will what where when how there have has do does did room be arrive arriving at on in to of for with from this that any some need want get if not yes perfect great see tomorrow today tonight morning evening night us me so just about around by time early late lot',
+    de: 'der die das den dem des ein eine einen einem und oder aber wir ich sie ihr ist sind nicht kein guten hallo danke bitte konnen kann mochten mochte uhr gibt wann wo wie was zimmer mit es werden ankommen um im am auf fur von zu zum zur bei bis noch auch schon haben hat unser unsere uns ob perfekt morgen heute abend nacht vielen dank gerne ja nein spat fruher moglich',
+    fr: 'le la les un une des du de au aux nous vous je il elle ils on est sont et ou mais bonjour bonsoir merci pour pas ne que qui quoi avec sans serait possible pouvons pouvez peut arriverons arrivons chambre quelle quel heure sommes notre nos votre vos ce cette ces sur dans chez tres plus faut y a t avons avez j qu n l d c en parfait demain soir matin nuit beaucoup oui non tard tot accord',
+    es: 'el la los las un una unos de del al que y o a en pero para por con sin hola gracias podemos puedo puede llegamos llegaremos habitacion buenos buenas dias tardes noches donde cuando como cual cuanto hay es son esta estamos nos nuestra nuestro nuestros su sus muy mas tiene tienen necesitan necesitamos hora si perfecto manana hoy tarde noche muchas vale bien usted ustedes tenemos queremos quisiera seria posible',
+  };
+  const R_SEGNI = [[/[¿¡ñ]/, 'es', 2], [/ß/, 'de', 2], [/[äöü]/, 'de', 1], [/[çœ]/, 'fr', 1.5], [/[êâîôûëï]/, 'fr', 1], [/[òì]/, 'it', 1.5]];
+  const R_INSIEMI = Object.fromEntries(Object.keys(R_PAROLE).map(l => [l, new Set(R_PAROLE[l].split(' '))]));
+  /* La lingua di un messaggio: conta le parole più comuni di ogni lingua (una parola che esiste in più lingue vale meno) e le lettere tipiche. Vuota se non si capisce. */
+  function linguaMessaggio(testo) {
+    const grezzo = String(testo || '').toLowerCase(), parole = senzaAccenti(grezzo).split(/[^a-z]+/).filter(Boolean), lingue = Object.keys(R_PAROLE), punti = {};
+    for (const l of lingue) punti[l] = 0;
+    for (const w of parole) { const dove = lingue.filter(l => R_INSIEMI[l].has(w)); for (const l of dove) punti[l] += 1 / dove.length; }
+    for (const [segno, l, peso] of R_SEGNI) if (segno.test(grezzo)) punti[l] += peso;
+    const ordine = lingue.slice().sort((x, y) => punti[y] - punti[x]);
+    return punti[ordine[0]] >= 1 && punti[ordine[0]] - punti[ordine[1]] >= 0.6 ? ordine[0] : '';
+  }
+  const R_CHIAVI = {
+    arrivo: /check.?in|eincheck|arriv|ankunft|ankommen|anreise|llega|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/g,
+    tardi: /tardi|\blate\b|spat|\btard\b|\btarde\b|mezzanotte|midnight|mitternacht|minuit|medianoche|ritardo|delay|verspat|retard|retraso|\b2[0-3]([:.h]\d\d|\s*(uhr|h|pm)\b)|\b(9|1[01])\s*pm\b|\b(12|0?[1-4])\s*am\b|\b(alle|le|ore|verso|circa|um|gegen|vers|las|at|around|about)\s+2[1-4]\b(?!\s*(de\s+)?(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|may|jun|jul|aug|sep|oct|dec|mai|okt|dez|janv|fevr|avr|juin|juil|aout|ene|abr))/g,
+    anticipo: /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora|bagagl|valig|luggage|baggage|\bbags?\b|suitcase|gepack|koffer|bagages?|valise|equipaje|maleta/g,
+    partenza: /check.?out|partenza|(lasciare|liberare) la (camera|stanza)|abreise|auschecken|zimmer (verlassen|raumen)|depart\b|(quitter|liberer) la chambre|salida|dejar la habitacion|leave the room|\bleave\b(?! (our|my|the|your|some) (bags?|luggage|baggage|suitcases?))/g,
+    parcheggio: /parchegg|parking|\bpark\b|parken|parkplatz|stellplatz|garage|aparca|estaciona|voiture|\bcoche\b|\bauto\b|\bcar\b|macchina|\bztl\b/g,
+    tassa: /tassa|imposta di soggiorno|\btax\b|taxe|kurtaxe|steuer|\btasa\b|impuesto/g,
+    documenti: /document|passaport|passport|reisepass|ausweis|pasaporte|identit|identidad|\bdni\b|\bid cards?\b|registra/g,
+    wifi: /wi.?fi|wlan|internet/g,
+    colazione: /colazion|breakfast|fruhstuck|petit.?dejeuner|desayuno/g,
+    grazie: /grazie di tutto|thank you for everything|thanks for everything|great stay|wonderful stay|lovely stay|ci siamo trovati|vielen dank fur alles|merci pour tout|gracias por todo/g,
+  };
+  const R_ARRIVO_CHIARO = /check.?in|eincheck|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/;
+  /* Gli argomenti di un messaggio, dal più probabile. Vuoto se non se ne riconosce nessuno. */
+  function argomentiMessaggio(testo) {
+    /* "All'arrivo" e "por la tarde" sono modi di dire, non domande sull'arrivo o sul ritardo: si tolgono prima di cercare. */
+    const t = senzaAccenti(testo).replace(/\b(on|upon) arrival\b|\ball.arrivo\b|\bbei (der )?ankunft\b|\ba l.arrivee\b|\ba la llegada\b|\b(por|de) la tarde\b|\besta tarde\b/g, ' '), punti = {};
+    for (const k of Object.keys(R_CHIAVI)) { const n = (t.match(R_CHIAVI[k]) || []).length; if (n) punti[k] = n; }
+    const presto = /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora/.test(t), mattina = /\b(0?[6-9]|1[01])\s*am\b|mattin|morgens|vormittag|\bmatin\b|(por|de) la manana|morning/.test(t);
+    if (punti.partenza && punti.tardi) { punti.partenza += 2; delete punti.tardi; }
+    /* I bagagli dopo il check-out sono già nella risposta sulla partenza. */
+    if (punti.partenza && punti.anticipo && !presto && !/check.?in/.test(t)) delete punti.anticipo;
+    if (mattina && punti.arrivo && !punti.partenza && !punti.tardi) punti.anticipo = (punti.anticipo || 0) + 1;
+    /* Arrivo tardi e arrivo anticipato dicono già quello che serve sull'arrivo; e un "arriviamo" detto di passaggio non è una domanda sull'arrivo. */
+    if (punti.arrivo && (punti.tardi || punti.anticipo || (Object.keys(punti).length > 1 && !R_ARRIVO_CHIARO.test(t)))) delete punti.arrivo;
+    return Object.keys(punti).sort((a, b) => punti[b] - punti[a]);
+  }
+  /* I dati che servono ai modelli, già scritti nella lingua giusta. "o" ha: pren (o niente), unita, struttura, tassa, tassaMaxNotti, info (le informazioni per gli ospiti). */
+  function datiRisposta(lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', f = R_FRASI[l], info = o.info || {}, p = o.pren || null;
+    const soldi = n => new Intl.NumberFormat(R_LOC[l], { style: 'currency', currency: 'EUR' }).format(n).replace(/[  ]/g, ' ');
+    const giorno = s => new Intl.DateTimeFormat(R_LOC[l], { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(toDate(s));
+    const vera = p && String(p.referente || '').trim() && !(p.sync && p.sync.daCompletare) && !/^(occupata|chiusa|doppione|airbnb )/i.test(String(p.referente).trim());
+    const tariffa = Number(o.tassa) || 0, maxN = Number(o.tassaMaxNotti) || 0, daCompletare = !!(p && p.sync && p.sync.daCompletare);
+    const totale = p && tariffa && !daCompletare ? tassa(p, { tassa: tariffa }, { tassaMaxNotti: maxN }) : 0;
+    /* Come si paga la tassa dipende dal canale: su Airbnb spesso la incassa il portale. Se non è stato detto, la risposta non lo afferma. */
+    const modoB = info.tassaPagamento || '', modoA = info.tassaAirbnb || '', modo = !tariffa ? '' : p ? (p.canale === 'airbnb' ? modoA : modoB) : (modoA === modoB ? modoB : '');
+    const inclusa = info.colazione === true || info.colazione === 'inclusa';
+    return {
+      nome: vera ? ' ' + String(p.referente).trim() : '', periodo: p ? f.periodo(giorno(p.arrivo), giorno(p.partenza)) : '',
+      unita: o.unita || '', struttura: o.struttura || '', firma: String(info.firma || o.struttura || '').trim(),
+      orarioArrivo: info.checkinDa ? (info.checkinA ? f.daA(info.checkinDa, info.checkinA) : f.da(info.checkinDa)) : '', checkoutEntro: info.checkoutEntro || '',
+      indirizzo: String(info.indirizzo || '').trim(), telefono: String(info.telefono || '').trim(),
+      autonomo: info.ingresso === 'autonomo', diPersona: info.ingresso === 'persona', ingressoIgnoto: info.ingresso !== 'autonomo' && info.ingresso !== 'persona',
+      wifiNome: String(info.wifiNome || '').trim(), wifiPassword: String(info.wifiPassword || '').trim(),
+      parcheggio: String(info.parcheggioNome || '').trim() ? f.park(String(info.parcheggioNome).trim(), Number(info.parcheggioPrezzo) || 0) : '', ztl: !!info.ztl,
+      bagagli: !!info.bagagli, documentiFoto: !!info.documentiFoto, colazione: inclusa, colazioneNo: !inclusa && info.colazione === 'no', colazioneIgnota: !inclusa && info.colazione !== 'no',
+      tassaRegola: tariffa ? f.tassa(soldi(tariffa), maxN) : '', tassaTotale: totale ? soldi(totale) : '',
+      tassaInStruttura: modo === 'struttura', tassaCompresa: modo === 'compresa', tassaDaConfermare: !!tariffa && !modo, tassaDaPagare: totale && modo === 'struttura' ? soldi(totale) : '',
+    };
+  }
+  const riempiModello = (modello, d) => String(modello)
+    .replace(/<<(!?)(\w+)\? ([\s\S]*?)>>/g, (_, no, k, t) => (no ? !d[k] : !!d[k]) ? ' ' + t : '')
+    .replace(/\{(\w+)\}/g, (_, k) => d[k] == null ? '' : String(d[k]));
+  /* La risposta pronta: saluto, un capoverso per argomento, firma. La frase di apertura è quella del primo argomento. */
+  function componiRisposta(argomenti, lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', t = R_TESTI[l], d = datiRisposta(l, o || {});
+    const modelli = [].concat(argomenti || []).map(a => t[a] != null ? t[a] : t.generica);
+    if (!modelli.length) modelli.push(t.generica);
+    const frase = m => riempiModello(m, d).replace(/\s+/g, ' ').replace(/ ([.,])/g, '$1').trim();
+    const corpi = modelli.map(m => frase(Array.isArray(m) ? m[1] : m)).filter(Boolean);
+    corpi[0] = (frase(Array.isArray(modelli[0]) ? modelli[0][0] : t.apri) + ' ' + (corpi[0] || '')).trim();
+    return frase(t.ciao) + '\n' + corpi.join('\n\n') + '\n\n' + t.saluti + (d.firma ? ',\n' + d.firma : '');
+  }
+  /* La richiesta da incollare in Claude quando serve una risposta scritta su misura. */
+  function richiestaSuMisura(messaggio, lingua, o) {
+    const d = datiRisposta('it', o || {}), info = (o && o.info) || {}, p = (o && o.pren) || null, nomeLingua = { it: 'italiano', en: 'inglese', de: 'tedesco', fr: 'francese', es: 'spagnolo' }[lingua];
+    const righe = [
+      ['Struttura', d.struttura], ['Alloggio', d.unita], ['Ospite', d.nome.trim()], ['Soggiorno', p ? `${d.periodo}, ${Number(p.adulti) || 0} adulti` + (Number(p.bambini) ? ` e ${Number(p.bambini)} bambini` : '') : ''],
+      ['Indirizzo', d.indirizzo], ['Check-in', d.orarioArrivo], ['Check-out', d.checkoutEntro ? 'entro le ' + d.checkoutEntro : ''], ['Ingresso', d.autonomo ? 'autonomo, le istruzioni si mandano il giorno dell\'arrivo' : d.diPersona ? 'di persona, con consegna delle chiavi' : ''],
+      ['Telefono', d.telefono], ['Wi-Fi', d.wifiNome ? d.wifiNome + (d.wifiPassword ? ', password ' + d.wifiPassword : '') : ''], ['Parcheggio', d.parcheggio], ['Zona a traffico limitato', d.ztl ? 'sì' : ''],
+      ['Bagagli', info.bagagli ? 'si possono lasciare prima del check-in e dopo il check-out' : ''], ['Colazione', d.colazione ? 'compresa' : d.colazioneNo ? 'non compresa' : ''],
+      ['Tassa di soggiorno', d.tassaRegola + (d.tassaTotale ? `; per questo soggiorno ${d.tassaTotale} in tutto` : '') + (d.tassaInStruttura ? '; si paga in struttura' : d.tassaCompresa ? '; già pagata con la prenotazione' : '')],
+      ['Documenti', d.documentiFoto ? 'chiediamo una foto dei documenti prima dell\'arrivo' : ''], ['Altro da sapere', String(info.altro || '').trim()], ['Firma', d.firma],
+    ].filter(r => r[1]);
+    return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
+  }
+
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+    risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();
 </script>
 
@@ -894,6 +1089,7 @@ const ICONE = {
   schedine: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="2"/><path d="M5.8 16c.6-1.6 1.8-2.3 3.2-2.3s2.6.7 3.2 2.3M15 10h3M15 14h3"/>',
   prezzi: '<path d="M3.5 12.2V5A1.5 1.5 0 0 1 5 3.5h7.2L20.5 12l-8 8z"/><circle cx="8" cy="8" r="1.3"/>',
   impostazioni: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
+  risposte: '<path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.6 3.4V17H5.5A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"/><path d="M8 9.6h8M8 12.8h5"/>',
   altro: '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrivo: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4"/>',
@@ -920,7 +1116,7 @@ const ICONE = {
   cerca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   aspetto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>'
 };
-const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
+const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
 const SCHEDE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['altro', 'Altro']];
 const COLL = ['strutture', 'unita', 'prenotazioni', 'eventi', 'impostazioni', 'tabelle'];
 const CHIAVE = 'gestionale-affitti-v1';
@@ -930,8 +1126,11 @@ const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR'
 const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '' };
-let draft = null, draftAperti = new Set(), raf = 0, inSospeso = false;
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+/* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
+const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
+if (SOLO) document.documentElement.dataset.solo = SOLO;
+let draft = null, draftAperti = new Set(), raf = 0, inSospeso = false, premuto = 0;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1209,8 +1408,10 @@ async function avvia() {
 }
 
 /* ----- Rendering ----- */
-function vistaCorrente() { const h = location.hash.replace('#', ''); return h === 'altro' || VISTE.some(v => v[0] === h) ? h : 'oggi'; }
+function vistaCorrente() { if (SOLO) return SOLO; const h = location.hash.replace('#', ''); return h === 'altro' || VISTE.some(v => v[0] === h) ? h : 'oggi'; }
 function chiediRender() {
+  /* Mentre un pulsante è premuto la pagina non si ridisegna: il pulsante verrebbe sostituito sotto il dito e il clic andrebbe perso. */
+  if (premuto && Date.now() - premuto < 2000) { inSospeso = true; return; }
   const a = document.activeElement;
   if (a && a.closest && a.closest('#vista') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { inSospeso = true; return; }
   if (raf) return;
@@ -1227,7 +1428,7 @@ function iniziali(p) {
 }
 const avatar = (p, cls) => `<span class="av ch-${esc(CANALI[p.canale] ? p.canale : 'altro')}${cls ? ' ' + cls : ''}" aria-hidden="true">${esc(iniziali(p))}</span>`;
 const chi = (p, sotto) => `<span class="chi">${avatar(p)}<span><b>${esc(nomeP(p))}</b><small>${esc(sotto)}</small></span></span>`;
-const TINTE = { '': 'accent', ok: 'verde', warn: 'arancio', bad: 'rosso', info: 'blu', brass: 'arancio', viola: 'indaco' };
+const TINTE = { '': 'accent', rosa: 'rosa', ok: 'verde', warn: 'arancio', bad: 'rosso', info: 'blu', brass: 'arancio', viola: 'indaco' };
 function card(o) {
   const col = o.col || (o.tono === 'neutro' ? '' : TINTE[o.tono || '']);
   const segno = `<span class="tile${col ? '' : ' spento'}"${col ? ` style="--c:var(--${col})"` : ''}>${icona(o.ico)}</span>`;
@@ -1264,7 +1465,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 6';
+const VERSIONE = 'Versione 7';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -1278,12 +1479,12 @@ function render() {
   const n = caricando ? {} : contatori();
   const cnt = k => n[k] ? `<span class="cnt">${n[k]}</span>` : '';
   $('#nav').innerHTML = VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join('');
-  const inAltro = ['altro', 'schedine', 'prezzi', 'impostazioni'].includes(v);
+  const inAltro = ['altro', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
   $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? cnt('schedine') : cnt(k)}</a>`).join('');
   $('#rail-foot').innerHTML = railFoot();
   $('#inst').innerHTML = installaHtml('btn');
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
-    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
+    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
   $('#titolo').textContent = out.t; $('#sotto').textContent = out.s || '';
   el.classList.toggle('entra', !caricando && ui.anima); if (!caricando) ui.anima = false;
   el.innerHTML = avvisiHtml() + out.h;
@@ -1642,10 +1843,89 @@ function vImpostazioni() {
     ${S.mode === 'cloud' ? '<div><button class="btn" data-act="esci">Esci da questo dispositivo</button></div>' : ''}` })}` };
 }
 function vAltro() {
-  const voci = [['schedine', 'Schedine', 'Ospiti da comunicare ad Alloggiati Web'], ['prezzi', 'Prezzi', 'Listino, regole, periodi ed eventi'], ['impostazioni', 'Impostazioni', 'Booking e Airbnb, strutture, camere, aspetto']];
+  const voci = [['risposte', 'Risposte', 'Messaggi per gli ospiti, in cinque lingue'], ['schedine', 'Schedine', 'Ospiti da comunicare ad Alloggiati Web'], ['prezzi', 'Prezzi', 'Listino, regole, periodi ed eventi'], ['impostazioni', 'Impostazioni', 'Booking e Airbnb, strutture, camere, aspetto']];
   return { t: 'Altro', s: '', h: `<div class="voci">${voci.map(([k, l, d]) => `<a class="voce" href="#${k}"><span class="nav-i n-${k}">${icona(k)}</span><span><b>${l}</b><small>${d}</small></span><span class="freccia">${icona('dx')}</span></a>`).join('')}</div><p class="muted small" style="text-align:center">${VERSIONE}</p>` };
 }
 
+/* ----- Risposte agli ospiti -----
+   Chi risponde incolla il messaggio dell'ospite: l'app riconosce lingua e argomento e prepara la risposta con i dati della prenotazione
+   e con le informazioni per gli ospiti della struttura (scheda "ospiti-<struttura>" nelle impostazioni). */
+const infoOspiti = sid => S.d.impostazioni['ospiti-' + sid] || {};
+function rispContesto() {
+  const r = ui.risp, p = r.pren && S.d.prenotazioni[r.pren] ? S.d.prenotazioni[r.pren] : null, u = p ? S.d.unita[p.unitaId] : null, str = struttureOrd();
+  const sid = (u && u.strutturaId) || (S.d.strutture[r.str] ? r.str : (str[0] || {}).id) || '', s = S.d.strutture[sid] || {};
+  return { sid, pren: p, o: { pren: p, unita: u ? u.nome : '', struttura: s.nome || '', tassa: s.tassa, tassaMaxNotti: imp().tassaMaxNotti, info: infoOspiti(sid) } };
+}
+/* Lingua e argomenti: quelli scelti a mano, altrimenti quelli riconosciuti nel messaggio (fino a tre, uno di seguito all'altro). Senza messaggio si parte dal benvenuto in italiano. */
+function rispCalcola() {
+  const r = ui.risp, c = rispContesto(), trovata = G.risposte.lingua(r.msg), trovati = G.risposte.argomenti(r.msg), scritto = !!r.msg.trim();
+  /* Un messaggio in una lingua che non riconosco riceve la risposta in inglese; se non c'è messaggio si parte dall'italiano. */
+  const lingua = r.manL ? r.lingua : (trovata || (scritto ? 'en' : 'it')), arg = r.manA ? r.arg : (trovati.length ? trovati.slice(0, 3) : [scritto ? 'generica' : 'benvenuto']);
+  const senzaArg = scritto && !trovati.length && !r.manA, senzaLingua = scritto && !trovata && !r.manL;
+  const nota = senzaArg && senzaLingua ? 'Non ho riconosciuto né la lingua né l\'argomento: scegli tu dagli elenchi, oppure chiedi una risposta su misura.'
+    : senzaArg ? 'Non ho riconosciuto l\'argomento. Scegline uno dall\'elenco, oppure chiedi una risposta su misura.'
+    : senzaLingua ? 'Non ho riconosciuto la lingua: ho messo l\'inglese. Se serve, cambiala dall\'elenco.' : '';
+  return { c, lingua, arg, trovati, nota, testo: G.risposte.componi(arg, lingua, c.o) };
+}
+/* Se la risposta è stata ritoccata a mano resta quella, finché messaggio, scelte e dati non ne producono una diversa. */
+function rispTesto(k) { const r = ui.risp.ritocco; if (r && r.base === k.testo) return r.testo; ui.risp.ritocco = null; return k.testo; }
+const rispChip = (act, v, etichetta, scelto, trovato) => `<button type="button" class="chip${trovato ? ' trovato' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${scelto ? 'true' : 'false'}">${esc(etichetta)}</button>`;
+const rispLingueHtml = k => G.risposte.LINGUE.map(([v, l]) => rispChip('risp-lingua', v, l, v === k.lingua)).join('');
+const rispArgHtml = k => G.risposte.ARGOMENTI.map(([v, l]) => rispChip('risp-arg', v, l, k.arg.includes(v), k.trovati.includes(v))).join('');
+/* Mentre si scrive si aggiornano solo scelte e risposta, senza ridisegnare la pagina: il cursore resta dov'è. */
+function rispAggiorna() {
+  const k = rispCalcola(), l = $('#risp-lingue'), a = $('#risp-arg'), t = $('#risp-testo'), n = $('#risp-nota');
+  if (l) l.innerHTML = rispLingueHtml(k);
+  if (a) a.innerHTML = rispArgHtml(k);
+  if (t) t.value = rispTesto(k);
+  if (n) { n.hidden = !k.nota; n.querySelector('span').textContent = k.nota; }
+}
+function vRisposte() {
+  const r = ui.risp, oggi = G.todayStr(), k = rispCalcola(), c = k.c, info = c.o.info, str = struttureOrd();
+  const pren = arr('prenotazioni').filter(p => p.stato !== 'cancellata' && p.partenza >= G.addDays(oggi, -3) && !/^(chiusa|doppione)/i.test(String(p.referente || '')))
+    .sort((a, b) => a.arrivo.localeCompare(b.arrivo) || String(a.referente || '').localeCompare(String(b.referente || '')));
+  const ed = f => `data-edit="impostazioni:ospiti-${esc(c.sid)}:${f}"`;
+  const campo = (f, etichetta, attr) => `<div class="f"><label for="ri-${f}">${etichetta}</label><input id="ri-${f}" ${attr || ''} ${ed(f)} value="${esc(info[f] == null || info[f] === 0 ? '' : info[f])}"></div>`;
+  const scelta = (f, etichetta, voci) => `<div class="f"><label for="ri-${f}">${etichetta}</label><select id="ri-${f}" ${ed(f)}><option value="">Da scegliere</option>${voci.map(([v, l]) => `<option value="${v}"${info[f] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  const spunta = (f, etichetta) => `<label class="check"><input type="checkbox" ${ed(f)} ${info[f] ? 'checked' : ''}> ${etichetta}</label>`;
+  const piede = SOLO ? `<a href="./">Apri il gestionale completo</a><span>${VERSIONE}</span>`
+    : `<span>Vuoi l'assistente come app a sé, con la sua icona?</span><a href="risposte.html">Apri l'assistente da solo</a>`;
+  return { t: 'Risposte', s: 'Rispondi a un ospite nella sua lingua',
+    h: `<div class="cols risp">
+  ${card({ ico: 'risposte', col: 'rosa', t: 'Messaggio dell\'ospite', s: 'Incollalo qui: riconosco da solo lingua e argomento', h: `
+    <div class="grid due">
+      <div class="f"><label for="risp-pren">Prenotazione</label><select id="risp-pren"><option value="">Nessuna: risposta senza nome e date</option>${pren.map(p => `<option value="${esc(p.id)}"${p.id === r.pren ? ' selected' : ''}>${esc(dataBreve(p.arrivo) + ' · ' + (p.referente || 'Senza nome') + ' · ' + nomeUnita(p.unitaId))}</option>`).join('')}</select></div>
+      ${!c.pren && str.length > 1 ? `<div class="f"><label for="risp-str">Struttura</label><select id="risp-str">${str.map(s => `<option value="${esc(s.id)}"${s.id === c.sid ? ' selected' : ''}>${esc(s.nome)}</option>`).join('')}</select></div>` : ''}
+    </div>
+    <div class="f"><label for="risp-msg">Messaggio ricevuto</label><textarea id="risp-msg" rows="5" placeholder="Incolla qui il messaggio dell'ospite. Se scrivi tu per primo, lascia vuoto e scegli l'argomento.">${esc(r.msg)}</textarea></div>
+    <div class="f"><label id="risp-l-et">Lingua della risposta</label><div class="chips" id="risp-lingue" role="group" aria-labelledby="risp-l-et">${rispLingueHtml(k)}</div></div>
+    <div class="f"><label id="risp-a-et">Argomenti, anche più di uno</label><div class="chips" id="risp-arg" role="group" aria-labelledby="risp-a-et">${rispArgHtml(k)}</div></div>` })}
+  ${card({ ico: 'check', t: 'Risposta pronta', s: 'Puoi ritoccarla prima di copiarla', h: `
+    <div class="avviso info" id="risp-nota"${k.nota ? '' : ' hidden'}>${icona('allerta')}<span>${esc(k.nota)}</span></div>
+    <textarea id="risp-testo" rows="12" aria-label="Testo della risposta">${esc(rispTesto(k))}</textarea>
+    <div class="azioni"><button class="btn primary" data-act="risp-copia">${icona('check')}Copia la risposta</button><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener" data-act="risp-claude">${icona('globo')}Risposta su misura con Claude</a></div>
+    <p class="muted small">Per le domande fuori dal comune: il secondo pulsante copia una richiesta con il messaggio e i dati della prenotazione e apre Claude. Incollala lì e avrai una risposta scritta apposta. Rileggi sempre prima di inviare.</p>` })}
+  </div>
+  ${card({ ico: 'casa', t: 'Informazioni per gli ospiti', s: esc(c.o.struttura || 'Struttura') + ': si compilano una volta ed entrano nelle risposte. Dove manca un\'informazione la risposta resta sul generico', f: piede, h: `
+    <div class="grid">
+      ${campo('firma', 'Firma dei messaggi', 'placeholder="Il tuo nome"')}
+      ${campo('telefono', 'Telefono per gli ospiti', 'type="tel" placeholder="+39"')}
+      <div class="f tutta"><label for="ri-indirizzo">Indirizzo</label><input id="ri-indirizzo" ${ed('indirizzo')} placeholder="Via e numero, città" value="${esc(info.indirizzo || '')}"></div>
+      ${campo('checkinDa', 'Check-in dalle', 'type="time"')}
+      ${campo('checkinA', 'Check-in fino alle', 'type="time"')}
+      ${campo('checkoutEntro', 'Check-out entro le', 'type="time"')}
+      ${scelta('ingresso', 'Come entrano gli ospiti', [['persona', 'Di persona'], ['autonomo', 'Da soli']])}
+      ${campo('wifiNome', 'Nome della rete Wi-Fi')}
+      ${campo('wifiPassword', 'Password del Wi-Fi', 'autocomplete="off"')}
+      <div class="f doppia"><label for="ri-parcheggioNome">Parcheggio consigliato</label><input id="ri-parcheggioNome" ${ed('parcheggioNome')} placeholder="Nome e via" value="${esc(info.parcheggioNome || '')}"></div>
+      ${campo('parcheggioPrezzo', 'Parcheggio, euro al giorno', 'type="number" min="0" step="1" inputmode="decimal" data-type="num"')}
+      ${scelta('colazione', 'Colazione', [['inclusa', 'Compresa'], ['no', 'Non compresa']])}
+      ${scelta('tassaPagamento', 'Tassa: Booking e dirette', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
+      ${scelta('tassaAirbnb', 'Tassa: Airbnb', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
+    </div>
+    <div class="spunte">${spunta('bagagli', 'Teniamo i bagagli prima del check-in e dopo il check-out')}${spunta('ztl', 'Siamo in zona a traffico limitato')}${spunta('documentiFoto', 'Chiediamo una foto dei documenti prima dell\'arrivo')}</div>
+    <div class="f"><label for="ri-altro">Altro da sapere</label><textarea id="ri-altro" rows="3" ${ed('altro')} placeholder="Per esempio piano, ascensore, culla, animali. Serve alla risposta su misura.">${esc(info.altro || '')}</textarea></div>` })}` };
+}
 /* ----- Scheda prenotazione ----- */
 function apriPren(id, preset) {
   const oggi = G.todayStr();
@@ -1839,6 +2119,16 @@ function confermaDue(btn, chiave) {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const act = t.dataset.act, oggi = G.todayStr();
+  if (act === 'risp-lingua') { ui.risp.lingua = t.dataset.v; ui.risp.manL = true; rispAggiorna(); return; }
+  if (act === 'risp-arg') { const v = t.dataset.v, ora = rispCalcola().arg, dopo = ora.includes(v) ? ora.filter(x => x !== v) : ora.filter(x => x !== 'generica').concat(v); ui.risp.arg = dopo.length ? dopo : [v]; ui.risp.manA = true; rispAggiorna(); return; }
+  if (act === 'risp-copia' || act === 'risp-claude') {
+    const k = rispCalcola(), suMisura = act === 'risp-claude';
+    if (suMisura && !ui.risp.msg.trim()) { e.preventDefault(); toast('Incolla prima il messaggio dell\'ospite.'); return; }
+    const testo = suMisura ? G.risposte.richiesta(ui.risp.msg, G.risposte.lingua(ui.risp.msg) || (ui.risp.manL ? ui.risp.lingua : ''), k.c.o) : (($('#risp-testo') || {}).value || k.testo);
+    try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
+    catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
+    return;
+  }
   if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
   else if (act === 'apri') apriPren(t.dataset.id);
   else if (act === 'plan-prev') { ui.planStart = G.addDays(ui.planStart, -14); render(); }
@@ -1903,6 +2193,11 @@ document.addEventListener('pointerdown', e => {
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
+/* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
+document.addEventListener('pointerdown', e => { if (e.button === 0) premuto = Date.now(); }, true);
+function rilascia() { premuto = 0; if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); } }
+document.addEventListener('pointerup', rilascia, true);
+document.addEventListener('pointercancel', rilascia, true);
 document.addEventListener('focusout', e => {
   if (e.target.dataset && e.target.dataset.pick) { const box = e.target.parentElement.querySelector('.sugg'); setTimeout(() => { if (box) box.hidden = true; }, 150); }
   if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); }
@@ -1910,6 +2205,8 @@ document.addEventListener('focusout', e => {
 document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'sync-link') { ui.linkAperti = d.open; return; } if (d.classList && d.classList.contains('osp')) { const i = Number(d.dataset.i); if (d.open) draftAperti.add(i); else draftAperti.delete(i); } }, true);
 document.addEventListener('input', e => {
   const c = e.target;
+  if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
+  if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
     ui.cerca = c.value;
     if (c.id === 'cerca') $('#cerca-g').value = c.value;
@@ -1922,6 +2219,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
+  if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
   if (t.id === 'tab-file') { const fs = Array.from(t.files || []); t.value = ''; await importaTabelle(fs); return; }
   if (t.dataset && t.dataset.edit) {

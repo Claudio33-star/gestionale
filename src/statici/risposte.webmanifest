@@ -1,0 +1,30 @@
+{
+ "id": "./risposte.html",
+ "name": "Risposte agli ospiti",
+ "short_name": "Risposte",
+ "description": "L'assistente che prepara le risposte ai messaggi degli ospiti, nella loro lingua",
+ "lang": "it",
+ "start_url": "./risposte.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#000000",
+ "theme_color": "#000000",
+ "icons": [
+  {
+   "src": "risposte-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "risposte-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "risposte-maschera-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

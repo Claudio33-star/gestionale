@@ -33,6 +33,16 @@ function confermaDue(btn, chiave) {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const act = t.dataset.act, oggi = G.todayStr();
+  if (act === 'risp-lingua') { ui.risp.lingua = t.dataset.v; ui.risp.manL = true; rispAggiorna(); return; }
+  if (act === 'risp-arg') { const v = t.dataset.v, ora = rispCalcola().arg, dopo = ora.includes(v) ? ora.filter(x => x !== v) : ora.filter(x => x !== 'generica').concat(v); ui.risp.arg = dopo.length ? dopo : [v]; ui.risp.manA = true; rispAggiorna(); return; }
+  if (act === 'risp-copia' || act === 'risp-claude') {
+    const k = rispCalcola(), suMisura = act === 'risp-claude';
+    if (suMisura && !ui.risp.msg.trim()) { e.preventDefault(); toast('Incolla prima il messaggio dell\'ospite.'); return; }
+    const testo = suMisura ? G.risposte.richiesta(ui.risp.msg, G.risposte.lingua(ui.risp.msg) || (ui.risp.manL ? ui.risp.lingua : ''), k.c.o) : (($('#risp-testo') || {}).value || k.testo);
+    try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
+    catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
+    return;
+  }
   if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
   else if (act === 'apri') apriPren(t.dataset.id);
   else if (act === 'plan-prev') { ui.planStart = G.addDays(ui.planStart, -14); render(); }
@@ -97,6 +107,11 @@ document.addEventListener('pointerdown', e => {
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
+/* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
+document.addEventListener('pointerdown', e => { if (e.button === 0) premuto = Date.now(); }, true);
+function rilascia() { premuto = 0; if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); } }
+document.addEventListener('pointerup', rilascia, true);
+document.addEventListener('pointercancel', rilascia, true);
 document.addEventListener('focusout', e => {
   if (e.target.dataset && e.target.dataset.pick) { const box = e.target.parentElement.querySelector('.sugg'); setTimeout(() => { if (box) box.hidden = true; }, 150); }
   if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); }
@@ -104,6 +119,8 @@ document.addEventListener('focusout', e => {
 document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'sync-link') { ui.linkAperti = d.open; return; } if (d.classList && d.classList.contains('osp')) { const i = Number(d.dataset.i); if (d.open) draftAperti.add(i); else draftAperti.delete(i); } }, true);
 document.addEventListener('input', e => {
   const c = e.target;
+  if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
+  if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
     ui.cerca = c.value;
     if (c.id === 'cerca') $('#cerca-g').value = c.value;
@@ -116,6 +133,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
+  if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
   if (t.id === 'tab-file') { const fs = Array.from(t.files || []); t.value = ''; await importaTabelle(fs); return; }
   if (t.dataset && t.dataset.edit) {
