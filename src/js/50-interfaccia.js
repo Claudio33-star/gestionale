@@ -1,6 +1,8 @@
 /* ----- Rendering ----- */
-function vistaCorrente() { const h = location.hash.replace('#', ''); return h === 'altro' || VISTE.some(v => v[0] === h) ? h : 'oggi'; }
+function vistaCorrente() { if (SOLO) return SOLO; const h = location.hash.replace('#', ''); return h === 'altro' || VISTE.some(v => v[0] === h) ? h : 'oggi'; }
 function chiediRender() {
+  /* Mentre un pulsante è premuto la pagina non si ridisegna: il pulsante verrebbe sostituito sotto il dito e il clic andrebbe perso. */
+  if (premuto && Date.now() - premuto < 2000) { inSospeso = true; return; }
   const a = document.activeElement;
   if (a && a.closest && a.closest('#vista') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') { inSospeso = true; return; }
   if (raf) return;
@@ -17,7 +19,7 @@ function iniziali(p) {
 }
 const avatar = (p, cls) => `<span class="av ch-${esc(CANALI[p.canale] ? p.canale : 'altro')}${cls ? ' ' + cls : ''}" aria-hidden="true">${esc(iniziali(p))}</span>`;
 const chi = (p, sotto) => `<span class="chi">${avatar(p)}<span><b>${esc(nomeP(p))}</b><small>${esc(sotto)}</small></span></span>`;
-const TINTE = { '': 'accent', ok: 'verde', warn: 'arancio', bad: 'rosso', info: 'blu', brass: 'arancio', viola: 'indaco' };
+const TINTE = { '': 'accent', rosa: 'rosa', ok: 'verde', warn: 'arancio', bad: 'rosso', info: 'blu', brass: 'arancio', viola: 'indaco' };
 function card(o) {
   const col = o.col || (o.tono === 'neutro' ? '' : TINTE[o.tono || '']);
   const segno = `<span class="tile${col ? '' : ' spento'}"${col ? ` style="--c:var(--${col})"` : ''}>${icona(o.ico)}</span>`;
@@ -54,7 +56,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 6';
+const VERSIONE = 'Versione 7';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -68,12 +70,12 @@ function render() {
   const n = caricando ? {} : contatori();
   const cnt = k => n[k] ? `<span class="cnt">${n[k]}</span>` : '';
   $('#nav').innerHTML = VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join('');
-  const inAltro = ['altro', 'schedine', 'prezzi', 'impostazioni'].includes(v);
+  const inAltro = ['altro', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
   $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? cnt('schedine') : cnt(k)}</a>`).join('');
   $('#rail-foot').innerHTML = railFoot();
   $('#inst').innerHTML = installaHtml('btn');
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
-    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
+    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
   $('#titolo').textContent = out.t; $('#sotto').textContent = out.s || '';
   el.classList.toggle('entra', !caricando && ui.anima); if (!caricando) ui.anima = false;
   el.innerHTML = avvisiHtml() + out.h;

@@ -4,9 +4,10 @@ Questo file è per Claude Code (e per chiunque metta mano al progetto). Leggilo 
 
 ## Che cos'è
 
-Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, schedine per Alloggiati Web, prezzi e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
+Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti, schedine per Alloggiati Web, prezzi e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
 
 - **App online**: https://claudio33-star.github.io/gestionale/ (si installa con la sua icona su Mac e iPhone).
+- **Assistente per le risposte**: https://claudio33-star.github.io/gestionale/risposte.html. È la stessa app aperta solo sulla sezione Risposte, con un nome e un'icona suoi.
 - **È in uso con dati veri.** Quello che arriva sul ramo `main` è online in circa un minuto.
 - **Questo archivio è pubblico.** Contiene solo il programma. I dati stanno nel database, dietro accesso.
 
@@ -37,7 +38,7 @@ Il proprietario non è un programmatore. Con lui:
 src/                    i sorgenti dell'app: si lavora qui
   pagina.html           lo scheletro della pagina (intestazione, regole di sicurezza CSP, struttura, schermata di accesso)
   stile.css             tutto lo stile
-  js/00-logica.js       logica pura, senza interfaccia: date, conflitti, prezzi, tassa, schedine, calendari (oggetto G)
+  js/00-logica.js       logica pura, senza interfaccia: date, conflitti, prezzi, tassa, schedine, calendari, risposte agli ospiti (oggetto G)
   js/10-stato.js        costanti, icone, stato (S), stato dell'interfaccia (ui), piccoli aiuti ($, esc, toast)
   js/20-archivio.js     lettura e scrittura dei dati su Supabase (caricaTutto, salva, elimina, aggiornamenti dal vivo)
   js/30-accesso.js      accesso con email e password, registrazione, password dimenticata, uscita
@@ -45,12 +46,13 @@ src/                    i sorgenti dell'app: si lavora qui
   js/45-avvio.js        avvio dell'app (avvia)
   js/50-interfaccia.js  disegno della pagina (render), navigazione, numero di versione (VERSIONE)
   js/60..66-*.js        una sezione per file: Oggi, Planning, Prenotazioni, Pulizie, Schedine, Prezzi, Impostazioni
+  js/67-risposte.js     la sezione Risposte: messaggio dell'ospite, risposta pronta, informazioni per gli ospiti
   js/70-scheda.js       la scheda di una prenotazione (finestra con ospiti, importi, date)
   js/80-azioni.js       tutti i clic e gli eventi, scelta dell'aspetto, partenza
-  statici/              file copiati così come sono: icone, manifest, sw.js (memoria per aprirsi subito)
-docs/                   l'app costruita: è quello che GitHub Pages pubblica. Si rigenera, non si modifica
+  statici/              file copiati così come sono: icone, manifest, sw.js (memoria per aprirsi subito), manifest e icone dell'assistente (risposte*)
+docs/                   l'app costruita (index.html e risposte.html): è quello che GitHub Pages pubblica. Si rigenera, non si modifica
 config.json             indirizzo e chiave pubblica del database
-build.py                unisce src/ in docs/index.html
+build.py                unisce src/ in docs/index.html e ne ricava docs/risposte.html
 prove.sh                costruisce e lancia tutte le prove
 test/                   le prove
 supabase/migrations/    la struttura del database, nell'ordine in cui è stata applicata
@@ -60,6 +62,8 @@ supabase/functions/     la funzione del server che legge Booking e Airbnb
 I file di `src/js/` vengono uniti in ordine di nome in un unico blocco, quindi condividono le stesse variabili: non sono moduli. `00-logica.js` sta in un blocco suo, perché le prove lo leggono da solo.
 
 L'app è una pagina sola, senza framework e senza passaggi di compilazione oltre a `build.py`. Le sezioni si scelgono con l'indirizzo (`#oggi`, `#planning`, ...). Ogni modifica ai dati passa da `salva(raccolta, id, oggetto)` o `elimina(raccolta, id)`, che aggiornano subito lo schermo e poi scrivono sul database; se la scrittura fallisce tornano indietro e avvisano.
+
+Un aggiornamento dei dati che arriva mentre qualcuno scrive in un campo o tiene premuto un pulsante aspetta (`chiediRender`, `inSospeso`, `premuto`): la pagina si ridisegna quando si esce dal campo o si rilascia il tasto, così non si perde né quello che si stava scrivendo né il clic.
 
 ### Aspetto
 
@@ -78,7 +82,7 @@ Il database è Supabase (progetto `cgfiwegaleixldezwbyk`, Francoforte, piano gra
 | `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `attiva`, `icalBooking`, `icalAirbnb` |
 | `prenotazioni` | `unitaId`, `arrivo`, `partenza` (AAAA-MM-GG, il giorno di partenza è libero), `referente`, `telefono`, `email`, `adulti`, `bambini`, `canale` (booking, airbnb, diretto, altro), `totale`, `pagato`, `stato` (confermata, opzione, cancellata), `note`, `ospiti`, `puliziaFatta`, `schedineInviate`, `creato`, `sync` |
 | `eventi` | periodi di prezzo: `nome`, `dal`, `al`, `perc` (più o meno percento) |
-| `impostazioni` | scheda `generale`: `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `tassaMaxNotti`, `cancellaDoc` |
+| `impostazioni` | scheda `generale`: `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `tassaMaxNotti`, `cancellaDoc`; schede `ospiti-<struttura>`: le informazioni per gli ospiti usate dalle risposte (`firma`, `telefono`, `indirizzo`, `checkinDa`, `checkinA`, `checkoutEntro`, `ingresso` (persona, autonomo), `colazione` (inclusa, no), `wifiNome`, `wifiPassword`, `parcheggioNome`, `parcheggioPrezzo`, `tassaPagamento` e `tassaAirbnb` (struttura, compresa), `bagagli`, `ztl`, `documentiFoto`, `altro`) |
 | `tabelle` | tabelle dei codici di Alloggiati Web (comuni, stati, documenti), a pezzi |
 | `stato` | scheda `sync`: esito dell'ultima lettura dei portali, scritta dal server |
 
@@ -111,6 +115,19 @@ Se un blocco contiene più prenotazioni si divide a mano: una scheda per prenota
 
 La funzione contiene una copia di alcune funzioni di `00-logica.js` (`linkValido`, `leggiIcs`, `pianoSync` e gli aiuti per le date). **Se ne cambi una, cambia anche l'altra**: `test/allineamento.test.js` fallisce se differiscono.
 
+### Risposte agli ospiti
+
+La sezione Risposte (`67-risposte.js`) prepara la risposta al messaggio di un ospite. Non usa nessun servizio esterno: fa tutto `G.risposte` in `00-logica.js`, con testi già scritti in cinque lingue (italiano, inglese, tedesco, francese, spagnolo).
+
+- `lingua(testo)` riconosce la lingua dalle parole più comuni; `argomenti(testo)` riconosce gli argomenti dalle parole chiave (`R_CHIAVI`), dal più al meno probabile. L'app ne prende fino a tre; chi risponde può cambiare lingua e argomenti a mano.
+- `componi(argomenti, lingua, dati)` mette insieme saluto, un capoverso per argomento e firma. I testi stanno in `R_TESTI`: `{chiave}` inserisce un dato, `<<chiave? frase>>` tiene la frase solo se il dato c'è, `<<!chiave? frase>>` solo se manca. I dati li prepara `datiRisposta` da prenotazione, struttura e scheda `ospiti-<struttura>`.
+- **Una risposta non afferma mai una cosa che nessuno ha indicato.** Se manca un'informazione (come si entra, colazione, Wi-Fi, come si paga la tassa) la frase resta sul generico ("vi confermiamo a breve"). Come si paga la tassa dipende dal canale: `tassaPagamento` vale per Booking e per le dirette, `tassaAirbnb` per Airbnb, che per le locazioni brevi di solito la incassa da sé. Il nome nel saluto e il totale della tassa si usano solo per le prenotazioni complete, non per i segnaposto arrivati dai portali.
+- "Risposta su misura con Claude" copia una richiesta già pronta (`richiesta`: messaggio più dati utili) e apre claude.ai. I dati passano dagli appunti, mai dall'indirizzo. Nessun messaggio parte da solo verso l'ospite: chi risponde copia il testo e lo incolla sul portale.
+- La risposta ritoccata a mano resta (`ui.risp.ritocco`) finché messaggio, scelte e dati non ne producono una diversa.
+- Per aggiungere un argomento: una voce in `R_ARGOMENTI`, le parole chiave in `R_CHIAVI`, il testo in tutte e cinque le lingue in `R_TESTI`. La prova "ogni argomento in ogni lingua esce pulito" lo controlla.
+
+**L'assistente da solo.** `docs/risposte.html` è la stessa pagina con un'altra intestazione (titolo, `risposte.webmanifest`, icone `risposte-*.png`): la ricava `pagina_risposte` in `build.py`. Quando l'indirizzo finisce con `risposte.html`, `SOLO` (in `10-stato.js`) vale `risposte`: l'app mostra solo quella sezione e nasconde menu, ricerca e "Nuova prenotazione" (`:root[data-solo]` in `stile.css`). Accesso e dati sono quelli del gestionale.
+
 ## Lavorare
 
 ```
@@ -124,10 +141,10 @@ Le prove:
 
 | File | Che cosa copre |
 | --- | --- |
-| `test/logica.test.js` | date, conflitti, prezzi, tassa, schedine, lettura dei calendari |
+| `test/logica.test.js` | date, conflitti, prezzi, tassa, schedine, lettura dei calendari, risposte agli ospiti |
 | `test/funzione.test.js` | la funzione del server, con calendari e archivio finti |
 | `test/allineamento.test.js` | le due copie della logica sono uguali |
-| `test/flussi.py` | l'app nel browser, senza database: tutte le sezioni, la scheda, il telefono |
+| `test/flussi.py` | l'app nel browser, senza database: tutte le sezioni, la scheda, il telefono, l'assistente da solo |
 | `test/accesso.py` | accesso, indirizzi non abilitati, dati da un altro dispositivo, rete che cade, password dimenticata |
 
 Le prove nel browser usano Playwright con Chrome o Chromium. Non toccano mai il database vero: ogni richiesta verso internet viene fermata e Supabase è sostituito da uno finto. Le schermate finiscono in `test/esiti/`: guardale quando cambi l'aspetto.
@@ -172,6 +189,9 @@ Si usano gli strumenti del connettore Supabase, sul progetto `cgfiwegaleixldezwb
 
 Aggiorna questo elenco quando chiudi o scopri qualcosa.
 
+- **Assistente per le risposte, versione 7 del 6 dicembre 2026**: sezione Risposte nel gestionale e `risposte.html` come app a sé. **Le informazioni per gli ospiti sono ancora vuote**, quindi per ora le risposte restano generiche: servono da Chiara orari di arrivo e partenza, come entrano gli ospiti, indirizzo e telefono da dare, parcheggio, colazione, e come si paga la tassa di soggiorno su Booking e su Airbnb (va guardato sui due portali: su Airbnb di solito è già nel totale pagato dall'ospite). Le scrive il proprietario nella scheda "Informazioni per gli ospiti", oppure le detta e le scrive chi lavora al progetto, per ogni struttura. La password del Wi-Fi la scrive solo lui.
+- **Risposte scritte dall'intelligenza artificiale dentro l'app**, senza passare a mano da Claude: non c'è. Servirebbero un servizio a pagamento a consumo, una chiave che il proprietario crea e custodisce da sé (segreto della funzione del server, mai nell'archivio né in chat), una nuova funzione del server e il suo ok.
+- **Idee per le risposte**: un pulsante "Prepara una risposta" dentro la scheda della prenotazione; altre lingue; testi diversi per struttura.
 - **"Password dimenticata" non funziona ancora.** Nel pannello di Supabase (Authentication, URL Configuration) vanno messi l'indirizzo dell'app come "Site URL" e tra i "Redirect URLs". Dal connettore non si può: serve che il proprietario entri nel pannello.
 - **Tassa di soggiorno impostata il 5 dicembre 2026**: 3,50 € a persona a notte per il palazzo e per Salita Fontana del Ferro, massimo 4 notti. È la tariffa delle locazioni turistiche del Comune di Verona (in vigore dal 1 luglio 2024, confermata per il 2026), ed è la stessa che Booking mostra per il palazzo nella pagina "IVA/tasse/supplementi": fino a 14 anni non si paga, da 15 a 17 anni si paga l'80% (2,80 €), dalla quinta notte niente. L'app non conosce la tariffa ridotta: chi ha 15-17 anni va contato tra gli adulti e la differenza si scrive nelle note. Teatro Romano resta a zero finché non apre.
 - **Prezzi base a zero: si impostano insieme al proprietario**, che prima deve chiedere alcuni dettagli a Chiara (lo ha chiarito il 6 dicembre 2026). Quando porta le risposte, li imposta chi lavora al progetto. Gli sono state lasciate tre domande: se vanno bene i prezzi letti da Booking, quali sono i prezzi di Camera 5 e dei due appartamenti di Fontana del Ferro, e se sono volute le cose viste su Booking elencate più sotto. Proposta fatta e non applicata: 95 € La Méridienne, 90 € Le Belvédère, 90 € Le Boudoir, 110 € Grand Trianon, più 30% venerdì e sabato. Sono i prezzi di un giorno feriale di gennaio 2027 caricati su Booking (tariffa standard); a febbraio i feriali sono circa 98-100 €, a marzo 110-115 €, il fine settimana vale un 25-33% in più. Per Camera 5 e per i due appartamenti di Fontana del Ferro non c'è un riferimento su Booking.
@@ -180,7 +200,7 @@ Aggiorna questo elenco quando chiudi o scopri qualcosa.
 - **Viste su Booking il 6 dicembre 2026, da far decidere al proprietario** (non toccare): Camera fronte strada a 1.501 € venerdì 22 gennaio 2027 (sembra un errore di battitura) e a 600 € a notte per tutto febbraio e marzo; camera giardino a 500 € a notte a maggio e giugno e chiusa la notte del 31 dicembre; da aprile-maggio in poi prezzi fissi (150, 175, 250 €); le date lontane di camera giardino risultano chiuse o bloccate dal calendario importato da Airbnb.
 - **Comuni che hanno cambiato provincia o codice** (Monza, Lecco, Lodi, Rimini, Bellagio…): dalla versione 6 l'app propone per primo quello valido alla data di nascita, ma la scelta resta a chi compila, perché la tabella ufficiale ha solo la data di fine e non quella di inizio. Se il portale rifiuta una schedina per il comune di nascita, è il primo punto da guardare.
 - **Prenotazioni di Booking nuove**: il calendario porta solo le date, quindi ogni prenotazione nuova resta "da completare" finché qualcuno non scrive nome e importo. Si possono leggere dall'elenco delle prenotazioni di Booking, se il proprietario fa l'accesso.
-- **Un solo accesso**, quello del proprietario. Un secondo accesso richiede di aggiungere la persona all'elenco e di farle arrivare l'email di conferma.
+- **Un solo accesso**, quello del proprietario. Un secondo accesso richiede di aggiungere la persona all'elenco e di farle arrivare l'email di conferma. Serve a Chiara per usare l'assistente dal suo telefono (un'app messa sulla schermata Home dell'iPhone chiede l'accesso per conto suo).
 - **Registrazioni**: quando tutti sono entrati, conviene chiuderle dal pannello di Supabase.
 - **Crescita**: l'app carica tutte le schede all'apertura. Con migliaia di prenotazioni converrà caricare solo le recenti.
 - **Pulizia**: `applicaTema()` ascolta ancora `data-theme`, un residuo di quando l'app viveva dentro Claude. Si può semplificare.
