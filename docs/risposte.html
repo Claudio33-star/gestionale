@@ -818,24 +818,37 @@ const G = (() => {
     return out;
   }
   /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
-     Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì. */
+     Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì.
+     Le feste (Natale, Capodanno, Epifania, San Valentino, Pasqua) ricalcano i prezzi che il proprietario aveva su Booking a dicembre 2026.
+     Dove due periodi si sovrappongono vale il più alto: "Capodanno" e "Epifania" fanno da base, i giorni forti hanno una riga loro. */
   const PREZZI_VERONA = {
     regole: { mesi: [0, 8, 20, 40, 45, 50, 50, 50, 50, 30, 5, 0], weekendPerc: 30, anticipoGiorni: 120, anticipoPerc: 15, ultimoGiorni: 7, ultimoSconto: 10, occSoglia: 60, occPerc: 10, livello: 0, arrotonda: 5 },
     eventi: [
       { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-11', al: '2026-12-12', perc: 40 },
       { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-18', al: '2026-12-19', perc: 40 },
-      { nome: 'Capodanno', dal: '2026-12-30', al: '2027-01-01', perc: 60 },
+      { nome: 'Natale', dal: '2026-12-24', al: '2026-12-26', perc: 45 },
+      { nome: 'Tra Natale e Capodanno', dal: '2026-12-28', al: '2026-12-29', perc: 15 },
+      { nome: 'Capodanno', dal: '2026-12-30', al: '2027-01-01', perc: 35 },
+      { nome: 'Notte di San Silvestro', dal: '2026-12-31', al: '2026-12-31', perc: 100 },
+      { nome: 'Primo dell\'anno', dal: '2027-01-01', al: '2027-01-01', perc: 70 },
       { nome: 'Epifania', dal: '2027-01-02', al: '2027-01-05', perc: 15 },
+      { nome: 'Primo sabato dell\'anno', dal: '2027-01-02', al: '2027-01-02', perc: 50 },
+      { nome: 'Epifania, lunedì del ponte', dal: '2027-01-04', al: '2027-01-04', perc: 25 },
+      { nome: 'Vigilia dell\'Epifania', dal: '2027-01-05', al: '2027-01-05', perc: 60 },
       { nome: 'Motor Bike Expo', dal: '2027-01-21', al: '2027-01-23', perc: 40 },
-      { nome: 'San Valentino', dal: '2027-02-12', al: '2027-02-14', perc: 40 },
-      { nome: 'Pasqua', dal: '2027-03-26', al: '2027-03-28', perc: 40 },
+      { nome: 'San Valentino', dal: '2027-02-12', al: '2027-02-13', perc: 50 },
+      { nome: 'San Valentino, domenica', dal: '2027-02-14', al: '2027-02-14', perc: 30 },
+      { nome: 'Pasqua', dal: '2027-03-26', al: '2027-03-28', perc: 75 },
       { nome: 'Vinitaly, vigilia', dal: '2027-04-09', al: '2027-04-09', perc: 60 },
       { nome: 'Vinitaly', dal: '2027-04-10', al: '2027-04-13', perc: 170 },
       { nome: 'Ferragosto', dal: '2027-08-13', al: '2027-08-15', perc: 40 },
       { nome: 'Marmomac', dal: '2027-09-27', al: '2027-09-30', perc: 60 },
       { nome: 'Ponte di Ognissanti', dal: '2027-10-29', al: '2027-10-31', perc: 40 },
       { nome: 'Fieracavalli (date da confermare)', dal: '2027-11-03', al: '2027-11-06', perc: 40 },
-      { nome: 'Capodanno', dal: '2027-12-30', al: '2028-01-01', perc: 60 },
+      { nome: 'Natale', dal: '2027-12-24', al: '2027-12-26', perc: 45 },
+      { nome: 'Capodanno', dal: '2027-12-30', al: '2028-01-01', perc: 35 },
+      { nome: 'Notte di San Silvestro', dal: '2027-12-31', al: '2027-12-31', perc: 100 },
+      { nome: 'Primo dell\'anno', dal: '2028-01-01', al: '2028-01-01', perc: 70 },
     ],
   };
 
@@ -1595,7 +1608,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 9';
+const VERSIONE = 'Versione 10';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
