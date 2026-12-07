@@ -1,16 +1,20 @@
 /* ----- Accesso con email e password ----- */
 function mostraAccesso(msg, modo) {
   S.mode = 'accesso'; ui.accesso = modo || 'entra';
-  const nuova = ui.accesso === 'nuova';
+  const nuova = ui.accesso === 'nuova', link = ui.accesso === 'link';
   $('#accesso').hidden = false;
-  $('#acc-testo').textContent = nuova ? 'Scegli la nuova password.' : 'Entra con la tua email e la tua password.';
-  $('#acc-riga-email').hidden = nuova;
-  $('#acc-entra').textContent = nuova ? 'Salva la nuova password' : 'Entra';
-  $('#acc-altro').hidden = nuova;
+  $('#acc-testo').textContent = nuova ? 'Scegli la nuova password.' : link ? 'Apri il link che ti è arrivato per email. Se compare una pagina che non si carica, copia il suo indirizzo e incollalo qui.' : 'Entra con la tua email e la tua password.';
+  $('#acc-riga-email').hidden = nuova || link;
+  $('#acc-riga-pass').hidden = link;
+  $('#acc-riga-link').hidden = !link;
+  $('#acc-entra').textContent = nuova ? 'Salva la nuova password' : link ? 'Continua' : 'Entra';
+  $('#acc-altro').hidden = nuova || link;
+  $('#acc-indietro').hidden = !link;
   $('#acc-pass').autocomplete = nuova ? 'new-password' : 'current-password';
   $('#acc-msg').textContent = msg || '';
 }
 const NON_ABILITATO = 'Questo indirizzo non è abilitato a usare il gestionale.';
+const LINK_SCADUTO = 'Questo link è già stato usato o è scaduto. Torna all\'accesso e premi di nuovo Password dimenticata.';
 function erroreAccesso(e) {
   const c = (e && (e.code || '')) + ' ' + String((e && e.message) || '');
   if (/invalid_credentials|Invalid login/i.test(c)) return 'Email o password non corretti.';
@@ -58,6 +62,23 @@ async function riprovaAccesso() {
 async function suAccesso(azione) {
   const email = $('#acc-email').value.trim(), pass = $('#acc-pass').value, qui = location.origin + location.pathname;
   const dici = t => { $('#acc-msg').textContent = t; };
+  if (azione === 'link') {
+    /* Il link dell'email porta su una pagina che non si carica finché il servizio di accesso non conosce l'indirizzo dell'app:
+       la persona incolla qui l'indirizzo di quella pagina (o il link stesso) e si prosegue lo stesso. Quello che incolla non viene conservato. */
+    const campo = $('#acc-link'), r = G.linkRecupero(campo.value);
+    if (!r) { dici(campo.value.trim() ? 'Non riconosco questo indirizzo. Copialo tutto, dall\'inizio alla fine, e incollalo di nuovo.' : 'Incolla qui l\'indirizzo della pagina che non si è aperta.'); return; }
+    campo.value = '';
+    if (r.tipo === 'scaduto') { dici(LINK_SCADUTO); return; }
+    dici('Un momento…');
+    /* Finché ui.recupero è acceso, l'accesso che ne nasce non apre i dati: prima si sceglie la nuova password. */
+    ui.recupero = true;
+    let esito;
+    try { esito = r.tipo === 'sessione' ? await sb.auth.setSession({ access_token: r.accesso, refresh_token: r.rinnovo }) : await sb.auth.verifyOtp({ token_hash: r.token, type: 'recovery' }); } catch (e) { esito = { error: e }; }
+    ui.recupero = false;
+    if (esito.error || !(esito.data && esito.data.session)) { dici(LINK_SCADUTO); return; }
+    S.utente = esito.data.session.user ? esito.data.session.user.email : S.utente; mostraAccesso('', 'nuova');
+    return;
+  }
   if (azione !== 'nuova' && !/^\S+@\S+\.\S+$/.test(email)) { dici('Scrivi la tua email.'); return; }
   if (azione !== 'reset' && pass.length < 8) { dici('La password deve avere almeno 8 caratteri.'); return; }
   dici('Un momento…');
@@ -73,12 +94,12 @@ async function suAccesso(azione) {
     else dici('Ti è arrivata un\'email di conferma. Apri il link che contiene, poi torna qui e premi Entra.');
   } else if (azione === 'reset') {
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: qui });
-    dici(error ? erroreAccesso(error) : 'Ti è arrivata un\'email: apri il link che contiene per scegliere una nuova password.');
+    if (error) dici(erroreAccesso(error)); else mostraAccesso('Ti è arrivata un\'email.', 'link');
   } else if (azione === 'nuova') {
     const { error } = await sb.auth.updateUser({ password: pass });
     if (error) { dici(erroreAccesso(error)); return; }
     $('#acc-pass').value = ''; ui.accesso = 'entra'; toast('Password cambiata.'); entra();
   }
 }
-async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); }
+async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
 
