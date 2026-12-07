@@ -46,7 +46,9 @@ function listino() {
   }
   const occ = (u, g) => { const altre = attive.filter(x => x.id !== u.id && x.strutturaId === u.strutturaId), v = vendute[g]; return { altre: altre.length, vendute: v ? altre.filter(x => v.has(x.id)).length : 0 }; };
   const dettaglio = (u, g) => G.prezzoDettaglio(u, g, im, eventi, oggi, occ(u, g));
-  return { oggi, im, eventi, dettaglio, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
+  /* Il prezzo letto su Booking per quella notte, se qualcuno lo ha letto: [prezzo, 1 se la notte è aperta]. */
+  const portale = (u, g) => { const d = (S.d.portali || {})['booking-' + u.id]; return d && d.notti ? d.notti[g] : undefined; };
+  return { oggi, im, eventi, dettaglio, portale, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
 }
 const vuotoG = (icn, titolo, testo, az) => `<div class="vuoto-g">${ico(icn, 'neutro')}<b>${titolo}</b><span>${testo}</span>${az || ''}</div>`;
 const unitaAttive = () => unitaOrd().filter(u => u.attiva !== false);
@@ -68,7 +70,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 8';
+const VERSIONE = 'Versione 9';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
