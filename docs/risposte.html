@@ -425,6 +425,22 @@ button.pz:hover{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .pz.occ{background:var(--surface-2)}
 .pz.occ::after{content:"";width:14px;height:3px;border-radius:2px;background:var(--line-2)}
 .pz.vuota{color:var(--faint);font-weight:400}
+.plan.prezzi.confronto .pz{min-height:58px;align-content:center;gap:3px}
+.pz small{display:block;font-size:11px;font-weight:500;color:var(--muted);line-height:1}
+.pz.cf-su{background:color-mix(in srgb,var(--ok) 24%,transparent)}
+.pz.cf-giu{background:color-mix(in srgb,var(--info) 26%,transparent)}
+.pz.cf-chiusa{color:var(--faint)}
+.cambi-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px 28px}
+.cambi-u h3{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.cambi-u h3 small{font-size:12.5px;font-weight:400;color:var(--muted)}
+.cambi{list-style:none;margin:0;padding:0}
+.cambi li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.cambi li span{color:var(--muted)}
+.cambi li b{font-weight:600}
+.cambi li.su b{color:var(--ok)}
+.cambi li.giu b{color:var(--info)}
+.cambi-u details summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;padding:8px 0}
+.pz-portale{font:700 26px/1.1 var(--font);letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-bottom:6px}
 .parole{margin:0 0 16px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);max-width:74ch}
 .parole li{padding-left:16px;position:relative}
 .parole li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--faint)}
@@ -779,6 +795,28 @@ const G = (() => {
   function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
   /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
   const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* ---- Confronto con i portali ----
+     Di ogni notte si conosce il prezzo consigliato e quello letto sul portale: [prezzo, 1 se la notte è aperta alla vendita].
+     Una differenza piccola non merita un cambio: conta solo se supera sia la soglia in percento sia quella in euro.
+     Una notte chiusa sul portale non si propone mai di cambiarla: resta chiusa. */
+  function confrontaPrezzo(consigliato, notte, soglie) {
+    const s = soglie || {}, sp = s.perc == null ? 5 : Number(s.perc), se = s.euro == null ? 5 : Number(s.euro);
+    if (!Array.isArray(notte)) return { stato: 'ignota', portale: 0 };
+    const p = Number(notte[0]) || 0;
+    if (!notte[1]) return { stato: 'chiusa', portale: p };
+    if (!p || !consigliato) return { stato: 'ignota', portale: p };
+    const diff = consigliato - p, perc = diff / p * 100;
+    return { stato: Math.abs(diff) < se || Math.abs(perc) < sp ? 'pari' : diff > 0 ? 'su' : 'giu', portale: p, diff, perc };
+  }
+  /* Mette insieme le notti di fila che hanno lo stesso cambio, così l'elenco resta corto: dal 12 al 14, da 90 a 100 euro. */
+  function cambiProposti(righe) {
+    const out = [];
+    for (const r of righe) {
+      const u = out[out.length - 1];
+      if (u && u.da === r.da && u.a === r.a && addDays(u.al, 1) === r.data) u.al = r.data; else out.push({ dal: r.data, al: r.data, da: r.da, a: r.a });
+    }
+    return out;
+  }
   /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
      Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì. */
   const PREZZI_VERONA = {
@@ -1145,7 +1183,7 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();
 </script>
@@ -1196,7 +1234,7 @@ const ICONE = {
 };
 const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
 const SCHEDE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['altro', 'Altro']];
-const COLL = ['strutture', 'unita', 'prenotazioni', 'eventi', 'impostazioni', 'tabelle'];
+const COLL = ['strutture', 'unita', 'prenotazioni', 'eventi', 'impostazioni', 'tabelle', 'portali'];
 const CHIAVE = 'gestionale-affitti-v1';
 const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, useGrouping: 'always' });
 const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
@@ -1204,7 +1242,7 @@ const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR'
 const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
@@ -1533,7 +1571,9 @@ function listino() {
   }
   const occ = (u, g) => { const altre = attive.filter(x => x.id !== u.id && x.strutturaId === u.strutturaId), v = vendute[g]; return { altre: altre.length, vendute: v ? altre.filter(x => v.has(x.id)).length : 0 }; };
   const dettaglio = (u, g) => G.prezzoDettaglio(u, g, im, eventi, oggi, occ(u, g));
-  return { oggi, im, eventi, dettaglio, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
+  /* Il prezzo letto su Booking per quella notte, se qualcuno lo ha letto: [prezzo, 1 se la notte è aperta]. */
+  const portale = (u, g) => { const d = (S.d.portali || {})['booking-' + u.id]; return d && d.notti ? d.notti[g] : undefined; };
+  return { oggi, im, eventi, dettaglio, portale, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
 }
 const vuotoG = (icn, titolo, testo, az) => `<div class="vuoto-g">${ico(icn, 'neutro')}<b>${titolo}</b><span>${testo}</span>${az || ''}</div>`;
 const unitaAttive = () => unitaOrd().filter(u => u.attiva !== false);
@@ -1555,7 +1595,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 8';
+const VERSIONE = 'Versione 9';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -1901,6 +1941,7 @@ const nottiEvento = e => e.dal === e.al ? dataBreve(e.dal) + (G.toDate(e.dal).ge
 /* Il calendario dei prezzi ha lo stesso disegno del planning: una riga per unità, una colonna per notte. */
 function prezziCalendario(L, unita, strutture) {
   const n = PZ_GIORNI.includes(ui.prezzi.giorni) ? ui.prezzi.giorni : 30, oggi = L.oggi, giorni = Array.from({ length: n }, (_, i) => G.addDays(oggi, i)), tinte = tinteUnita();
+  const haPortale = prezziLetti(), confronto = haPortale && ui.prezzi.vista === 'confronto';
   const classiG = g => { const w = G.dow(g); return (w === 5 || w === 6 ? ' we' : '') + (g === oggi ? ' oggi' : ''); };
   const primoMese = giorni.findIndex((g, i) => i > 0 && G.toDate(g).getUTCDate() === 1);
   const mesi = giorni.map((g, i) => { const d = G.toDate(g); if (!((i === 0 && (primoMese < 0 || primoMese > 3)) || (i > 0 && d.getUTCDate() === 1))) return '';
@@ -1915,13 +1956,41 @@ function prezziCalendario(L, unita, strutture) {
     const x = celle[u.id][i];
     if (!x) return `<span class="pz occ" title="${esc(dataBreve(g))}: già occupata"></span>`;
     if (!x.prezzo) return '<span class="pz vuota">–</span>';
-    return `<button class="pz${x.fisso ? ' fisso' : ''}" style="background:color-mix(in srgb,var(--arancio) ${caldo(x.prezzo)}%,transparent)" data-act="pz-apri" data-unita="${esc(u.id)}" data-data="${g}" aria-label="${esc(u.nome + ', ' + dataLunga(g) + ': ' + x.prezzo + ' euro' + (x.fisso ? ', fissato a mano' : ''))}">${x.prezzo}</button>`; }).join('')}</div></div>`;
+    const c = confronto ? G.confrontaPrezzo(x.prezzo, L.portale(u, g)) : null, sotto = !c || c.stato === 'ignota' ? '' : c.stato === 'chiusa' ? 'chiusa' : String(c.portale);
+    return `<button class="pz${x.fisso ? ' fisso' : ''}${c ? ' cf cf-' + c.stato : ''}"${c ? '' : ` style="background:color-mix(in srgb,var(--arancio) ${caldo(x.prezzo)}%,transparent)"`} data-act="pz-apri" data-unita="${esc(u.id)}" data-data="${g}" aria-label="${esc(u.nome + ', ' + dataLunga(g) + ': ' + x.prezzo + ' euro' + (x.fisso ? ', fissato a mano' : '') + (sotto ? ', su Booking ' + sotto : ''))}">${x.prezzo}${sotto ? `<small>${esc(sotto)}</small>` : ''}</button>`; }).join('')}</div></div>`;
   const corpo = strutture.map(s => { const us = unita.filter(u => u.strutturaId === s.id); return us.length ? `<div class="plan-row grp"><div class="plan-unit">${esc(s.nome)}</div></div>` + us.map(rigaUnita).join('') : ''; }).join('')
     + unita.filter(u => !S.d.strutture[u.strutturaId]).map(rigaUnita).join('');
   return `<div class="tools"><span class="plan-t">Prossime ${n} notti</span><span class="spazio"></span>
+    ${haPortale ? `<div class="seg" role="group" aria-label="Che cosa mostrare"><button data-act="pz-vista" data-v="consigliati" aria-pressed="${!confronto}">Consigliati</button><button data-act="pz-vista" data-v="confronto" aria-pressed="${confronto}">Confronto con Booking</button></div>` : ''}
     <div class="seg" role="group" aria-label="Quante notti mostrare">${PZ_GIORNI.map(v => `<button data-act="pz-giorni" data-v="${v}" aria-pressed="${v === n}">${v}</button>`).join('')}</div></div>
-  <div class="plan-scroll"><div class="plan prezzi" style="--days:${n}"><div class="plan-row testa"><div class="plan-unit"><small>Unità</small></div><div class="plan-days">${mesi}${testa}</div></div>${corpo}</div></div>
-  <div class="legenda"><span class="muted small">Tocca un prezzo per vedere come nasce, o per deciderlo tu. Più il colore è carico, più la notte è cara. Trattino grigio: notte già occupata. Puntino verde: prezzo fissato a mano. Pallino arancione sul giorno: evento.</span></div>`;
+  <div class="plan-scroll"><div class="plan prezzi${confronto ? ' confronto' : ''}" style="--days:${n}"><div class="plan-row testa"><div class="plan-unit"><small>Unità</small></div><div class="plan-days">${mesi}${testa}</div></div>${corpo}</div></div>
+  <div class="legenda"><span class="muted small">${confronto ? 'In grande il prezzo consigliato, sotto quello caricato su Booking. Verde: su Booking è più basso, conviene alzarlo. Azzurro: su Booking è più alto, conviene abbassarlo. Senza colore: va già bene. "Chiusa": la notte è chiusa su Booking e resta chiusa.' : 'Tocca un prezzo per vedere come nasce, o per deciderlo tu. Più il colore è carico, più la notte è cara. Trattino grigio: notte già occupata. Puntino verde: prezzo fissato a mano. Pallino arancione sul giorno: evento.'}</span></div>`;
+}
+
+/* I prezzi letti sui portali stanno nella raccolta portali, una scheda per unità: li scrive chi li legge dall'area riservata. */
+const prezziLetti = () => Object.values(S.d.portali || {}).some(d => d && d.notti && Object.keys(d.notti).length);
+function quandoLetto(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.getDate() + ' ' + MESI_L[d.getMonth()] + ' alle ' + G.pad2(d.getHours()) + ':' + G.pad2(d.getMinutes()); }
+/* L'elenco dei cambi da fare su Booking: solo notti libere e aperte, e solo differenze che contano. */
+function prezziCambi(L, unita) {
+  if (!prezziLetti()) return '';
+  let su = 0, giu = 0, pari = 0, chiuse = 0, letto = '';
+  const voce = k => `<li class="${k.a > k.da ? 'su' : 'giu'}"><span>${esc(k.dal === k.al ? dataBreve(k.dal) : intervallo(k.dal, k.al))}</span><b>${esc(eur(k.da))} → ${esc(eur(k.a))}</b></li>`;
+  const blocchi = unita.map(u => {
+    const d = S.d.portali['booking-' + u.id]; if (!d || !d.notti) return '';
+    if (d.letto && d.letto > letto) letto = d.letto;
+    const righe = [];
+    Object.keys(d.notti).filter(g => g >= L.oggi && !L.occupata(u, g)).sort().forEach(g => {
+      const x = L.dettaglio(u, g), c = G.confrontaPrezzo(x.prezzo, d.notti[g]);
+      if (c.stato === 'su') su++; else if (c.stato === 'giu') giu++; else if (c.stato === 'pari') pari++; else if (c.stato === 'chiusa') chiuse++;
+      if (c.stato === 'su' || c.stato === 'giu') righe.push({ data: g, da: c.portale, a: x.prezzo });
+    });
+    const cambi = G.cambiProposti(righe); if (!cambi.length) return '';
+    return `<div class="cambi-u"><h3>${esc(u.nome)}<small>${plur(cambi.length, 'cambio', 'cambi')}</small></h3><ul class="cambi">${cambi.slice(0, 8).map(voce).join('')}</ul>${cambi.length > 8 ? `<details><summary>Mostra gli altri ${cambi.length - 8}</summary><ul class="cambi">${cambi.slice(8).map(voce).join('')}</ul></details>` : ''}</div>`;
+  }).join('');
+  const vecchi = letto && Date.now() - new Date(letto).getTime() > 36 * 3600 * 1000;
+  return card({ ico: 'globo', tono: 'info', cls: 'cambi-c', t: 'Da cambiare su Booking', s: `${plur(su, 'notte da alzare', 'notti da alzare')}, ${giu} da abbassare, ${pari} già a posto${chiuse ? '. ' + plur(chiuse, 'notte chiusa non si tocca', 'notti chiuse non si toccano') : ''}`,
+    h: blocchi ? `<div class="cambi-g">${blocchi}</div>` : '<p class="muted">I prezzi su Booking sono già in linea con quelli consigliati.</p>',
+    f: `<span>Prezzi letti su Booking il ${esc(quandoLetto(letto))}${vecchi ? ': nel frattempo possono essere cambiati' : ''}. Qui non si carica niente: per cambiare i prezzi su Booking dai l'ok a Claude, che tocca solo i prezzi e mai le date chiuse.</span>` });
 }
 
 function vPrezzi() {
@@ -1931,7 +2000,7 @@ function vPrezzi() {
   const scatto = Number(im.arrotonda) > 1 ? Number(im.arrotonda) : 1;
   return { t: 'Prezzi', s: 'Il prezzo consigliato per ogni notte e le regole che lo decidono',
     h: `<div class="avviso info">${icona('globo')}<span>Questi sono i prezzi consigliati dal gestionale. Su Booking e Airbnb valgono quelli caricati sui portali: lì si cambiano solo dopo il tuo ok.</span></div>
-  ${!unita.length ? `<div class="card">${vuotoG('letto', 'Non ci sono ancora unità attive', 'Aggiungi camere e appartamenti per vedere i prezzi.', '<a class="btn sm" href="#impostazioni">Apri le impostazioni</a>')}</div>` : (senzaBase === unita.length ? `<div class="avviso">${icona('allerta')}<span>Nessuna unità ha ancora un prezzo base. Scrivilo qui sotto e il calendario si riempie da solo.</span></div>` : '') + prezziCalendario(L, unita, strutture)}
+  ${!unita.length ? `<div class="card">${vuotoG('letto', 'Non ci sono ancora unità attive', 'Aggiungi camere e appartamenti per vedere i prezzi.', '<a class="btn sm" href="#impostazioni">Apri le impostazioni</a>')}</div>` : (senzaBase === unita.length ? `<div class="avviso">${icona('allerta')}<span>Nessuna unità ha ancora un prezzo base. Scrivilo qui sotto e il calendario si riempie da solo.</span></div>` : '') + prezziCalendario(L, unita, strutture) + prezziCambi(L, unita)}
   <div class="cols">
   ${card({ ico: 'prezzi', t: 'Prezzo base', s: 'Una notte normale di bassa stagione, per esempio un mercoledì di gennaio', flush: true, h: `<div class="scroll-x"><table class="tbl basi"><thead><tr><th>Unità</th><th class="r">Base, euro</th><th class="r">Minimo, euro</th></tr></thead><tbody>
     ${unita.map(u => `<tr><td><b>${esc(u.nome)}</b><small class="sotto">${esc((S.d.strutture[u.strutturaId] || {}).nome || '')}</small></td><td class="r stretta"><input type="number" min="0" step="1" inputmode="decimal" aria-label="Prezzo base ${esc(u.nome)}" data-edit="unita:${esc(u.id)}:prezzoBase" data-type="num" value="${Number(u.prezzoBase) || ''}" placeholder="0"></td><td class="r stretta"><input type="number" min="0" step="1" inputmode="decimal" aria-label="Prezzo minimo ${esc(u.nome)}" data-edit="unita:${esc(u.id)}:prezzoMinimo" data-type="num" value="${Number(u.prezzoMinimo) || ''}" placeholder="–"></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna unità attiva.</td></tr>'}</tbody></table></div>`,
@@ -1973,10 +2042,14 @@ function prezzoFoglio() {
   const ultimo = x.passi.length ? Math.round(x.passi[x.passi.length - 1].dopo) : x.base;
   if (x.limite) righe.push(riga(x.limite === 'min' ? 'Non scende sotto il minimo' : 'Non sale sopra il massimo', 0, eur(x.calcolato), 'fine'));
   else if (ultimo !== x.calcolato) righe.push(riga('Arrotondato', 0, eur(x.calcolato), 'fine'));
+  const c = G.confrontaPrezzo(x.prezzo, L.portale(u, a.data)), diff = c.diff ? esc(eur(Math.abs(c.diff))) + ' (' + Math.abs(Math.round(c.perc)) + '%)' : '';
+  const frase = { su: `Il prezzo consigliato è più alto di ${diff}: conviene alzarlo.`, giu: `Il prezzo consigliato è più basso di ${diff}: conviene abbassarlo.`, pari: 'È già in linea con il prezzo consigliato.', chiusa: 'Su Booking questa notte è chiusa: resta chiusa, non si tocca.' }[c.stato];
+  const suBooking = frase ? bloccoDlg('globo', 'Su Booking adesso', `<p class="pz-portale">${c.stato === 'chiusa' ? 'Chiusa' : esc(eur(c.portale))}</p><p class="muted small">${frase}</p>`) : '';
   return `<div class="dlg-foglio">
   <div class="dlg-h"><div class="dlg-h-top"><span class="u-m lg" style="${tinteUnita()[a.unita] || ''}" aria-hidden="true">${esc(monogramma(u.nome))}</span><div><h2 id="dlg-t">${esc(u.nome)}</h2><div class="tools">${pill(quando)}${ev.map(e => pill(e.nome, 'warn')).join('')}</div></div><button type="button" class="btn icona" data-act="dlg-chiudi" aria-label="Chiudi">${icona('chiudi')}</button></div></div>
   <div class="dlg-b">
     ${bloccoDlg('prezzi', x.fisso ? 'Prezzo fissato a mano' : 'Prezzo consigliato', `<p class="pz-grande" id="pz-prezzo">${esc(eur(x.prezzo))}${x.fisso ? `<small>Con le regole sarebbe ${esc(eur(x.calcolato))}.</small>` : ''}</p><ol class="pz-passi">${righe.join('')}</ol>`)}
+    ${suBooking}
     ${bloccoDlg('matita', 'Vuoi deciderlo tu?', `<p class="muted small">Il prezzo che scrivi vale solo per questa notte e vince su tutte le regole.</p>
       <div class="pz-fissa"><div class="f"><label for="pz-fisso">Prezzo di questa notte, euro</label><input id="pz-fisso" type="number" min="1" step="1" inputmode="decimal" value="${x.fisso ? x.prezzo : ''}" placeholder="${x.calcolato}"></div><button type="button" class="btn primary" data-act="pz-fissa">Fissa questo prezzo</button></div>
       ${x.fisso ? '<div><button type="button" class="btn" data-act="pz-libera">Torna al prezzo consigliato</button></div>' : ''}`)}
@@ -2306,6 +2379,7 @@ document.addEventListener('click', async e => {
   }
   if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
   if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
+  if (act === 'pz-vista') { ui.prezzi.vista = t.dataset.v; render(); return; }
   if (act === 'pz-fissa') { const v = Math.round(Number(String($('#pz-fisso').value).replace(',', '.')) || 0); if (v <= 0) { toast('Scrivi il prezzo che vuoi per questa notte.'); $('#pz-fisso').focus(); return; } await fissaPrezzo(v); return; }
   if (act === 'pz-libera') { await fissaPrezzo(0); return; }
   if (act === 'pz-regole') {

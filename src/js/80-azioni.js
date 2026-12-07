@@ -45,6 +45,7 @@ document.addEventListener('click', async e => {
   }
   if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
   if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
+  if (act === 'pz-vista') { ui.prezzi.vista = t.dataset.v; render(); return; }
   if (act === 'pz-fissa') { const v = Math.round(Number(String($('#pz-fisso').value).replace(',', '.')) || 0); if (v <= 0) { toast('Scrivi il prezzo che vuoi per questa notte.'); $('#pz-fisso').focus(); return; } await fissaPrezzo(v); return; }
   if (act === 'pz-libera') { await fissaPrezzo(0); return; }
   if (act === 'pz-regole') {

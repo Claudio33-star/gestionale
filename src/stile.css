@@ -403,6 +403,22 @@ button.pz:hover{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .pz.occ{background:var(--surface-2)}
 .pz.occ::after{content:"";width:14px;height:3px;border-radius:2px;background:var(--line-2)}
 .pz.vuota{color:var(--faint);font-weight:400}
+.plan.prezzi.confronto .pz{min-height:58px;align-content:center;gap:3px}
+.pz small{display:block;font-size:11px;font-weight:500;color:var(--muted);line-height:1}
+.pz.cf-su{background:color-mix(in srgb,var(--ok) 24%,transparent)}
+.pz.cf-giu{background:color-mix(in srgb,var(--info) 26%,transparent)}
+.pz.cf-chiusa{color:var(--faint)}
+.cambi-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px 28px}
+.cambi-u h3{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.cambi-u h3 small{font-size:12.5px;font-weight:400;color:var(--muted)}
+.cambi{list-style:none;margin:0;padding:0}
+.cambi li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.cambi li span{color:var(--muted)}
+.cambi li b{font-weight:600}
+.cambi li.su b{color:var(--ok)}
+.cambi li.giu b{color:var(--info)}
+.cambi-u details summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;padding:8px 0}
+.pz-portale{font:700 26px/1.1 var(--font);letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-bottom:6px}
 .parole{margin:0 0 16px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);max-width:74ch}
 .parole li{padding-left:16px;position:relative}
 .parole li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--faint)}

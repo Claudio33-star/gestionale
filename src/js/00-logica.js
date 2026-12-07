@@ -56,6 +56,28 @@ const G = (() => {
   function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
   /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
   const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* ---- Confronto con i portali ----
+     Di ogni notte si conosce il prezzo consigliato e quello letto sul portale: [prezzo, 1 se la notte è aperta alla vendita].
+     Una differenza piccola non merita un cambio: conta solo se supera sia la soglia in percento sia quella in euro.
+     Una notte chiusa sul portale non si propone mai di cambiarla: resta chiusa. */
+  function confrontaPrezzo(consigliato, notte, soglie) {
+    const s = soglie || {}, sp = s.perc == null ? 5 : Number(s.perc), se = s.euro == null ? 5 : Number(s.euro);
+    if (!Array.isArray(notte)) return { stato: 'ignota', portale: 0 };
+    const p = Number(notte[0]) || 0;
+    if (!notte[1]) return { stato: 'chiusa', portale: p };
+    if (!p || !consigliato) return { stato: 'ignota', portale: p };
+    const diff = consigliato - p, perc = diff / p * 100;
+    return { stato: Math.abs(diff) < se || Math.abs(perc) < sp ? 'pari' : diff > 0 ? 'su' : 'giu', portale: p, diff, perc };
+  }
+  /* Mette insieme le notti di fila che hanno lo stesso cambio, così l'elenco resta corto: dal 12 al 14, da 90 a 100 euro. */
+  function cambiProposti(righe) {
+    const out = [];
+    for (const r of righe) {
+      const u = out[out.length - 1];
+      if (u && u.da === r.da && u.a === r.a && addDays(u.al, 1) === r.data) u.al = r.data; else out.push({ dal: r.data, al: r.data, da: r.da, a: r.a });
+    }
+    return out;
+  }
   /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
      Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì. */
   const PREZZI_VERONA = {
@@ -422,6 +444,6 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();

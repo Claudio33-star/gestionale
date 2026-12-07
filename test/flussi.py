@@ -23,6 +23,7 @@ data = {
    'f': {'unitaId': 'f1', 'arrivo': d(4), 'partenza': d(6), 'referente': 'Occupata su Booking', 'adulti': 2, 'bambini': 0, 'canale': 'booking', 'totale': 0, 'stato': 'confermata', 'pagato': False, 'ospiti': [], 'sync': {'canale': 'booking', 'auto': True, 'daCompletare': True}},
    'g': {'unitaId': 'p2', 'arrivo': d(-20), 'partenza': d(-17), 'referente': 'PROVA Passata', 'adulti': 2, 'bambini': 0, 'canale': 'diretto', 'totale': 300, 'stato': 'confermata', 'pagato': True, 'ospiti': [], 'puliziaFatta': True, 'schedineInviate': 'x'}},
  'eventi': {'e1': {'nome': 'Periodo di prova', 'dal': d(6), 'al': d(9), 'perc': 30}},
+ 'portali': {'booking-f1': {'canale': 'booking', 'unitaId': 'f1', 'letto': t.isoformat() + 'T10:05:00', 'notti': {d(4): [70, 1], d(12): [50, 1], d(13): [50, 1], d(14): [5000, 1], d(15): [95, 0]}}},
  'impostazioni': {'generale': {'weekendPerc': 10}}, 'tabelle': {'comuni-0': {'tipo': 'comuni', 'righe': ['111111111|VERONA|VR', '111111112|VERONELLA|VR', '111111113|PAESE VECCHIO|VR|1975-12-31', '111111114|PAESE NUOVO|MI|1992-03-05', '111111115|PAESE NUOVO|LO']}, 'stati-0': {'tipo': 'stati', 'righe': ['222222222|ITALIA|', '222222223|ITALIA DI PROVA||1993-01-01']}, 'documenti-0': {'tipo': 'documenti', 'righe': ['ABCDE|DOCUMENTO DI PROVA|']}}}
 E = Esito(); ok = E.ok
 # Senza indirizzo del database l'app lavora in locale; i dati di prova vengono messi nella memoria del browser prima dell'avvio.
@@ -223,6 +224,22 @@ with sync_playwright() as p:
     primo_ev.fill('77'); pg.keyboard.press('Tab'); w(350)
     ok(pg.evaluate(arch + f".eventi['{id_ev}'].perc") == 77, 'prezzi: la variazione di un evento si cambia nell\'elenco')
     pg.screenshot(path=str(ESITI / 'prezzi.png'))
+    # Confronto con Booking: i prezzi letti sul portale accanto a quelli consigliati, e l'elenco dei cambi da fare
+    cl = lambda n: cella('f1', n).get_attribute('class')
+    elenco = pg.inner_text('.cambi-c').replace('\xa0', ' ')
+    ok(pg.locator('[data-act=pz-vista]').count() == 2 and 'cf-' not in cl(12) and '50 € →' in elenco and '5.000 € →' in elenco and '95 € →' not in elenco and '70 € →' not in elenco, 'confronto: l\'elenco propone solo le notti libere e aperte con una differenza che conta', elenco)
+    ok('da alzare' in elenco and '1 da abbassare' in elenco and '1 notte chiusa non si tocca' in elenco and 'alle 10:05' in elenco and 'mai le date chiuse' in elenco, 'confronto: il riepilogo conta le notti e dice quando sono stati letti i prezzi', elenco[:200])
+    pg.click('[data-act=pz-vista][data-v=confronto]'); w(250)
+    ok('cf-su' in cl(12) and 'cf-giu' in cl(14) and 'cf-chiusa' in cl(15) and cella('f1', 12).inner_text().split()[-1] == '50' and 'chiusa' in cella('f1', 15).inner_text() and 'cf-ignota' in cl(20), 'confronto: nel calendario ogni notte mostra il prezzo di Booking e se va alzato o abbassato', [cl(12), cl(14), cl(15)])
+    cella('f1', 12).click(); w(300)
+    ok('Su Booking adesso' in pg.inner_text('#dlg') and '50 €' in pg.inner_text('.pz-portale').replace('\xa0', ' ') and 'conviene alzarlo' in pg.inner_text('#dlg'), 'confronto: il foglio della notte dice quanto costa su Booking e che cosa conviene fare')
+    pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(250)
+    cella('f1', 15).click(); w(300)
+    ok('Chiusa' in pg.inner_text('.pz-portale') and 'resta chiusa, non si tocca' in pg.inner_text('#dlg'), 'confronto: una notte chiusa su Booking e\' detta chiusa e non riceve proposte')
+    pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(250)
+    pg.screenshot(path=str(ESITI / 'prezzi-confronto.png'))
+    pg.click('[data-act=pz-vista][data-v=consigliati]'); w(200)
+    ok('cf-' not in cl(12) and 'confronto' not in pg.get_attribute('.plan.prezzi', 'class'), 'confronto: si torna alla vista dei prezzi consigliati')
 
     # --- Impostazioni
     pg.goto(page_url + '#impostazioni'); w(300)
