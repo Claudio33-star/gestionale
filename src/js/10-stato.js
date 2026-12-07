@@ -51,7 +51,7 @@ const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR'
 const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
@@ -65,7 +65,7 @@ const arr = c => Object.entries(S.d[c]).map(([id, v]) => ({ ...v, id }));
 const perNome = (a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'it');
 const struttureOrd = () => arr('strutture').sort(perNome);
 const unitaOrd = () => { const pos = {}; struttureOrd().forEach((s, i) => { pos[s.id] = i; }); return arr('unita').sort((a, b) => (pos[a.strutturaId] ?? 99) - (pos[b.strutturaId] ?? 99) || perNome(a, b)); };
-const imp = () => ({ tassaMaxNotti: 0, weekendPerc: 0, anticipoGiorni: 60, anticipoPerc: 0, cancellaDoc: true, ...(S.d.impostazioni.generale || {}) });
+const imp = () => ({ tassaMaxNotti: 0, weekendPerc: 0, anticipoGiorni: 60, anticipoPerc: 0, ultimoGiorni: 7, ultimoSconto: 0, occSoglia: 60, occPerc: 0, livello: 0, arrotonda: 1, mesi: [], cancellaDoc: true, ...(S.d.impostazioni.generale || {}) });
 const prenAttive = () => arr('prenotazioni').filter(p => p.stato !== 'cancellata');
 const notti = p => Math.max(0, G.diffDays(p.arrivo, p.partenza));
 const persone = p => (Number(p.adulti) || 0) + (Number(p.bambini) || 0);

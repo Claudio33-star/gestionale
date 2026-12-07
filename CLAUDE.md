@@ -4,7 +4,7 @@ Questo file è per Claude Code (e per chiunque metta mano al progetto). Leggilo 
 
 ## Che cos'è
 
-Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti, schedine per Alloggiati Web, prezzi e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
+Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti, schedine per Alloggiati Web, prezzi consigliati notte per notte e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
 
 - **App online**: https://claudio33-star.github.io/gestionale/ (si installa con la sua icona su Mac e iPhone).
 - **Assistente per le risposte**: https://claudio33-star.github.io/gestionale/risposte.html. È la stessa app aperta solo sulla sezione Risposte, con un nome e un'icona suoi.
@@ -79,10 +79,10 @@ Il database è Supabase (progetto `cgfiwegaleixldezwbyk`, Francoforte, piano gra
 | Raccolta | Contenuto di `data` |
 | --- | --- |
 | `strutture` | `nome`, `ordine`, `tassa` (tassa di soggiorno, euro per persona per notte) |
-| `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `attiva`, `icalBooking`, `icalAirbnb` |
+| `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `prezzoMinimo`, `prezzoMassimo`, `prezziFissi` (prezzi fissati a mano: una data `AAAA-MM-GG` per chiave), `attiva`, `icalBooking`, `icalAirbnb` |
 | `prenotazioni` | `unitaId`, `arrivo`, `partenza` (AAAA-MM-GG, il giorno di partenza è libero), `referente`, `telefono`, `email`, `adulti`, `bambini`, `canale` (booking, airbnb, diretto, altro), `totale`, `pagato`, `stato` (confermata, opzione, cancellata), `note`, `ospiti`, `puliziaFatta`, `schedineInviate`, `creato`, `sync` |
-| `eventi` | periodi di prezzo: `nome`, `dal`, `al`, `perc` (più o meno percento) |
-| `impostazioni` | scheda `generale`: `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `tassaMaxNotti`, `cancellaDoc`; schede `ospiti-<struttura>`: le informazioni per gli ospiti usate dalle risposte (`firma`, `telefono`, `indirizzo`, `checkinDa`, `checkinA`, `checkoutEntro`, `ingresso` (persona, autonomo), `colazione` (inclusa, no), `wifiNome`, `wifiPassword`, `parcheggioNome`, `parcheggioPrezzo`, `tassaPagamento` e `tassaAirbnb` (struttura, compresa), `bagagli`, `ztl`, `documentiFoto`, `altro`) |
+| `eventi` | periodi di prezzo: `nome`, `dal`, `al` (la prima e l'ultima notte in cui si dorme), `perc` (più o meno percento) |
+| `impostazioni` | scheda `generale`: le regole dei prezzi (`mesi` (dodici percentuali), `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `ultimoGiorni`, `ultimoSconto`, `occSoglia`, `occPerc`, `livello`, `arrotonda`), `tassaMaxNotti`, `cancellaDoc`; schede `ospiti-<struttura>`: le informazioni per gli ospiti usate dalle risposte (`firma`, `telefono`, `indirizzo`, `checkinDa`, `checkinA`, `checkoutEntro`, `ingresso` (persona, autonomo), `colazione` (inclusa, no), `wifiNome`, `wifiPassword`, `parcheggioNome`, `parcheggioPrezzo`, `tassaPagamento` e `tassaAirbnb` (struttura, compresa), `bagagli`, `ztl`, `documentiFoto`, `altro`) |
 | `tabelle` | tabelle dei codici di Alloggiati Web (comuni, stati, documenti), a pezzi |
 | `stato` | scheda `sync`: esito dell'ultima lettura dei portali, scritta dal server |
 
@@ -114,6 +114,25 @@ Per questo `pianoSync` ragiona per notti e non per blocchi:
 Se un blocco contiene più prenotazioni si divide a mano: una scheda per prenotazione, ognuna con le sue date e con `sync` (`auto`, `dal` e `al` uguali alle date), così una cancellazione sul portale viene vista. Una data chiusa a mano su Booking e una prenotazione con le stesse date nel calendario sono identiche: non c'è modo di distinguerle.
 
 La funzione contiene una copia di alcune funzioni di `00-logica.js` (`linkValido`, `leggiIcs`, `pianoSync` e gli aiuti per le date). **Se ne cambi una, cambia anche l'altra**: `test/allineamento.test.js` fallisce se differiscono.
+
+### Prezzi consigliati
+
+Il prezzo di una notte lo calcola `G.prezzoDettaglio(unità, data, regole, eventi, oggi, occ)` in `00-logica.js`; `prezzoNotte` ne dà solo la cifra. Si parte dal prezzo base dell'unità (una notte normale di bassa stagione) e si applicano, in ordine, delle percentuali:
+
+1. il mese (`mesi`);
+2. il fine settimana (`weekendPerc`, venerdì e sabato) **oppure** l'evento con l'aumento più alto: vale il maggiore dei due, non la somma, altrimenti una fiera di sabato raddoppierebbe;
+3. un eventuale periodo scontato (un evento con percentuale negativa);
+4. la data lontana (`anticipoGiorni`, `anticipoPerc`);
+5. gli ultimi giorni (`ultimoGiorni`, `ultimoSconto`), ma non se gli altri alloggi sono già quasi tutti venduti;
+6. gli altri alloggi della stessa struttura già venduti (`occSoglia`, `occPerc`);
+7. il livello generale (`livello`).
+
+Poi l'arrotondamento (`arrotonda`: 1, 5 o 10 euro) e il minimo e massimo dell'unità. Un prezzo fissato a mano (`prezziFissi`) vince su tutto, solo per quella notte. Il risultato porta i `passi`, che il foglio di una notte mostra per spiegare la cifra: ogni regola nuova deve aggiungere il suo passo.
+
+- `listino()` in `50-interfaccia.js` mette insieme regole, eventi e vendite del momento. Lo usano Prezzi, Planning, Oggi e il preventivo nella scheda, così la cifra è la stessa ovunque. Una data chiusa a mano (`G.chiusura`) occupa la notte ma non conta come vendita.
+- Il calendario dei prezzi (`65-prezzi.js`) riusa il disegno del planning (`.plan`), con un pulsante `.pz` per ogni notte libera.
+- `G.PREZZI_VERONA` è il punto di partenza che i pulsanti "Usa le regole consigliate per Verona" e "Aggiungi gli eventi di Verona" scrivono nei dati. Mesi e fine settimana ricalcano i prezzi che il proprietario aveva su Booking a dicembre 2026 per gennaio-aprile; gli eventi hanno le date annunciate (vedi "Stato e cose da fare"). **Le date degli eventi vanno aggiornate ogni anno.**
+- Sono prezzi consigliati: sui portali non cambia niente da solo. I prezzi di Booking e Airbnb si caricano a mano, dopo l'ok del proprietario (regola 7).
 
 ### Risposte agli ospiti
 
@@ -189,6 +208,8 @@ Si usano gli strumenti del connettore Supabase, sul progetto `cgfiwegaleixldezwb
 
 Aggiorna questo elenco quando chiudi o scopri qualcosa.
 
+- **Prezzario, versione 8 del 7 dicembre 2026**: calcolo nuovo (mese, fine settimana o evento, anticipo, ultimi giorni, altri alloggi venduti, minimo, prezzo fissato a mano) e sezione Prezzi rifatta, con il calendario dei prezzi consigliati e la spiegazione di ogni cifra. Date degli eventi usate in `G.PREZZI_VERONA`, cercate il 7 dicembre 2026: Vinitaly 11-14 aprile 2027 (vinitaly.com), Opera Festival in Arena 11 giugno-11 settembre 2027 (arena.it, dentro i valori dei mesi, non come evento), Marmomac 28 settembre-1 ottobre 2027 (marmomac.com), Motor Bike Expo 22-24 gennaio 2027, Fieracavalli 4-7 novembre 2027 (non ancora sul sito ufficiale: da confermare), mercatini di Natale 2026 dal 20 novembre al 27 dicembre. Verona in Love 2027 non ha ancora date ufficiali: è messo come fine settimana di San Valentino.
+- **Da fare sul prezzario**: (1) **calibrarlo su dati veri**: il proprietario chiede a un altro gestore di Verona lo storico di cinque anni di una trentina di appartamenti. Quando arriva (un file senza nomi degli ospiti: arrivo, partenza, importo, data della prenotazione, appartamento, canale) se ne ricavano i valori veri di mesi, fine settimana, eventi e anticipo, e si aggiornano le regole con il suo ok. Finché non arriva, le percentuali sono una stima: da soli si trovano solo medie annuali della città e i prezzi che le altre strutture chiedono adesso, non i prezzi a cui si è venduto. (2) **Confronto con i portali**: l'app non sa che prezzi sono caricati su Booking e Airbnb. Il passo successivo è leggerli dall'area riservata (con l'accesso fatto dal proprietario), salvarli, mostrare le differenze notte per notte e caricare i cambi dopo il suo ok. (3) Prezzi base di Camera 5 e dei due appartamenti di Fontana del Ferro: senza, il calendario li mostra vuoti. (4) Aggiornare gli eventi ogni anno.
 - **Assistente per le risposte, versione 7 del 6 dicembre 2026**: sezione Risposte nel gestionale e `risposte.html` come app a sé. **Le informazioni per gli ospiti sono ancora vuote**, quindi per ora le risposte restano generiche: servono da Chiara orari di arrivo e partenza, come entrano gli ospiti, indirizzo e telefono da dare, parcheggio, colazione, e come si paga la tassa di soggiorno su Booking e su Airbnb (va guardato sui due portali: su Airbnb di solito è già nel totale pagato dall'ospite). Le scrive il proprietario nella scheda "Informazioni per gli ospiti", oppure le detta e le scrive chi lavora al progetto, per ogni struttura. La password del Wi-Fi la scrive solo lui.
 - **Risposte scritte dall'intelligenza artificiale dentro l'app**, senza passare a mano da Claude: non c'è. Servirebbero un servizio a pagamento a consumo, una chiave che il proprietario crea e custodisce da sé (segreto della funzione del server, mai nell'archivio né in chat), una nuova funzione del server e il suo ok.
 - **Idee per le risposte**: un pulsante "Prepara una risposta" dentro la scheda della prenotazione; altre lingue; testi diversi per struttura.

@@ -23,9 +23,9 @@ async function segnaInviate(lista) {
   }
   toast(lista.length === 1 ? 'Segnata come inviata.' : lista.length + ' prenotazioni segnate come inviate.');
 }
-function confermaDue(btn, chiave) {
+function confermaDue(btn, chiave, testo) {
   if (ui.conferma === chiave) { ui.conferma = ''; return true; }
-  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = 'Conferma eliminazione';
+  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
   setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
@@ -42,6 +42,22 @@ document.addEventListener('click', async e => {
     try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
     catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
     return;
+  }
+  if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
+  if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
+  if (act === 'pz-fissa') { const v = Math.round(Number(String($('#pz-fisso').value).replace(',', '.')) || 0); if (v <= 0) { toast('Scrivi il prezzo che vuoi per questa notte.'); $('#pz-fisso').focus(); return; } await fissaPrezzo(v); return; }
+  if (act === 'pz-libera') { await fissaPrezzo(0); return; }
+  if (act === 'pz-regole') {
+    /* Se ci sono già regole scritte a mano, si chiede conferma prima di sostituirle. */
+    if (!prezziSenzaRegole(imp()) && !confermaDue(t, 'pz-regole', 'Conferma: sostituisci le regole')) return;
+    if (await salva('impostazioni', 'generale', { ...(S.d.impostazioni.generale || {}), ...clona(G.PREZZI_VERONA.regole) })) toast('Regole consigliate applicate. Cambiale quando vuoi.');
+    render(); return;
+  }
+  if (act === 'pz-eventi') {
+    const ci = new Set(arr('eventi').map(e => e.nome + '|' + e.dal)), nuovi = G.PREZZI_VERONA.eventi.filter(e => e.al >= oggi && !ci.has(e.nome + '|' + e.dal));
+    let fatti = 0; for (const e of nuovi) if (await salva('eventi', nuovoId('eventi'), { ...e })) fatti++;
+    if (!nuovi.length) toast('Gli eventi di Verona ci sono già tutti.'); else if (fatti) toast(plur(fatti, 'evento aggiunto', 'eventi aggiunti') + '. Controlla le percentuali.');
+    render(); return;
   }
   if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
   else if (act === 'apri') apriPren(t.dataset.id);
@@ -79,9 +95,9 @@ document.addEventListener('click', async e => {
   else if (act === 'dlg-chiudi') chiudiDlg();
   else if (act === 'dlg-elimina') { if (draft && draft.id && confermaDue(t, 'pren:' + draft.id)) { const id = draft.id; chiudiDlg(); if (await elimina('prenotazioni', id)) toast('Prenotazione eliminata.'); } }
   else if (act === 'calcola') {
-    if (!draft) return; const u = S.d.unita[draft.unitaId], im = imp(), ev = arr('eventi'); let tot = 0, senza = false;
+    if (!draft) return; const u = { ...S.d.unita[draft.unitaId], id: draft.unitaId }, L = listino(); let tot = 0, senza = false;
     if (!(draft.arrivo && draft.partenza && draft.partenza > draft.arrivo)) { toast('Imposta prima arrivo e partenza.'); return; }
-    for (let g = draft.arrivo; g < draft.partenza; g = G.addDays(g, 1)) { const p = G.prezzoNotte(u, g, im, ev, oggi); if (!p) senza = true; tot += p; }
+    for (let g = draft.arrivo; g < draft.partenza; g = G.addDays(g, 1)) { const p = L.notte(u, g); if (!p) senza = true; tot += p; }
     if (senza) { toast('Questa unità non ha un prezzo base: impostalo in Prezzi.'); return; }
     draft.totale = tot; $('#b-tot').value = tot; aggiornaCalcoli();
   }
@@ -136,6 +152,11 @@ document.addEventListener('change', async e => {
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
   if (t.id === 'tab-file') { const fs = Array.from(t.files || []); t.value = ''; await importaTabelle(fs); return; }
+  if (t.dataset && t.dataset.mese != null) {
+    const cur = { ...(S.d.impostazioni.generale || {}) }, mesi = Array.from({ length: 12 }, (_, i) => Number((cur.mesi || [])[i]) || 0);
+    mesi[Number(t.dataset.mese)] = Number(String(t.value).replace(',', '.')) || 0; cur.mesi = mesi;
+    await salva('impostazioni', 'generale', cur); return;
+  }
   if (t.dataset && t.dataset.edit) {
     const [c, id, f] = t.dataset.edit.split(':'), cur = { ...(S.d[c][id] || {}) };
     cur[f] = t.type === 'checkbox' ? t.checked : t.dataset.type === 'num' ? (Number(String(t.value).replace(',', '.')) || 0) : t.value.trim();
@@ -146,7 +167,7 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; $('#dlg').innerHTML = ''; });
+$('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
 window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */

@@ -36,6 +36,18 @@ function monogramma(nome) {
   if (w.length > 1) return a[0].toUpperCase() + Array.from(w[1])[0].toUpperCase();
   return a[0].toUpperCase() + (a[1] || '').toLowerCase();
 }
+/* Il listino del momento: il prezzo consigliato di una notte con le regole, gli eventi e le vendite di adesso.
+   Una notte chiusa a mano sui portali risulta occupata, ma non conta tra gli alloggi venduti. */
+function listino() {
+  const oggi = G.todayStr(), im = imp(), eventi = arr('eventi'), attive = unitaAttive(), piene = {}, vendute = {};
+  for (const p of prenAttive()) {
+    const chiusa = G.chiusura(p);
+    for (let g = p.arrivo > oggi ? p.arrivo : oggi; g < p.partenza; g = G.addDays(g, 1)) { (piene[g] || (piene[g] = new Set())).add(p.unitaId); if (!chiusa) (vendute[g] || (vendute[g] = new Set())).add(p.unitaId); }
+  }
+  const occ = (u, g) => { const altre = attive.filter(x => x.id !== u.id && x.strutturaId === u.strutturaId), v = vendute[g]; return { altre: altre.length, vendute: v ? altre.filter(x => v.has(x.id)).length : 0 }; };
+  const dettaglio = (u, g) => G.prezzoDettaglio(u, g, im, eventi, oggi, occ(u, g));
+  return { oggi, im, eventi, dettaglio, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
+}
 const vuotoG = (icn, titolo, testo, az) => `<div class="vuoto-g">${ico(icn, 'neutro')}<b>${titolo}</b><span>${testo}</span>${az || ''}</div>`;
 const unitaAttive = () => unitaOrd().filter(u => u.attiva !== false);
 const statoPren = p => p.stato === 'cancellata' ? pill('Cancellata', 'bad') : p.sync && p.sync.daCompletare ? pill('Da completare', 'warn') : p.stato === 'opzione' ? pill('Opzione', 'warn') : p.pagato ? pill('Saldata', 'ok') : pill('Da saldare', 'warn');
@@ -56,7 +68,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 7';
+const VERSIONE = 'Versione 8';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';

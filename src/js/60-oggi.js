@@ -43,7 +43,7 @@ function camera(u, oggi, P, im, eventi, tinta) {
   else if (dentro) { k = 'occupata'; stato = pill('Occupata'); p = dentro; corpo = chi(dentro, CANALI[dentro.canale] || 'Altro'); piede = barra(dentro); }
   else if (esce) { k = 'partenza'; stato = pill('Parte oggi'); p = esce; corpo = chi(esce, 'Poi libera stanotte'); piede = poi; }
   else {
-    const pr = G.prezzoNotte(u, oggi, im, eventi, oggi);
+    const pr = listino().notte(u, oggi);
     corpo = `<span class="chi">${ico('chiave', 'neutro')}<span><b>Libera stanotte</b><small>${pr ? eur(pr) + ' a listino' : plur(Number(u.posti) || 0, 'posto', 'posti')}</small></span></span>`; piede = poi;
   }
   const attr = p ? `data-act="apri" data-id="${esc(p.id)}"` : `data-act="nuova" data-unita="${esc(u.id)}" data-data="${oggi}"`;

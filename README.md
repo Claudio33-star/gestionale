@@ -1,6 +1,6 @@
 # Gestionale affitti
 
-App privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti in cinque lingue, schedine per Alloggiati Web, prezzi e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb.
+App privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti in cinque lingue, schedine per Alloggiati Web, prezzi consigliati notte per notte e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb.
 
 Questo archivio contiene solo il programma. I dati (prenotazioni, ospiti, impostazioni) stanno in un database separato e si vedono solo dopo l'accesso con email e password, da un indirizzo abilitato.
 
