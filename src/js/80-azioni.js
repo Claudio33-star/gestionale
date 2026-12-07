@@ -73,6 +73,8 @@ document.addEventListener('click', async e => {
   else if (act === 'esci') esci();
   else if (act === 'acc-crea') suAccesso('crea');
   else if (act === 'acc-reset') suAccesso('reset');
+  else if (act === 'acc-link') { mostraAccesso('', 'link'); $('#acc-link').focus(); }
+  else if (act === 'acc-indietro') mostraAccesso('');
   else if (act === 'pulizia') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await salva('prenotazioni', t.dataset.id, { ...cur, puliziaFatta: t.checked }); }
   else if (act === 'sch-inviata') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await segnaInviate([{ id: t.dataset.id }]); }
   else if (act === 'sch-scarica' || act === 'sch-copia' || act === 'sch-segna') {
@@ -167,7 +169,7 @@ document.addEventListener('change', async e => {
   }
   suCampo(e, true);
 });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : 'entra'); });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
 $('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
 window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

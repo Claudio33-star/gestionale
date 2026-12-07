@@ -457,6 +457,23 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  /* Password dimenticata: che cosa c'è nel testo che la persona incolla, cioè l'indirizzo della pagina su cui l'ha portata
+     il link dell'email (quando quella pagina non si carica) oppure il link stesso, non ancora aperto.
+     { tipo: 'sessione', accesso, rinnovo }: l'accesso è lì dentro, con le sue due chiavi.
+     { tipo: 'link', token }: è il link dell'email. { tipo: 'scaduto' }: il link era già stato usato o è scaduto. null: non è niente di questo. */
+  function linkRecupero(testo) {
+    const t = String(testo || '').replace(/\s+/g, '');
+    if (!t) return null;
+    const leggi = s => { const o = {}; for (const pezzo of s.split('&')) { const i = pezzo.indexOf('='); if (i < 1) continue; let v = pezzo.slice(i + 1); try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { /* resta com'è */ } o[pezzo.slice(0, i)] = v; } return o; };
+    const iC = t.indexOf('#'), parte = iC >= 0 ? t.slice(iC + 1) : '', prima = iC >= 0 ? t.slice(0, iC) : t, iD = prima.indexOf('?');
+    const f = leggi(parte), q = leggi(iD >= 0 ? prima.slice(iD + 1) : (iC < 0 && t.includes('=') && !/^https?:/i.test(t) ? t : ''));
+    for (const o of [f, q]) if (o.access_token && o.refresh_token) return { tipo: 'sessione', accesso: o.access_token, rinnovo: o.refresh_token };
+    if (f.error || f.error_code || q.error || q.error_code) return { tipo: 'scaduto' };
+    const token = q.token_hash || q.token;
+    if (token && (!q.type || q.type === 'recovery')) return { tipo: 'link', token };
+    return null;
+  }
+
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();

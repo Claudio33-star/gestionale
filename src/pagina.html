@@ -52,10 +52,12 @@
     <h1>Gestionale</h1>
     <p id="acc-testo">Entra con la tua email e la tua password.</p>
     <div class="f" id="acc-riga-email"><label for="acc-email">Email</label><input id="acc-email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></div>
-    <div class="f"><label for="acc-pass">Password</label><input id="acc-pass" type="password" autocomplete="current-password"></div>
+    <div class="f" id="acc-riga-pass"><label for="acc-pass">Password</label><input id="acc-pass" type="password" autocomplete="current-password"></div>
+    <div class="f" id="acc-riga-link" hidden><label for="acc-link">Indirizzo della pagina che non si è aperta</label><input id="acc-link" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Incollalo qui"></div>
     <p id="acc-msg" role="alert"></p>
     <button class="btn primary" type="submit" id="acc-entra">Entra</button>
-    <div id="acc-altro"><button class="btn" type="button" data-act="acc-crea">È la prima volta: crea la password</button><button class="testo-b" type="button" data-act="acc-reset">Password dimenticata</button></div>
+    <div id="acc-altro"><button class="btn" type="button" data-act="acc-crea">È la prima volta: crea la password</button><button class="testo-b" type="button" data-act="acc-reset">Password dimenticata</button><button class="testo-b piano" type="button" data-act="acc-link">Hai l'email ma il link non si apre?</button></div>
+    <button class="testo-b" type="button" id="acc-indietro" data-act="acc-indietro" hidden>Torna all'accesso</button>
   </form>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>

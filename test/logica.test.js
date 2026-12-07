@@ -79,6 +79,13 @@ ok(d31.passi.length === 1 && d31.passi[0].t === 'Notte di San Silvestro' && d31.
 const chiaviEventi = V.eventi.map(e => e.nome + '|' + e.dal);
 ok(new Set(chiaviEventi).size === chiaviEventi.length && ['Capodanno|2026-12-30', 'Epifania|2027-01-02', 'San Valentino|2027-02-12', 'Pasqua|2027-03-26', 'Capodanno|2027-12-30'].every(k => chiaviEventi.includes(k)), 'Verona: ogni evento ha nome e inizio suoi, e quelli delle versioni precedenti ci sono ancora (il pulsante non li aggiunge due volte)', chiaviEventi);
 
+// password dimenticata: che cosa c'e nell'indirizzo che la persona incolla (chiavi di fantasia)
+const lr = G.linkRecupero;
+ok(JSON.stringify(lr(' http://localhost:3000/#access_token=AAA.BBB&expires_at=1&expires_in=3600&refresh_token=RRR&token_type=bearer&type=recovery ')) === JSON.stringify({ tipo: 'sessione', accesso: 'AAA.BBB', rinnovo: 'RRR' }) && lr('localhost:3000/#access_token=AAA&refresh_token=RRR').tipo === 'sessione' && lr('access_token=AAA&refresh_token=RRR&type=recovery').accesso === 'AAA', 'recupero: l\'indirizzo della pagina non caricata porta le due chiavi, anche copiato a meta', lr('localhost:3000/#access_token=AAA&refresh_token=RRR'));
+ok(lr('http://localhost:3000/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired').tipo === 'scaduto' && lr('http://localhost:3000/?error=access_denied&error_code=otp_expired#error=access_denied').tipo === 'scaduto', 'recupero: un link gia usato o scaduto viene riconosciuto');
+ok(JSON.stringify(lr('https://prova.supabase.co/auth/v1/verify?token=GGG&type=recovery&redirect_to=http://localhost:3000')) === JSON.stringify({ tipo: 'link', token: 'GGG' }) && lr('https://prova.supabase.co/auth/v1/verify?token=GGG&type=signup&redirect_to=x') === null, 'recupero: il link dell\'email non ancora aperto porta il suo gettone, e solo se e di recupero');
+ok(lr('') === null && lr('ciao') === null && lr('https://example.com/gestionale/#oggi') === null && lr('http://localhost:3000/#access_token=AAA') === null && lr(null) === null, 'recupero: tutto il resto non viene preso per buono');
+
 // tassa
 ok(G.tassa({ arrivo: '2026-12-01', partenza: '2026-12-08', adulti: 2, bambini: 1 }, { tassa: 3.5 }, { tassaMaxNotti: 5 }) === 35, 'tassa con tetto notti');
 ok(G.tassa({ arrivo: '2026-12-01', partenza: '2026-12-03', adulti: 2 }, { tassa: 2 }, { tassaMaxNotti: 0 }) === 8, 'tassa senza tetto');

@@ -583,6 +583,7 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 #acc-msg:empty{min-height:0}
 #acc-altro{display:flex;flex-direction:column;gap:8px}
 .acc .testo-b{border:0;background:none;color:var(--accent);font-weight:600;font-size:14px;cursor:pointer;padding:6px;align-self:center}
+.acc .testo-b.piano{color:var(--muted);font-weight:500;font-size:13px}
 
 /* Ingresso in una sezione: un solo movimento, poi fermo */
 @keyframes su{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -728,10 +729,12 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
     <h1>Gestionale</h1>
     <p id="acc-testo">Entra con la tua email e la tua password.</p>
     <div class="f" id="acc-riga-email"><label for="acc-email">Email</label><input id="acc-email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></div>
-    <div class="f"><label for="acc-pass">Password</label><input id="acc-pass" type="password" autocomplete="current-password"></div>
+    <div class="f" id="acc-riga-pass"><label for="acc-pass">Password</label><input id="acc-pass" type="password" autocomplete="current-password"></div>
+    <div class="f" id="acc-riga-link" hidden><label for="acc-link">Indirizzo della pagina che non si è aperta</label><input id="acc-link" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Incollalo qui"></div>
     <p id="acc-msg" role="alert"></p>
     <button class="btn primary" type="submit" id="acc-entra">Entra</button>
-    <div id="acc-altro"><button class="btn" type="button" data-act="acc-crea">È la prima volta: crea la password</button><button class="testo-b" type="button" data-act="acc-reset">Password dimenticata</button></div>
+    <div id="acc-altro"><button class="btn" type="button" data-act="acc-crea">È la prima volta: crea la password</button><button class="testo-b" type="button" data-act="acc-reset">Password dimenticata</button><button class="testo-b piano" type="button" data-act="acc-link">Hai l'email ma il link non si apre?</button></div>
+    <button class="testo-b" type="button" id="acc-indietro" data-act="acc-indietro" hidden>Torna all'accesso</button>
   </form>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -1196,7 +1199,24 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  /* Password dimenticata: che cosa c'è nel testo che la persona incolla, cioè l'indirizzo della pagina su cui l'ha portata
+     il link dell'email (quando quella pagina non si carica) oppure il link stesso, non ancora aperto.
+     { tipo: 'sessione', accesso, rinnovo }: l'accesso è lì dentro, con le sue due chiavi.
+     { tipo: 'link', token }: è il link dell'email. { tipo: 'scaduto' }: il link era già stato usato o è scaduto. null: non è niente di questo. */
+  function linkRecupero(testo) {
+    const t = String(testo || '').replace(/\s+/g, '');
+    if (!t) return null;
+    const leggi = s => { const o = {}; for (const pezzo of s.split('&')) { const i = pezzo.indexOf('='); if (i < 1) continue; let v = pezzo.slice(i + 1); try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { /* resta com'è */ } o[pezzo.slice(0, i)] = v; } return o; };
+    const iC = t.indexOf('#'), parte = iC >= 0 ? t.slice(iC + 1) : '', prima = iC >= 0 ? t.slice(0, iC) : t, iD = prima.indexOf('?');
+    const f = leggi(parte), q = leggi(iD >= 0 ? prima.slice(iD + 1) : (iC < 0 && t.includes('=') && !/^https?:/i.test(t) ? t : ''));
+    for (const o of [f, q]) if (o.access_token && o.refresh_token) return { tipo: 'sessione', accesso: o.access_token, rinnovo: o.refresh_token };
+    if (f.error || f.error_code || q.error || q.error_code) return { tipo: 'scaduto' };
+    const token = q.token_hash || q.token;
+    if (token && (!q.type || q.type === 'recovery')) return { tipo: 'link', token };
+    return null;
+  }
+
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();
 </script>
@@ -1390,16 +1410,20 @@ async function elimina(c, id) {
 /* ----- Accesso con email e password ----- */
 function mostraAccesso(msg, modo) {
   S.mode = 'accesso'; ui.accesso = modo || 'entra';
-  const nuova = ui.accesso === 'nuova';
+  const nuova = ui.accesso === 'nuova', link = ui.accesso === 'link';
   $('#accesso').hidden = false;
-  $('#acc-testo').textContent = nuova ? 'Scegli la nuova password.' : 'Entra con la tua email e la tua password.';
-  $('#acc-riga-email').hidden = nuova;
-  $('#acc-entra').textContent = nuova ? 'Salva la nuova password' : 'Entra';
-  $('#acc-altro').hidden = nuova;
+  $('#acc-testo').textContent = nuova ? 'Scegli la nuova password.' : link ? 'Apri il link che ti è arrivato per email. Se compare una pagina che non si carica, copia il suo indirizzo e incollalo qui.' : 'Entra con la tua email e la tua password.';
+  $('#acc-riga-email').hidden = nuova || link;
+  $('#acc-riga-pass').hidden = link;
+  $('#acc-riga-link').hidden = !link;
+  $('#acc-entra').textContent = nuova ? 'Salva la nuova password' : link ? 'Continua' : 'Entra';
+  $('#acc-altro').hidden = nuova || link;
+  $('#acc-indietro').hidden = !link;
   $('#acc-pass').autocomplete = nuova ? 'new-password' : 'current-password';
   $('#acc-msg').textContent = msg || '';
 }
 const NON_ABILITATO = 'Questo indirizzo non è abilitato a usare il gestionale.';
+const LINK_SCADUTO = 'Questo link è già stato usato o è scaduto. Torna all\'accesso e premi di nuovo Password dimenticata.';
 function erroreAccesso(e) {
   const c = (e && (e.code || '')) + ' ' + String((e && e.message) || '');
   if (/invalid_credentials|Invalid login/i.test(c)) return 'Email o password non corretti.';
@@ -1447,6 +1471,23 @@ async function riprovaAccesso() {
 async function suAccesso(azione) {
   const email = $('#acc-email').value.trim(), pass = $('#acc-pass').value, qui = location.origin + location.pathname;
   const dici = t => { $('#acc-msg').textContent = t; };
+  if (azione === 'link') {
+    /* Il link dell'email porta su una pagina che non si carica finché il servizio di accesso non conosce l'indirizzo dell'app:
+       la persona incolla qui l'indirizzo di quella pagina (o il link stesso) e si prosegue lo stesso. Quello che incolla non viene conservato. */
+    const campo = $('#acc-link'), r = G.linkRecupero(campo.value);
+    if (!r) { dici(campo.value.trim() ? 'Non riconosco questo indirizzo. Copialo tutto, dall\'inizio alla fine, e incollalo di nuovo.' : 'Incolla qui l\'indirizzo della pagina che non si è aperta.'); return; }
+    campo.value = '';
+    if (r.tipo === 'scaduto') { dici(LINK_SCADUTO); return; }
+    dici('Un momento…');
+    /* Finché ui.recupero è acceso, l'accesso che ne nasce non apre i dati: prima si sceglie la nuova password. */
+    ui.recupero = true;
+    let esito;
+    try { esito = r.tipo === 'sessione' ? await sb.auth.setSession({ access_token: r.accesso, refresh_token: r.rinnovo }) : await sb.auth.verifyOtp({ token_hash: r.token, type: 'recovery' }); } catch (e) { esito = { error: e }; }
+    ui.recupero = false;
+    if (esito.error || !(esito.data && esito.data.session)) { dici(LINK_SCADUTO); return; }
+    S.utente = esito.data.session.user ? esito.data.session.user.email : S.utente; mostraAccesso('', 'nuova');
+    return;
+  }
   if (azione !== 'nuova' && !/^\S+@\S+\.\S+$/.test(email)) { dici('Scrivi la tua email.'); return; }
   if (azione !== 'reset' && pass.length < 8) { dici('La password deve avere almeno 8 caratteri.'); return; }
   dici('Un momento…');
@@ -1462,14 +1503,14 @@ async function suAccesso(azione) {
     else dici('Ti è arrivata un\'email di conferma. Apri il link che contiene, poi torna qui e premi Entra.');
   } else if (azione === 'reset') {
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: qui });
-    dici(error ? erroreAccesso(error) : 'Ti è arrivata un\'email: apri il link che contiene per scegliere una nuova password.');
+    if (error) dici(erroreAccesso(error)); else mostraAccesso('Ti è arrivata un\'email.', 'link');
   } else if (azione === 'nuova') {
     const { error } = await sb.auth.updateUser({ password: pass });
     if (error) { dici(erroreAccesso(error)); return; }
     $('#acc-pass').value = ''; ui.accesso = 'entra'; toast('Password cambiata.'); entra();
   }
 }
-async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); }
+async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
 
 /* ----- Booking e Airbnb: i calendari li legge il server ogni 15 minuti, anche con tutti i dispositivi spenti ----- */
 const SYNC = { inCorso: false };
@@ -1528,8 +1569,8 @@ async function avvia() {
   sb = window.supabase.createClient(CONFIG.url, CONFIG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
   sb.auth.onAuthStateChange((ev, sess) => {
     if (ev === 'PASSWORD_RECOVERY') { if (sess && sess.user) S.utente = sess.user.email; if (S.mode !== 'cloud') mostraAccesso('', 'nuova'); else { ui.accesso = 'nuova'; S.mode = 'accesso'; mostraAccesso('', 'nuova'); } return; }
-    if (ev === 'SIGNED_IN' && sess && S.mode === 'accesso' && ui.accesso !== 'nuova') { S.utente = sess.user.email; setTimeout(entra, 0); }
-    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); }
+    if (ev === 'SIGNED_IN' && sess && S.mode === 'accesso' && ui.accesso !== 'nuova' && !ui.recupero) { S.utente = sess.user.email; setTimeout(entra, 0); }
+    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); render(); }
   });
   const { data } = await sb.auth.getSession();
   if (data && data.session) { S.utente = data.session.user.email; if (recupero) mostraAccesso('', 'nuova'); else entra(); }
@@ -1608,7 +1649,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 10';
+const VERSIONE = 'Versione 11';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -2420,6 +2461,8 @@ document.addEventListener('click', async e => {
   else if (act === 'esci') esci();
   else if (act === 'acc-crea') suAccesso('crea');
   else if (act === 'acc-reset') suAccesso('reset');
+  else if (act === 'acc-link') { mostraAccesso('', 'link'); $('#acc-link').focus(); }
+  else if (act === 'acc-indietro') mostraAccesso('');
   else if (act === 'pulizia') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await salva('prenotazioni', t.dataset.id, { ...cur, puliziaFatta: t.checked }); }
   else if (act === 'sch-inviata') { const cur = S.d.prenotazioni[t.dataset.id]; if (cur) await segnaInviate([{ id: t.dataset.id }]); }
   else if (act === 'sch-scarica' || act === 'sch-copia' || act === 'sch-segna') {
@@ -2514,7 +2557,7 @@ document.addEventListener('change', async e => {
   }
   suCampo(e, true);
 });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : 'entra'); });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
 $('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
 window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

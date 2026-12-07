@@ -52,6 +52,10 @@ mock = """
         if (M.utenti[email] && M.utenti[email].confermato) return { data: { user: { email, identities: [] }, session: null }, error: null };
         M.utenti[email] = { password, confermato: false }; scrivi(); return { data: { user: { email, identities: [{ id: '1' }] }, session: null }, error: null }; },
       signOut: async () => { M = leggi(); M.sessione = null; scrivi(); auth.forEach(cb => cb('SIGNED_OUT', null)); return { error: null }; },
+      setSession: async ({ access_token, refresh_token }) => { M = leggi(); if (access_token !== 'chiave-finta' || refresh_token !== 'rinnovo-finto') return { data: { session: null }, error: { message: 'invalid JWT' } };
+        M.sessione = { user: { email: 'titolare@example.com' } }; scrivi(); auth.forEach(cb => cb('SIGNED_IN', M.sessione)); return { data: { session: M.sessione, user: M.sessione.user }, error: null }; },
+      verifyOtp: async ({ token_hash, type }) => { M = leggi(); if (token_hash !== 'gettone-finto' || type !== 'recovery') return { data: { session: null }, error: { code: 'otp_expired', message: 'Email link is invalid or has expired' } };
+        M.sessione = { user: { email: 'titolare@example.com' } }; scrivi(); auth.forEach(cb => cb('PASSWORD_RECOVERY', M.sessione)); return { data: { session: M.sessione, user: M.sessione.user }, error: null }; },
       resetPasswordForEmail: async () => ({ error: null }), updateUser: async ({ password }) => { M = leggi(); M.utenti[M.sessione.user.email].password = password; scrivi(); return { error: null }; }
     },
     from: q,
@@ -94,7 +98,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 10', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 11', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()
@@ -152,7 +156,32 @@ with sync_playwright() as p:
     # password dimenticata: il link dell'email apre l'app sulla scelta della nuova password
     pg.click('[data-act=esci]') if pg.locator('[data-act=esci]').count() else pg.evaluate("esci()"); w(500)
     pg.fill('#acc-email', 'titolare@example.com'); pg.click('[data-act=acc-reset]'); w()
-    ok('apri il link' in pg.inner_text('#acc-msg'), 'password dimenticata: dice di aprire il link', pg.inner_text('#acc-msg'))
+    ok('email' in pg.inner_text('#acc-msg') and 'Apri il link' in pg.inner_text('#acc-testo') and pg.is_visible('#acc-link') and not pg.is_visible('#acc-pass') and not pg.is_visible('#acc-email') and pg.inner_text('#acc-entra') == 'Continua', 'password dimenticata: dice di aprire il link e offre dove incollare l\'indirizzo se la pagina non si carica', pg.inner_text('#acc-testo'))
+    # il link porta su una pagina che non si carica: si incolla il suo indirizzo
+    pg.click('#acc-entra'); w(200)
+    ok('Incolla qui' in pg.inner_text('#acc-msg'), 'indirizzo incollato: vuoto, lo chiede', pg.inner_text('#acc-msg'))
+    pg.fill('#acc-link', 'una cosa a caso'); pg.click('#acc-entra'); w(200)
+    ok('Non riconosco' in pg.inner_text('#acc-msg') and pg.is_visible('#acc-link'), 'indirizzo incollato: se non è quello giusto lo dice', pg.inner_text('#acc-msg'))
+    pg.fill('#acc-link', 'http://localhost:3000/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired'); pg.click('#acc-entra'); w(200)
+    ok('già stato usato o è scaduto' in pg.inner_text('#acc-msg') and pg.input_value('#acc-link') == '', 'indirizzo incollato: un link già usato viene detto, e il campo si svuota', pg.inner_text('#acc-msg'))
+    pg.fill('#acc-link', 'localhost:3000/#access_token=chiave-sbagliata&expires_in=3600&refresh_token=rinnovo-finto&token_type=bearer&type=recovery'); pg.click('#acc-entra'); w(300)
+    ok('già stato usato o è scaduto' in pg.inner_text('#acc-msg') and pg.is_visible('#accesso') and pg.evaluate("document.querySelectorAll('.cam, .pr, .bar').length") == 0, 'indirizzo incollato: chiavi non valide, resta fuori', pg.inner_text('#acc-msg'))
+    pg.click('[data-act=acc-indietro]'); w(200)
+    ok(pg.is_visible('#acc-email') and pg.is_visible('#acc-pass') and not pg.is_visible('#acc-link') and pg.inner_text('#acc-entra') == 'Entra' and pg.input_value('#acc-email') == 'titolare@example.com', 'torna all\'accesso: di nuovo email e password, con l\'email già scritta')
+    pg.click('[data-act=acc-link]'); w(200)
+    pg.fill('#acc-link', ' http://localhost:3000/#access_token=chiave-finta&expires_at=1&expires_in=3600&refresh_token=rinnovo-finto&token_type=bearer&type=recovery '); pg.click('#acc-entra'); w(500)
+    ok(pg.is_visible('#accesso') and 'nuova password' in pg.inner_text('#acc-testo') and not pg.is_visible('#acc-link') and pg.evaluate("document.querySelectorAll('.cam, .pr, .bar').length") == 0 and 'chiave-finta' not in pg.content(), 'indirizzo della pagina non caricata: porta a scegliere la nuova password, senza mostrare i dati e senza conservare le chiavi', pg.inner_text('#acc-testo'))
+    pg.fill('#acc-pass', 'password-incollata-1'); pg.click('#acc-entra'); w(1000)
+    ok(not pg.is_visible('#accesso') and pg.locator('.hero').count() == 1, 'nuova password dopo l\'indirizzo incollato: entra nell\'app')
+    pg.evaluate("esci()"); w(500)
+    pg.fill('#acc-email', 'titolare@example.com'); pg.fill('#acc-pass', 'password-incollata-1'); pg.click('#acc-entra'); w(900)
+    ok(not pg.is_visible('#accesso'), 'la password scelta così funziona')
+    pg.evaluate("esci()"); w(500)
+    pg.click('[data-act=acc-link]'); w(200)
+    pg.fill('#acc-link', 'https://prova.supabase.co/auth/v1/verify?token=gettone-finto&type=recovery&redirect_to=http://localhost:3000'); pg.click('#acc-entra'); w(500)
+    ok(pg.is_visible('#accesso') and 'nuova password' in pg.inner_text('#acc-testo') and pg.evaluate("document.querySelectorAll('.cam, .pr, .bar').length") == 0, 'link dell\'email incollato senza aprirlo: porta anche lui alla nuova password', pg.inner_text('#acc-testo'))
+    pg.evaluate("esci()"); w(500)
+    pg.fill('#acc-email', 'titolare@example.com'); pg.click('[data-act=acc-reset]'); w()
     pg.goto(page_url.replace('index.html', 'index.html?r=1') + '#access_token=finto&type=recovery'); w(900)
     ok(pg.is_visible('#accesso') and 'nuova password' in pg.inner_text('#acc-testo') and not pg.is_visible('#acc-email') and pg.evaluate("document.querySelectorAll('.cam, .pr, .bar').length") == 0, 'link di recupero: chiede la nuova password prima di mostrare i dati', pg.inner_text('#acc-testo'))
     pg.fill('#acc-pass', 'nuova-password-1'); pg.click('#acc-entra'); w(1000)
