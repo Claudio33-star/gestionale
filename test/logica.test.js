@@ -27,10 +27,41 @@ const imp = { weekendPerc: 10, anticipoGiorni: 60, anticipoPerc: 20 };
 const ev = [{ dal: '2026-12-05', al: '2026-12-08', perc: 40 }, { dal: '2026-12-05', al: '2026-12-06', perc: 25 }, { dal: '2027-01-10', al: '2027-01-20', perc: -15 }];
 ok(G.prezzoNotte({ prezzoBase: 100 }, '2026-12-02', imp, ev, '2026-12-01') === 100, 'base');
 ok(G.prezzoNotte({ prezzoBase: 100 }, '2026-12-04', imp, ev, '2026-12-01') === 110, 'weekend +10%');
-ok(G.prezzoNotte({ prezzoBase: 100 }, '2026-12-05', imp, ev, '2026-12-01') === 154, 'sabato + evento (vale il piu alto)');
+ok(G.prezzoNotte({ prezzoBase: 100 }, '2026-12-05', imp, ev, '2026-12-01') === 140, 'sabato dentro un evento: vale l\'aumento piu alto, non la somma');
+ok(G.prezzoNotte({ prezzoBase: 100 }, '2026-12-05', { weekendPerc: 50 }, ev, '2026-12-01') === 150, 'sabato dentro un evento piu debole: vale il fine settimana');
 ok(G.prezzoNotte({ prezzoBase: 100 }, '2027-01-12', imp, ev, '2026-12-01') === 85, 'bassa stagione -15%');
 ok(G.prezzoNotte({ prezzoBase: 100 }, '2027-03-03', imp, ev, '2026-12-01') === 120, 'date lontane +20%');
 ok(G.prezzoNotte({ prezzoBase: 0 }, '2026-12-02', imp, ev, '2026-12-01') === 0, 'senza prezzo base');
+
+// prezzo consigliato: ogni regola e' una percentuale, e i passi spiegano la cifra
+const regole = { mesi: [0, 8, 20, 40, 45, 50, 50, 50, 50, 30, 5, 10], weekendPerc: 30, anticipoGiorni: 120, anticipoPerc: 15, ultimoGiorni: 7, ultimoSconto: 10, occSoglia: 60, occPerc: 10, livello: 0, arrotonda: 5 };
+const cam = { prezzoBase: 90 }, og = '2026-12-07', pd = (u, data, r, e, occ) => G.prezzoDettaglio(u, data, r || regole, e || [], og, occ);
+ok(pd(cam, '2027-01-13').prezzo === 90 && pd(cam, '2027-01-13').passi.length === 0, 'prezzo: feriale di gennaio, resta il prezzo base');
+ok(pd(cam, '2027-01-15').prezzo === 115 && pd(cam, '2027-01-15').passi[0].t === 'Venerdì' && pd(cam, '2027-01-16').passi[0].t === 'Sabato', 'prezzo: venerdi e sabato +30%, arrotondato a 5 euro');
+ok(pd(cam, '2027-03-03').prezzo === 110 && pd(cam, '2027-03-03').passi[0].t === 'Marzo' && pd(cam, '2027-03-03').passi[0].perc === 20, 'prezzo: il mese alza il prezzo base');
+ok(pd(cam, '2027-06-16').prezzo === 155 && pd(cam, '2027-06-16').passi.map(x => x.t).join('|') === 'Giugno|Data lontana, oltre 120 giorni', 'prezzo: oltre i 120 giorni la data lontana vale di piu', pd(cam, '2027-06-16'));
+ok(pd(cam, '2026-12-10').prezzo === 90 && pd(cam, '2026-12-10').passi.map(x => x.perc).join() === '10,-10' && pd(cam, '2026-12-07').passi[1].t === 'Notte di oggi ancora libera' && pd(cam, '2026-12-15').passi.length === 1, 'prezzo: negli ultimi 7 giorni la notte ancora libera scende', pd(cam, '2026-12-10'));
+ok(pd(cam, '2026-12-06').passi.length === 1, 'prezzo: una notte gia passata non prende lo sconto degli ultimi giorni');
+ok(pd(cam, '2027-01-13', null, null, { altre: 4, vendute: 3 }).prezzo === 100 && pd(cam, '2027-01-13', null, null, { altre: 4, vendute: 2 }).prezzo === 90 && pd(cam, '2027-01-13', null, null, { altre: 0, vendute: 0 }).prezzo === 90
+  && pd(cam, '2027-01-13', null, null, { altre: 4, vendute: 3 }).passi[0].t === 'Altri alloggi già venduti: 3 su 4', 'prezzo: quando gli altri alloggi sono quasi tutti venduti l\'ultimo vale di piu');
+ok(pd(cam, '2026-12-10', null, null, { altre: 4, vendute: 3 }).prezzo === 110 && pd(cam, '2026-12-10', null, null, { altre: 4, vendute: 3 }).passi.map(x => x.perc).join() === '10,10' && pd(cam, '2026-12-10', null, null, { altre: 4, vendute: 1 }).prezzo === 90, 'prezzo: se gli altri alloggi sono quasi tutti venduti lo sconto degli ultimi giorni non scatta');
+ok(pd(cam, '2027-01-13', { ...regole, livello: -10 }).prezzo === 80 && pd(cam, '2027-01-13', { ...regole, livello: -10, arrotonda: 1 }).prezzo === 81, 'prezzo: livello generale e arrotondamento');
+ok(pd({ prezzoBase: 90, prezzoMinimo: 85 }, '2026-12-08', { ...regole, mesi: [] }).prezzo === 85 && pd({ prezzoBase: 90, prezzoMinimo: 85 }, '2026-12-08', { ...regole, mesi: [] }).limite === 'min'
+  && pd({ prezzoBase: 90, prezzoMassimo: 100 }, '2027-01-15').prezzo === 100 && pd({ prezzoBase: 90, prezzoMassimo: 100 }, '2027-01-15').limite === 'max', 'prezzo: non scende sotto il minimo e non sale sopra il massimo');
+const fissa = { prezzoBase: 90, prezziFissi: { '2027-01-15': 150 } };
+ok(pd(fissa, '2027-01-15').prezzo === 150 && pd(fissa, '2027-01-15').fisso && pd(fissa, '2027-01-15').calcolato === 115 && pd(fissa, '2027-01-16').prezzo === 115 && !pd(fissa, '2027-01-16').fisso
+  && pd({ prezziFissi: { '2027-01-15': 150 } }, '2027-01-15').prezzo === 150, 'prezzo: quello fissato a mano vince, solo per quella notte');
+const sconto = [{ nome: 'Lavori in strada', dal: '2027-01-10', al: '2027-01-20', perc: -15 }];
+ok(pd(cam, '2027-01-15', null, sconto).prezzo === 100 && pd(cam, '2027-01-15', null, sconto).passi.map(x => x.t).join('|') === 'Venerdì|Lavori in strada', 'prezzo: un periodo scontato si applica anche nel fine settimana');
+ok(pd(cam, '2027-01-15', { weekendPerc: -10 }).prezzo === 81 && pd(cam, '2027-01-15', { weekendPerc: -10 }, [{ nome: 'Fiera', dal: '2027-01-15', al: '2027-01-15', perc: 20 }]).prezzo === 108, 'prezzo: anche un fine settimana che vale meno e un evento che vale di piu');
+ok(pd(cam, '2027-01-13', {}).prezzo === 90 && pd({ prezzoBase: 0 }, '2027-01-13').prezzo === 0 && pd(null, '2027-01-13').prezzo === 0 && G.prezzoNotte(cam, '2027-01-15', regole, [], og) === 115, 'prezzo: senza regole resta il base, senza base resta zero');
+ok(G.chiusura({ referente: 'Chiusa su Booking' }) && G.chiusura({ referente: ' doppione' }) && !G.chiusura({ referente: 'PROVA Uno' }) && !G.chiusura({}), 'una data chiusa a mano non e\' una vendita');
+// Il punto di partenza per Verona: mesi, fine settimana ed eventi danno cifre sensate e in ordine
+const V = G.PREZZI_VERONA, pv = (base, data) => G.prezzoNotte({ prezzoBase: base }, data, V.regole, V.eventi, og);
+ok(V.regole.mesi.length === 12 && V.eventi.length >= 10 && V.eventi.every(e => e.nome && /^\d{4}-\d{2}-\d{2}$/.test(e.dal) && /^\d{4}-\d{2}-\d{2}$/.test(e.al) && e.dal <= e.al && e.perc > 0), 'Verona: regole ed eventi di partenza ben formati');
+ok(pv(90, '2027-01-13') === 90 && pv(90, '2027-01-15') === 115 && pv(90, '2027-02-10') === 95 && pv(90, '2027-03-03') === 110 && pv(90, '2027-03-05') === 140, 'Verona: gennaio-marzo vicini ai prezzi di riferimento', [pv(90, '2027-01-13'), pv(90, '2027-01-15'), pv(90, '2027-02-10'), pv(90, '2027-03-03'), pv(90, '2027-03-05')]);
+ok(pv(110, '2027-04-12') >= 450 && pv(110, '2027-04-12') <= 490 && pv(110, '2027-04-10') === pv(110, '2027-04-12') && pv(110, '2027-04-09') < pv(110, '2027-04-10') && pv(110, '2027-04-14') < pv(110, '2027-04-09'), 'Verona: Vinitaly nell\'intervallo di riferimento, il sabato non raddoppia', [pv(110, '2027-04-09'), pv(110, '2027-04-10'), pv(110, '2027-04-12'), pv(110, '2027-04-14')]);
+ok(pv(90, '2026-12-31') > pv(90, '2026-12-29') && pv(90, '2027-01-22') > pv(90, '2027-01-15') && pv(90, '2027-09-28') > pv(90, '2027-09-21') && pv(90, '2027-07-14') > pv(90, '2027-03-10'), 'Verona: Capodanno, fiere ed estate valgono piu dei giorni normali');
 
 // tassa
 ok(G.tassa({ arrivo: '2026-12-01', partenza: '2026-12-08', adulti: 2, bambini: 1 }, { tassa: 3.5 }, { tassaMaxNotti: 5 }) === 35, 'tassa con tetto notti');

@@ -15,23 +15,68 @@ const G = (() => {
       p.arrivo < b.partenza && b.arrivo < p.partenza) || null;
   }
 
-  function prezzoNotte(u, data, imp, eventi, oggi) {
-    const base = Number(u && u.prezzoBase) || 0;
-    if (!base) return 0;
-    let p = base;
-    const g = dow(data);
-    const we = Number(imp.weekendPerc) || 0;
-    if (we && (g === 5 || g === 6)) p *= 1 + we / 100;
-    let su = 0, giu = 0;
-    for (const e of eventi) {
-      if (e.dal <= data && data <= e.al) { const v = Number(e.perc) || 0; if (v > su) su = v; if (v < giu) giu = v; }
+  /* ---- Prezzi ----
+     Il prezzo di una notte parte dal prezzo base dell'unità e passa per le regole, ognuna una percentuale:
+     mese, fine settimana oppure evento (vale l'aumento più alto, non la somma), periodi scontati, date lontane,
+     ultimi giorni, altri alloggi già venduti, livello generale. Poi arrotondamento, minimo e massimo.
+     Un prezzo fissato a mano per quella notte vince su tutto. I passi servono a spiegare la cifra a chi la legge. */
+  const MESI_PREZZI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+  function prezzoDettaglio(u, data, imp, eventi, oggi, occ) {
+    imp = imp || {};
+    const base = Number(u && u.prezzoBase) || 0, fisso = Number(u && u.prezziFissi && u.prezziFissi[data]) || 0, passi = [];
+    let p = base, limite = '';
+    const passo = (t, perc) => { if (!perc) return; p *= 1 + perc / 100; passi.push({ t, perc, dopo: p }); };
+    if (base) {
+      const d = toDate(data), g = d.getUTCDay(), giorno = g === 5 ? 'Venerdì' : 'Sabato';
+      passo(MESI_PREZZI[d.getUTCMonth()], Number((imp.mesi || [])[d.getUTCMonth()]) || 0);
+      const we = g === 5 || g === 6 ? Number(imp.weekendPerc) || 0 : 0;
+      let su = 0, suNome = '', giu = 0, giuNome = '';
+      for (const e of eventi || []) {
+        if (!(e.dal <= data && data <= e.al)) continue;
+        const v = Number(e.perc) || 0;
+        if (v > su) { su = v; suNome = e.nome || 'Evento'; }
+        if (v < giu) { giu = v; giuNome = e.nome || 'Periodo scontato'; }
+      }
+      if (su > Math.max(we, 0)) passo(suNome, su); else passo(giorno, we);
+      passo(giuNome, giu);
+      const mancano = diffDays(oggi, data), ant = Number(imp.anticipoPerc) || 0, antG = Number(imp.anticipoGiorni) || 0, ult = Number(imp.ultimoSconto) || 0, ultG = Number(imp.ultimoGiorni) || 0;
+      const occP = Number(imp.occPerc) || 0, occS = Number(imp.occSoglia) || 0, quasiPieno = !!(occP && occ && occ.altre > 0 && occ.vendute > 0 && occ.vendute / occ.altre * 100 >= occS);
+      if (ant && mancano > antG) passo('Data lontana, oltre ' + antG + ' giorni', ant);
+      /* Lo sconto degli ultimi giorni serve a riempire: se gli altri alloggi sono già quasi tutti venduti non scatta. */
+      if (ult && ultG && mancano >= 0 && mancano <= ultG && !(quasiPieno && occP > 0)) passo(mancano === 0 ? 'Notte di oggi ancora libera' : 'Ultimi ' + ultG + ' giorni, ancora libera', -Math.abs(ult));
+      if (quasiPieno) passo('Altri alloggi già venduti: ' + occ.vendute + ' su ' + occ.altre, occP);
+      passo('Livello generale', Number(imp.livello) || 0);
     }
-    const ev = su > 0 ? su : giu;
-    if (ev) p *= 1 + ev / 100;
-    const ant = Number(imp.anticipoPerc) || 0;
-    if (ant && diffDays(oggi, data) > (Number(imp.anticipoGiorni) || 0)) p *= 1 + ant / 100;
-    return Math.max(0, Math.round(p));
+    const scatto = Number(imp.arrotonda) > 1 ? Number(imp.arrotonda) : 1, min = Number(u && u.prezzoMinimo) || 0, max = Number(u && u.prezzoMassimo) || 0;
+    let calcolato = Math.max(0, Math.round(p / scatto) * scatto);
+    if (base && min && calcolato < min) { calcolato = min; limite = 'min'; }
+    if (base && max && calcolato > max) { calcolato = max; limite = 'max'; }
+    return { prezzo: fisso > 0 ? Math.round(fisso) : calcolato, calcolato, base, passi, limite, fisso: fisso > 0 };
   }
+  function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
+  /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
+  const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
+     Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì. */
+  const PREZZI_VERONA = {
+    regole: { mesi: [0, 8, 20, 40, 45, 50, 50, 50, 50, 30, 5, 0], weekendPerc: 30, anticipoGiorni: 120, anticipoPerc: 15, ultimoGiorni: 7, ultimoSconto: 10, occSoglia: 60, occPerc: 10, livello: 0, arrotonda: 5 },
+    eventi: [
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-11', al: '2026-12-12', perc: 40 },
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-18', al: '2026-12-19', perc: 40 },
+      { nome: 'Capodanno', dal: '2026-12-30', al: '2027-01-01', perc: 60 },
+      { nome: 'Epifania', dal: '2027-01-02', al: '2027-01-05', perc: 15 },
+      { nome: 'Motor Bike Expo', dal: '2027-01-21', al: '2027-01-23', perc: 40 },
+      { nome: 'San Valentino', dal: '2027-02-12', al: '2027-02-14', perc: 40 },
+      { nome: 'Pasqua', dal: '2027-03-26', al: '2027-03-28', perc: 40 },
+      { nome: 'Vinitaly, vigilia', dal: '2027-04-09', al: '2027-04-09', perc: 60 },
+      { nome: 'Vinitaly', dal: '2027-04-10', al: '2027-04-13', perc: 170 },
+      { nome: 'Ferragosto', dal: '2027-08-13', al: '2027-08-15', perc: 40 },
+      { nome: 'Marmomac', dal: '2027-09-27', al: '2027-09-30', perc: 60 },
+      { nome: 'Ponte di Ognissanti', dal: '2027-10-29', al: '2027-10-31', perc: 40 },
+      { nome: 'Fieracavalli (date da confermare)', dal: '2027-11-03', al: '2027-11-06', perc: 40 },
+      { nome: 'Capodanno', dal: '2027-12-30', al: '2028-01-01', perc: 60 },
+    ],
+  };
 
   function tassa(p, struttura, imp) {
     const tariffa = Number(struttura && struttura.tassa) || 0;
@@ -377,6 +422,6 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();

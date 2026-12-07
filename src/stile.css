@@ -394,6 +394,33 @@ button.riga-chi:hover b{text-decoration:underline;text-underline-offset:3px}
 .bar.dc{background-color:color-mix(in srgb,var(--c) 13%,var(--surface));background-image:none;color:var(--c);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
 .bar.dc .bar-ch{background:var(--c);color:#fff}
 .legenda{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center}
+/* Prezzi: lo stesso disegno del planning, con un prezzo in ogni notte libera */
+.plan.prezzi{--w:50px}
+.pz{border:0;border-left:1px solid var(--line);min-height:52px;display:grid;place-items:center;position:relative;font:600 13.5px/1 var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:transparent;padding:0}
+button.pz{cursor:pointer}
+button.pz:hover{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.pz.fisso::after{content:"";position:absolute;top:8px;right:8px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.pz.occ{background:var(--surface-2)}
+.pz.occ::after{content:"";width:14px;height:3px;border-radius:2px;background:var(--line-2)}
+.pz.vuota{color:var(--faint);font-weight:400}
+.parole{margin:0 0 16px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);max-width:74ch}
+.parole li{padding-left:16px;position:relative}
+.parole li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--faint)}
+.mesi{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.dlg-foglio{display:flex;flex-direction:column;height:100%}
+.u-m.lg{width:46px;height:46px;border-radius:14px;font-size:16px}
+.dlg-h .u-m{display:grid}
+.pz-grande{font:750 44px/1 var(--font);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.pz-grande small{display:block;font:400 14px/1.4 var(--font);letter-spacing:0;color:var(--muted);margin-top:8px}
+.pz-passi{list-style:none;margin:16px 0 0;padding:0}
+.pz-passi li{display:grid;grid-template-columns:minmax(0,1fr) auto 78px;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.pz-passi i{font-style:normal;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.pz-passi b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.pz-passi li.fine{font-weight:700}
+.pz-fissa{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:12px 0}
+.pz-fissa .f{flex:1 1 170px}
+.tbl small.sotto{display:block;color:var(--muted);font-size:12.5px;font-weight:400}
+.tbl.basi td:first-child{white-space:normal}
 .plan-t{font:750 24px/1.1 var(--font);letter-spacing:-.028em}
 .plan-t::first-letter{text-transform:uppercase}
 
@@ -618,7 +645,13 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .tbl th,.tbl td{padding-left:16px;padding-right:16px}
   .t-corta{display:inline}
   dialog#dlg{width:100%}
-  #dlg-form{overflow-y:auto}
+  #dlg-form,.dlg-foglio{overflow-y:auto}
+  .pz-fissa .btn{flex:1 1 100%}
+  .tbl td.stretta input{width:84px;min-width:0}
+  .tbl.basi th,.tbl.basi td{padding-left:7px;padding-right:7px}
+  .tbl.basi th:first-child,.tbl.basi td:first-child{padding-left:16px}
+  .tbl.basi th:last-child,.tbl.basi td:last-child{padding-right:16px}
+  .mesi{grid-template-columns:repeat(3,minmax(0,1fr))}
   .dlg-h{padding:calc(16px + env(safe-area-inset-top)) 16px 14px}
   .dlg-b{padding:14px 12px 18px;overflow:visible;flex:none}
   .dlg-f{padding:12px 16px calc(12px + env(safe-area-inset-bottom));position:sticky;bottom:0;margin-top:auto;flex-wrap:nowrap}

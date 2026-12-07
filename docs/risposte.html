@@ -416,6 +416,33 @@ button.riga-chi:hover b{text-decoration:underline;text-underline-offset:3px}
 .bar.dc{background-color:color-mix(in srgb,var(--c) 13%,var(--surface));background-image:none;color:var(--c);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
 .bar.dc .bar-ch{background:var(--c);color:#fff}
 .legenda{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center}
+/* Prezzi: lo stesso disegno del planning, con un prezzo in ogni notte libera */
+.plan.prezzi{--w:50px}
+.pz{border:0;border-left:1px solid var(--line);min-height:52px;display:grid;place-items:center;position:relative;font:600 13.5px/1 var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:transparent;padding:0}
+button.pz{cursor:pointer}
+button.pz:hover{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.pz.fisso::after{content:"";position:absolute;top:8px;right:8px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.pz.occ{background:var(--surface-2)}
+.pz.occ::after{content:"";width:14px;height:3px;border-radius:2px;background:var(--line-2)}
+.pz.vuota{color:var(--faint);font-weight:400}
+.parole{margin:0 0 16px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);max-width:74ch}
+.parole li{padding-left:16px;position:relative}
+.parole li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--faint)}
+.mesi{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.dlg-foglio{display:flex;flex-direction:column;height:100%}
+.u-m.lg{width:46px;height:46px;border-radius:14px;font-size:16px}
+.dlg-h .u-m{display:grid}
+.pz-grande{font:750 44px/1 var(--font);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.pz-grande small{display:block;font:400 14px/1.4 var(--font);letter-spacing:0;color:var(--muted);margin-top:8px}
+.pz-passi{list-style:none;margin:16px 0 0;padding:0}
+.pz-passi li{display:grid;grid-template-columns:minmax(0,1fr) auto 78px;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.pz-passi i{font-style:normal;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.pz-passi b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.pz-passi li.fine{font-weight:700}
+.pz-fissa{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:12px 0}
+.pz-fissa .f{flex:1 1 170px}
+.tbl small.sotto{display:block;color:var(--muted);font-size:12.5px;font-weight:400}
+.tbl.basi td:first-child{white-space:normal}
 .plan-t{font:750 24px/1.1 var(--font);letter-spacing:-.028em}
 .plan-t::first-letter{text-transform:uppercase}
 
@@ -640,7 +667,13 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .tbl th,.tbl td{padding-left:16px;padding-right:16px}
   .t-corta{display:inline}
   dialog#dlg{width:100%}
-  #dlg-form{overflow-y:auto}
+  #dlg-form,.dlg-foglio{overflow-y:auto}
+  .pz-fissa .btn{flex:1 1 100%}
+  .tbl td.stretta input{width:84px;min-width:0}
+  .tbl.basi th,.tbl.basi td{padding-left:7px;padding-right:7px}
+  .tbl.basi th:first-child,.tbl.basi td:first-child{padding-left:16px}
+  .tbl.basi th:last-child,.tbl.basi td:last-child{padding-right:16px}
+  .mesi{grid-template-columns:repeat(3,minmax(0,1fr))}
   .dlg-h{padding:calc(16px + env(safe-area-inset-top)) 16px 14px}
   .dlg-b{padding:14px 12px 18px;overflow:visible;flex:none}
   .dlg-f{padding:12px 16px calc(12px + env(safe-area-inset-bottom));position:sticky;bottom:0;margin-top:auto;flex-wrap:nowrap}
@@ -705,23 +738,68 @@ const G = (() => {
       p.arrivo < b.partenza && b.arrivo < p.partenza) || null;
   }
 
-  function prezzoNotte(u, data, imp, eventi, oggi) {
-    const base = Number(u && u.prezzoBase) || 0;
-    if (!base) return 0;
-    let p = base;
-    const g = dow(data);
-    const we = Number(imp.weekendPerc) || 0;
-    if (we && (g === 5 || g === 6)) p *= 1 + we / 100;
-    let su = 0, giu = 0;
-    for (const e of eventi) {
-      if (e.dal <= data && data <= e.al) { const v = Number(e.perc) || 0; if (v > su) su = v; if (v < giu) giu = v; }
+  /* ---- Prezzi ----
+     Il prezzo di una notte parte dal prezzo base dell'unità e passa per le regole, ognuna una percentuale:
+     mese, fine settimana oppure evento (vale l'aumento più alto, non la somma), periodi scontati, date lontane,
+     ultimi giorni, altri alloggi già venduti, livello generale. Poi arrotondamento, minimo e massimo.
+     Un prezzo fissato a mano per quella notte vince su tutto. I passi servono a spiegare la cifra a chi la legge. */
+  const MESI_PREZZI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+  function prezzoDettaglio(u, data, imp, eventi, oggi, occ) {
+    imp = imp || {};
+    const base = Number(u && u.prezzoBase) || 0, fisso = Number(u && u.prezziFissi && u.prezziFissi[data]) || 0, passi = [];
+    let p = base, limite = '';
+    const passo = (t, perc) => { if (!perc) return; p *= 1 + perc / 100; passi.push({ t, perc, dopo: p }); };
+    if (base) {
+      const d = toDate(data), g = d.getUTCDay(), giorno = g === 5 ? 'Venerdì' : 'Sabato';
+      passo(MESI_PREZZI[d.getUTCMonth()], Number((imp.mesi || [])[d.getUTCMonth()]) || 0);
+      const we = g === 5 || g === 6 ? Number(imp.weekendPerc) || 0 : 0;
+      let su = 0, suNome = '', giu = 0, giuNome = '';
+      for (const e of eventi || []) {
+        if (!(e.dal <= data && data <= e.al)) continue;
+        const v = Number(e.perc) || 0;
+        if (v > su) { su = v; suNome = e.nome || 'Evento'; }
+        if (v < giu) { giu = v; giuNome = e.nome || 'Periodo scontato'; }
+      }
+      if (su > Math.max(we, 0)) passo(suNome, su); else passo(giorno, we);
+      passo(giuNome, giu);
+      const mancano = diffDays(oggi, data), ant = Number(imp.anticipoPerc) || 0, antG = Number(imp.anticipoGiorni) || 0, ult = Number(imp.ultimoSconto) || 0, ultG = Number(imp.ultimoGiorni) || 0;
+      const occP = Number(imp.occPerc) || 0, occS = Number(imp.occSoglia) || 0, quasiPieno = !!(occP && occ && occ.altre > 0 && occ.vendute > 0 && occ.vendute / occ.altre * 100 >= occS);
+      if (ant && mancano > antG) passo('Data lontana, oltre ' + antG + ' giorni', ant);
+      /* Lo sconto degli ultimi giorni serve a riempire: se gli altri alloggi sono già quasi tutti venduti non scatta. */
+      if (ult && ultG && mancano >= 0 && mancano <= ultG && !(quasiPieno && occP > 0)) passo(mancano === 0 ? 'Notte di oggi ancora libera' : 'Ultimi ' + ultG + ' giorni, ancora libera', -Math.abs(ult));
+      if (quasiPieno) passo('Altri alloggi già venduti: ' + occ.vendute + ' su ' + occ.altre, occP);
+      passo('Livello generale', Number(imp.livello) || 0);
     }
-    const ev = su > 0 ? su : giu;
-    if (ev) p *= 1 + ev / 100;
-    const ant = Number(imp.anticipoPerc) || 0;
-    if (ant && diffDays(oggi, data) > (Number(imp.anticipoGiorni) || 0)) p *= 1 + ant / 100;
-    return Math.max(0, Math.round(p));
+    const scatto = Number(imp.arrotonda) > 1 ? Number(imp.arrotonda) : 1, min = Number(u && u.prezzoMinimo) || 0, max = Number(u && u.prezzoMassimo) || 0;
+    let calcolato = Math.max(0, Math.round(p / scatto) * scatto);
+    if (base && min && calcolato < min) { calcolato = min; limite = 'min'; }
+    if (base && max && calcolato > max) { calcolato = max; limite = 'max'; }
+    return { prezzo: fisso > 0 ? Math.round(fisso) : calcolato, calcolato, base, passi, limite, fisso: fisso > 0 };
   }
+  function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
+  /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
+  const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
+     Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì. */
+  const PREZZI_VERONA = {
+    regole: { mesi: [0, 8, 20, 40, 45, 50, 50, 50, 50, 30, 5, 0], weekendPerc: 30, anticipoGiorni: 120, anticipoPerc: 15, ultimoGiorni: 7, ultimoSconto: 10, occSoglia: 60, occPerc: 10, livello: 0, arrotonda: 5 },
+    eventi: [
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-11', al: '2026-12-12', perc: 40 },
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-18', al: '2026-12-19', perc: 40 },
+      { nome: 'Capodanno', dal: '2026-12-30', al: '2027-01-01', perc: 60 },
+      { nome: 'Epifania', dal: '2027-01-02', al: '2027-01-05', perc: 15 },
+      { nome: 'Motor Bike Expo', dal: '2027-01-21', al: '2027-01-23', perc: 40 },
+      { nome: 'San Valentino', dal: '2027-02-12', al: '2027-02-14', perc: 40 },
+      { nome: 'Pasqua', dal: '2027-03-26', al: '2027-03-28', perc: 40 },
+      { nome: 'Vinitaly, vigilia', dal: '2027-04-09', al: '2027-04-09', perc: 60 },
+      { nome: 'Vinitaly', dal: '2027-04-10', al: '2027-04-13', perc: 170 },
+      { nome: 'Ferragosto', dal: '2027-08-13', al: '2027-08-15', perc: 40 },
+      { nome: 'Marmomac', dal: '2027-09-27', al: '2027-09-30', perc: 60 },
+      { nome: 'Ponte di Ognissanti', dal: '2027-10-29', al: '2027-10-31', perc: 40 },
+      { nome: 'Fieracavalli (date da confermare)', dal: '2027-11-03', al: '2027-11-06', perc: 40 },
+      { nome: 'Capodanno', dal: '2027-12-30', al: '2028-01-01', perc: 60 },
+    ],
+  };
 
   function tassa(p, struttura, imp) {
     const tariffa = Number(struttura && struttura.tassa) || 0;
@@ -1067,7 +1145,7 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, leggiIcs, pianoSync,
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();
 </script>
@@ -1126,7 +1204,7 @@ const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR'
 const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
@@ -1140,7 +1218,7 @@ const arr = c => Object.entries(S.d[c]).map(([id, v]) => ({ ...v, id }));
 const perNome = (a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'it');
 const struttureOrd = () => arr('strutture').sort(perNome);
 const unitaOrd = () => { const pos = {}; struttureOrd().forEach((s, i) => { pos[s.id] = i; }); return arr('unita').sort((a, b) => (pos[a.strutturaId] ?? 99) - (pos[b.strutturaId] ?? 99) || perNome(a, b)); };
-const imp = () => ({ tassaMaxNotti: 0, weekendPerc: 0, anticipoGiorni: 60, anticipoPerc: 0, cancellaDoc: true, ...(S.d.impostazioni.generale || {}) });
+const imp = () => ({ tassaMaxNotti: 0, weekendPerc: 0, anticipoGiorni: 60, anticipoPerc: 0, ultimoGiorni: 7, ultimoSconto: 0, occSoglia: 60, occPerc: 0, livello: 0, arrotonda: 1, mesi: [], cancellaDoc: true, ...(S.d.impostazioni.generale || {}) });
 const prenAttive = () => arr('prenotazioni').filter(p => p.stato !== 'cancellata');
 const notti = p => Math.max(0, G.diffDays(p.arrivo, p.partenza));
 const persone = p => (Number(p.adulti) || 0) + (Number(p.bambini) || 0);
@@ -1445,6 +1523,18 @@ function monogramma(nome) {
   if (w.length > 1) return a[0].toUpperCase() + Array.from(w[1])[0].toUpperCase();
   return a[0].toUpperCase() + (a[1] || '').toLowerCase();
 }
+/* Il listino del momento: il prezzo consigliato di una notte con le regole, gli eventi e le vendite di adesso.
+   Una notte chiusa a mano sui portali risulta occupata, ma non conta tra gli alloggi venduti. */
+function listino() {
+  const oggi = G.todayStr(), im = imp(), eventi = arr('eventi'), attive = unitaAttive(), piene = {}, vendute = {};
+  for (const p of prenAttive()) {
+    const chiusa = G.chiusura(p);
+    for (let g = p.arrivo > oggi ? p.arrivo : oggi; g < p.partenza; g = G.addDays(g, 1)) { (piene[g] || (piene[g] = new Set())).add(p.unitaId); if (!chiusa) (vendute[g] || (vendute[g] = new Set())).add(p.unitaId); }
+  }
+  const occ = (u, g) => { const altre = attive.filter(x => x.id !== u.id && x.strutturaId === u.strutturaId), v = vendute[g]; return { altre: altre.length, vendute: v ? altre.filter(x => v.has(x.id)).length : 0 }; };
+  const dettaglio = (u, g) => G.prezzoDettaglio(u, g, im, eventi, oggi, occ(u, g));
+  return { oggi, im, eventi, dettaglio, notte: (u, g) => dettaglio(u, g).prezzo, occupata: (u, g) => !!(piene[g] && piene[g].has(u.id)), eventiDi: g => eventi.filter(e => e.dal <= g && g <= e.al) };
+}
 const vuotoG = (icn, titolo, testo, az) => `<div class="vuoto-g">${ico(icn, 'neutro')}<b>${titolo}</b><span>${testo}</span>${az || ''}</div>`;
 const unitaAttive = () => unitaOrd().filter(u => u.attiva !== false);
 const statoPren = p => p.stato === 'cancellata' ? pill('Cancellata', 'bad') : p.sync && p.sync.daCompletare ? pill('Da completare', 'warn') : p.stato === 'opzione' ? pill('Opzione', 'warn') : p.pagato ? pill('Saldata', 'ok') : pill('Da saldare', 'warn');
@@ -1465,7 +1555,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 7';
+const VERSIONE = 'Versione 8';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -1560,7 +1650,7 @@ function camera(u, oggi, P, im, eventi, tinta) {
   else if (dentro) { k = 'occupata'; stato = pill('Occupata'); p = dentro; corpo = chi(dentro, CANALI[dentro.canale] || 'Altro'); piede = barra(dentro); }
   else if (esce) { k = 'partenza'; stato = pill('Parte oggi'); p = esce; corpo = chi(esce, 'Poi libera stanotte'); piede = poi; }
   else {
-    const pr = G.prezzoNotte(u, oggi, im, eventi, oggi);
+    const pr = listino().notte(u, oggi);
     corpo = `<span class="chi">${ico('chiave', 'neutro')}<span><b>Libera stanotte</b><small>${pr ? eur(pr) + ' a listino' : plur(Number(u.posti) || 0, 'posto', 'posti')}</small></span></span>`; piede = poi;
   }
   const attr = p ? `data-act="apri" data-id="${esc(p.id)}"` : `data-act="nuova" data-unita="${esc(u.id)}" data-data="${oggi}"`;
@@ -1662,7 +1752,7 @@ function vOggi() {
 
 /* ----- Planning ----- */
 function vPlanning() {
-  const oggi = G.todayStr(), compatto = ui.planZoom === 'c', start = ui.planStart, n = compatto ? 62 : 35, im = imp(), eventi = arr('eventi');
+  const oggi = G.todayStr(), compatto = ui.planZoom === 'c', start = ui.planStart, n = compatto ? 62 : 35, L = listino(), eventi = L.eventi;
   const giorni = Array.from({ length: n }, (_, i) => G.addDays(start, i));
   const P = prenAttive(), strutture = struttureOrd(), unita = unitaAttive(), ids = new Set(unita.map(u => u.id)), tinte = tinteUnita();
   const classiG = g => { const w = G.dow(g); return (w === 5 || w === 6 ? ' we' : '') + (g === oggi ? ' oggi' : ''); };
@@ -1674,7 +1764,7 @@ function vPlanning() {
   const rigaUnita = u => {
     const mie = P.filter(p => p.unitaId === u.id && p.arrivo < G.addDays(start, n) && p.partenza > start);
     const occ = new Set(); mie.forEach(p => { for (let g = p.arrivo; g < p.partenza; g = G.addDays(g, 1)) occ.add(g); });
-    const celle = giorni.map(g => { const pr = compatto || occ.has(g) ? 0 : G.prezzoNotte(u, g, im, eventi, oggi);
+    const celle = giorni.map(g => { const pr = compatto || occ.has(g) ? 0 : L.notte(u, g);
       return `<button class="cell${classiG(g)}" data-act="nuova" data-unita="${esc(u.id)}" data-data="${g}" aria-label="Nuova prenotazione, ${esc(u.nome)}, ${G.itDate(g)}">${pr ? pr : ''}</button>`; }).join('');
     const barre = mie.map(p => { const i = G.diffDays(start, p.arrivo), a = Math.max(i + .5, 0), b = Math.min(i + .5 + notti(p), n); if (b <= a) return '';
       const dc = p.sync && p.sync.daCompletare;
@@ -1792,31 +1882,116 @@ function vSchedine() {
 }
 
 /* ----- Prezzi ----- */
-function vPrezzi() {
-  const oggi = G.todayStr(), im = imp(), eventi = arr('eventi').sort((a, b) => String(a.dal).localeCompare(String(b.dal))), unita = unitaAttive();
-  const giorni = Array.from({ length: 14 }, (_, i) => G.addDays(oggi, i));
-  const griglia = unita.map(u => giorni.map(g => G.prezzoNotte(u, g, im, eventi, oggi))), piatti = griglia.flat().filter(Boolean), minP = Math.min(...piatti), maxP = Math.max(...piatti);
-  const caldo = p => p && maxP > minP ? ` style="background:color-mix(in srgb,var(--arancio) ${Math.round((p - minP) / (maxP - minP) * 30)}%,transparent)"` : '';
-  return { t: 'Prezzi', s: 'Il listino che il gestionale usa per preventivi e planning',
-    h: `<div class="avviso info">${icona('globo')}<span>Questo è il listino del gestionale. I prezzi su Booking e Airbnb restano quelli caricati sui portali finché non colleghiamo il channel manager.</span></div>
-  <div class="cols">
-  ${card({ ico: 'prezzi', t: 'Prezzo base a notte', s: 'Il punto di partenza di ogni unità', flush: true, h: `<div class="scroll-x"><table class="tbl"><thead><tr><th>Unità</th><th class="solo-largo">Struttura</th><th class="r">Euro a notte</th></tr></thead><tbody>
-    ${unita.map(u => `<tr><td><b>${esc(u.nome)}</b></td><td class="muted solo-largo">${esc((S.d.strutture[u.strutturaId] || {}).nome || '')}</td><td class="r stretta"><input type="number" min="0" step="1" inputmode="decimal" aria-label="Prezzo base ${esc(u.nome)}" data-edit="unita:${esc(u.id)}:prezzoBase" data-type="num" value="${Number(u.prezzoBase) || ''}" placeholder="0"></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna unità attiva.</td></tr>'}</tbody></table></div>` })}
-  ${card({ ico: 'impostazioni', t: 'Regole', s: 'Come cambia il prezzo da solo', h: `<div class="grid">
-    <div class="f"><label for="r-we">Venerdì e sabato, variazione %</label><input id="r-we" type="number" step="1" data-edit="impostazioni:generale:weekendPerc" data-type="num" value="${Number(im.weekendPerc) || 0}"></div>
-    <div class="f"><label for="r-ag">Date lontane: oltre quanti giorni</label><input id="r-ag" type="number" min="0" step="1" data-edit="impostazioni:generale:anticipoGiorni" data-type="num" value="${Number(im.anticipoGiorni) || 0}"></div>
-    <div class="f"><label for="r-ap">Date lontane, variazione %</label><input id="r-ap" type="number" step="1" data-edit="impostazioni:generale:anticipoPerc" data-type="num" value="${Number(im.anticipoPerc) || 0}"></div></div>
-    <p class="muted small">Esempio: 20 nella terza casella alza del 20% le notti più lontane della soglia. Avvicinandosi alla data il prezzo torna al listino.</p>` })}
-  </div>
-  ${card({ ico: 'planning', tono: 'brass', t: 'Periodi ed eventi', s: 'Alta stagione, fiere, opere in Arena, mercatini. Se due periodi si sovrappongono vale l\'aumento più alto', flush: true, h: `
-    <div class="scroll-x"><table class="tbl"><thead><tr><th>Nome</th><th>Dal</th><th>Al</th><th class="r">Variazione</th><th></th></tr></thead><tbody>
-    ${eventi.map(e => `<tr><td><b>${esc(e.nome)}</b></td><td>${G.itDate(e.dal)}</td><td>${G.itDate(e.al)}</td><td class="r">${Number(e.perc) > 0 ? '+' : ''}${Number(e.perc) || 0}%</td><td class="r"><button class="btn sm danger" data-act="elimina" data-coll="eventi" data-id="${esc(e.id)}">Elimina</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nessun periodo inserito.</td></tr>'}</tbody></table></div>
-    <div class="card-b" style="border-top:1px solid var(--line)"><div class="grid"><div class="f"><label for="ev-nome">Nome</label><input id="ev-nome" placeholder="Per esempio Vinitaly"></div><div class="f"><label for="ev-dal">Dal</label><input id="ev-dal" type="date"></div><div class="f"><label for="ev-al">Al</label><input id="ev-al" type="date"></div><div class="f"><label for="ev-perc">Variazione %</label><input id="ev-perc" type="number" step="1" placeholder="Per esempio 40"></div></div>
-    <div><button class="btn" data-act="ev-add">${icona('plus')}Aggiungi periodo</button></div></div>` })}
-  ${card({ ico: 'trend', t: 'Prossime 14 notti', s: 'Più il colore è carico, più la notte è cara. Il trattino indica un\'unità senza prezzo base', flush: true, h: `<div class="scroll-x"><table class="tbl"><thead><tr><th>Unità</th>${giorni.map(g => `<th class="r">${esc(dataBreve(g))}</th>`).join('')}</tr></thead><tbody>
-    ${unita.map((u, r) => `<tr><td><b>${esc(u.nome)}</b></td>${griglia[r].map(p => `<td class="r"${caldo(p)}>${p ? p : '<span class="muted">–</span>'}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="15" class="muted">Nessuna unità attiva.</td></tr>'}</tbody></table></div>` })}` };
+const PZ_GIORNI = [14, 30, 60, 90];
+const prezziSenzaRegole = im => !(im.mesi || []).some(Number) && !['weekendPerc', 'anticipoPerc', 'ultimoSconto', 'occPerc', 'livello'].some(k => Number(im[k]));
+/* Le regole dette a parole, con i numeri di adesso: chi legge capisce che cosa fa il listino senza guardare le caselle. */
+function regoleInParole(im) {
+  const n = v => Number(v) || 0, pc = v => Math.abs(n(v)) + '%', f = [];
+  if (n(im.weekendPerc)) f.push(`Venerdì e sabato costano il ${pc(im.weekendPerc)} in ${n(im.weekendPerc) > 0 ? 'più' : 'meno'}.`);
+  if (n(im.anticipoPerc)) f.push(`Le notti lontane più di ${n(im.anticipoGiorni)} giorni partono ${n(im.anticipoPerc) > 0 ? 'più alte' : 'più basse'} del ${pc(im.anticipoPerc)} e tornano al prezzo normale avvicinandosi.`);
+  if (n(im.ultimoSconto) && n(im.ultimoGiorni)) f.push(`Una notte ancora libera negli ultimi ${n(im.ultimoGiorni)} giorni scende del ${pc(im.ultimoSconto)}${n(im.occPerc) > 0 ? ', a meno che gli altri alloggi siano già quasi tutti venduti' : ''}.`);
+  if (n(im.occPerc)) f.push(`Quando almeno il ${n(im.occSoglia)}% degli altri alloggi della struttura è già venduto, quelli liberi ${n(im.occPerc) > 0 ? 'salgono' : 'scendono'} del ${pc(im.occPerc)}.`);
+  if (n(im.livello)) f.push(`Alla fine tutto è ${n(im.livello) > 0 ? 'alzato' : 'abbassato'} del ${pc(im.livello)}.`);
+  if (!f.length) f.push('Per ora nessuna regola è attiva: ogni notte costa il prezzo base, salvo stagioni ed eventi.');
+  f.push('Se una notte è di fine settimana e anche dentro un evento, vale l\'aumento più alto, non la somma.');
+  return f;
+}
+const nottiEvento = e => e.dal === e.al ? dataBreve(e.dal) + (G.toDate(e.dal).getUTCFullYear() !== new Date().getFullYear() ? ' ' + G.toDate(e.dal).getUTCFullYear() : '') : intervallo(e.dal, e.al);
+
+/* Il calendario dei prezzi ha lo stesso disegno del planning: una riga per unità, una colonna per notte. */
+function prezziCalendario(L, unita, strutture) {
+  const n = PZ_GIORNI.includes(ui.prezzi.giorni) ? ui.prezzi.giorni : 30, oggi = L.oggi, giorni = Array.from({ length: n }, (_, i) => G.addDays(oggi, i)), tinte = tinteUnita();
+  const classiG = g => { const w = G.dow(g); return (w === 5 || w === 6 ? ' we' : '') + (g === oggi ? ' oggi' : ''); };
+  const primoMese = giorni.findIndex((g, i) => i > 0 && G.toDate(g).getUTCDate() === 1);
+  const mesi = giorni.map((g, i) => { const d = G.toDate(g); if (!((i === 0 && (primoMese < 0 || primoMese > 3)) || (i > 0 && d.getUTCDate() === 1))) return '';
+    return `<span class="mese" style="left:calc(var(--w)*${i} + 8px)">${MESI_L[d.getUTCMonth()]} ${d.getUTCFullYear()}</span>`; }).join('');
+  /* Il pallino segna gli eventi veri e propri: un periodo lungo settimane lo metterebbe su ogni giorno. */
+  const testa = giorni.map(g => { const d = G.toDate(g), ev = L.eventiDi(g), corto = ev.some(e => G.diffDays(e.dal, e.al) < 14);
+    return `<div class="hd${classiG(g)}${corto ? ' ev' : ''}"${ev.length ? ` title="${esc(ev.map(e => e.nome).join(', '))}"` : ''}><span>${GIORNI[d.getUTCDay()]}</span><b>${d.getUTCDate()}</b></div>`; }).join('');
+  const celle = {}; unita.forEach(u => { celle[u.id] = giorni.map(g => L.occupata(u, g) ? null : L.dettaglio(u, g)); });
+  const valori = Object.values(celle).flat().filter(x => x && x.prezzo).map(x => x.prezzo), minP = Math.min(...valori), maxP = Math.max(...valori);
+  const caldo = p => maxP > minP ? Math.round((p - minP) / (maxP - minP) * 34) : 0;
+  const rigaUnita = u => `<div class="plan-row"><div class="plan-unit"><span class="u-m" style="${tinte[u.id]}" aria-hidden="true">${esc(monogramma(u.nome))}</span><span>${esc(u.nome)}<small>${Number(u.prezzoBase) ? 'base ' + eur(u.prezzoBase) : 'senza prezzo base'}</small></span></div><div class="plan-days">${giorni.map((g, i) => {
+    const x = celle[u.id][i];
+    if (!x) return `<span class="pz occ" title="${esc(dataBreve(g))}: già occupata"></span>`;
+    if (!x.prezzo) return '<span class="pz vuota">–</span>';
+    return `<button class="pz${x.fisso ? ' fisso' : ''}" style="background:color-mix(in srgb,var(--arancio) ${caldo(x.prezzo)}%,transparent)" data-act="pz-apri" data-unita="${esc(u.id)}" data-data="${g}" aria-label="${esc(u.nome + ', ' + dataLunga(g) + ': ' + x.prezzo + ' euro' + (x.fisso ? ', fissato a mano' : ''))}">${x.prezzo}</button>`; }).join('')}</div></div>`;
+  const corpo = strutture.map(s => { const us = unita.filter(u => u.strutturaId === s.id); return us.length ? `<div class="plan-row grp"><div class="plan-unit">${esc(s.nome)}</div></div>` + us.map(rigaUnita).join('') : ''; }).join('')
+    + unita.filter(u => !S.d.strutture[u.strutturaId]).map(rigaUnita).join('');
+  return `<div class="tools"><span class="plan-t">Prossime ${n} notti</span><span class="spazio"></span>
+    <div class="seg" role="group" aria-label="Quante notti mostrare">${PZ_GIORNI.map(v => `<button data-act="pz-giorni" data-v="${v}" aria-pressed="${v === n}">${v}</button>`).join('')}</div></div>
+  <div class="plan-scroll"><div class="plan prezzi" style="--days:${n}"><div class="plan-row testa"><div class="plan-unit"><small>Unità</small></div><div class="plan-days">${mesi}${testa}</div></div>${corpo}</div></div>
+  <div class="legenda"><span class="muted small">Tocca un prezzo per vedere come nasce, o per deciderlo tu. Più il colore è carico, più la notte è cara. Trattino grigio: notte già occupata. Puntino verde: prezzo fissato a mano. Pallino arancione sul giorno: evento.</span></div>`;
 }
 
+function vPrezzi() {
+  const L = listino(), oggi = L.oggi, im = L.im, unita = unitaAttive(), strutture = struttureOrd();
+  const eventi = L.eventi.filter(e => e.al >= oggi).sort((a, b) => String(a.dal).localeCompare(String(b.dal))), passati = L.eventi.length - eventi.length;
+  const senzaBase = unita.filter(u => !Number(u.prezzoBase)).length, num = (k, extra) => `type="number" step="1" inputmode="decimal" data-edit="impostazioni:generale:${k}" data-type="num" value="${Number(im[k]) || 0}"${extra || ''}`;
+  const scatto = Number(im.arrotonda) > 1 ? Number(im.arrotonda) : 1;
+  return { t: 'Prezzi', s: 'Il prezzo consigliato per ogni notte e le regole che lo decidono',
+    h: `<div class="avviso info">${icona('globo')}<span>Questi sono i prezzi consigliati dal gestionale. Su Booking e Airbnb valgono quelli caricati sui portali: lì si cambiano solo dopo il tuo ok.</span></div>
+  ${!unita.length ? `<div class="card">${vuotoG('letto', 'Non ci sono ancora unità attive', 'Aggiungi camere e appartamenti per vedere i prezzi.', '<a class="btn sm" href="#impostazioni">Apri le impostazioni</a>')}</div>` : (senzaBase === unita.length ? `<div class="avviso">${icona('allerta')}<span>Nessuna unità ha ancora un prezzo base. Scrivilo qui sotto e il calendario si riempie da solo.</span></div>` : '') + prezziCalendario(L, unita, strutture)}
+  <div class="cols">
+  ${card({ ico: 'prezzi', t: 'Prezzo base', s: 'Una notte normale di bassa stagione, per esempio un mercoledì di gennaio', flush: true, h: `<div class="scroll-x"><table class="tbl basi"><thead><tr><th>Unità</th><th class="r">Base, euro</th><th class="r">Minimo, euro</th></tr></thead><tbody>
+    ${unita.map(u => `<tr><td><b>${esc(u.nome)}</b><small class="sotto">${esc((S.d.strutture[u.strutturaId] || {}).nome || '')}</small></td><td class="r stretta"><input type="number" min="0" step="1" inputmode="decimal" aria-label="Prezzo base ${esc(u.nome)}" data-edit="unita:${esc(u.id)}:prezzoBase" data-type="num" value="${Number(u.prezzoBase) || ''}" placeholder="0"></td><td class="r stretta"><input type="number" min="0" step="1" inputmode="decimal" aria-label="Prezzo minimo ${esc(u.nome)}" data-edit="unita:${esc(u.id)}:prezzoMinimo" data-type="num" value="${Number(u.prezzoMinimo) || ''}" placeholder="–"></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna unità attiva.</td></tr>'}</tbody></table></div>`,
+    f: 'Il minimo è il prezzo sotto cui una notte non scende mai, qualunque sconto scatti.' })}
+  ${card({ ico: 'impostazioni', t: 'Regole', s: 'Come cambia il prezzo da solo', h: `<ul class="parole">${regoleInParole(im).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="grid">
+    <div class="f"><label for="r-we">Venerdì e sabato, %</label><input id="r-we" ${num('weekendPerc')}></div>
+    <div class="f"><label for="r-ag">Date lontane: oltre giorni</label><input id="r-ag" ${num('anticipoGiorni', ' min="0"')}></div>
+    <div class="f"><label for="r-ap">Date lontane, %</label><input id="r-ap" ${num('anticipoPerc')}></div>
+    <div class="f"><label for="r-ug">Ultimi giorni: quanti</label><input id="r-ug" ${num('ultimoGiorni', ' min="0"')}></div>
+    <div class="f"><label for="r-us">Ultimi giorni, sconto %</label><input id="r-us" ${num('ultimoSconto', ' min="0"')}></div>
+    <div class="f"><label for="r-os">Altri alloggi venduti: da %</label><input id="r-os" ${num('occSoglia', ' min="0" max="100"')}></div>
+    <div class="f"><label for="r-op">Altri alloggi venduti, %</label><input id="r-op" ${num('occPerc')}></div>
+    <div class="f"><label for="r-li">Livello generale, %</label><input id="r-li" ${num('livello')}></div>
+    <div class="f"><label for="r-ar">Arrotonda a</label><select id="r-ar" data-edit="impostazioni:generale:arrotonda" data-type="num">${[1, 5, 10].map(v => `<option value="${v}"${v === scatto ? ' selected' : ''}>${v} euro</option>`).join('')}</select></div></div>`,
+    f: `<button class="btn sm" data-act="pz-regole">Usa le regole consigliate per Verona</button><span>Riempie regole e stagioni con un punto di partenza. I prezzi base non cambiano.</span>` })}
+  </div>
+  ${card({ ico: 'trend', tono: 'info', t: 'Stagioni', s: 'Quanto vale ogni mese rispetto al prezzo base. Zero vuol dire prezzo base', h: `<div class="mesi">${MESI_L.map((m, i) => `<div class="f"><label for="r-m${i}">${esc(maiuscola(m))}, %</label><input id="r-m${i}" type="number" step="1" inputmode="decimal" data-mese="${i}" value="${Number((im.mesi || [])[i]) || 0}"></div>`).join('')}</div>` })}
+  ${card({ ico: 'planning', tono: 'brass', t: 'Periodi ed eventi', s: 'Fiere, feste, ponti. Le date sono le notti in cui si dorme', flush: true, h: `
+    <div class="scroll-x"><table class="tbl basi"><thead><tr><th>Evento e notti</th><th class="r">Variazione, %</th><th></th></tr></thead><tbody>
+    ${eventi.map(e => `<tr><td><b>${esc(e.nome)}</b><small class="sotto">${esc(nottiEvento(e))}</small></td><td class="r stretta"><input type="number" step="1" inputmode="decimal" aria-label="Variazione ${esc(e.nome)}" data-edit="eventi:${esc(e.id)}:perc" data-type="num" value="${Number(e.perc) || 0}"></td><td class="r"><button class="btn sm danger" data-act="elimina" data-coll="eventi" data-id="${esc(e.id)}">Elimina</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessun periodo in arrivo.</td></tr>'}</tbody></table></div>
+    <div class="card-b" style="border-top:1px solid var(--line)"><div class="grid"><div class="f"><label for="ev-nome">Nome</label><input id="ev-nome" placeholder="Per esempio Vinitaly"></div><div class="f"><label for="ev-dal">Prima notte</label><input id="ev-dal" type="date"></div><div class="f"><label for="ev-al">Ultima notte</label><input id="ev-al" type="date"></div><div class="f"><label for="ev-perc">Variazione %</label><input id="ev-perc" type="number" step="1" placeholder="Per esempio 40"></div></div>
+    <div><button class="btn" data-act="ev-add">${icona('plus')}Aggiungi periodo</button></div></div>`,
+    f: `<button class="btn sm" data-act="pz-eventi">Aggiungi gli eventi di Verona</button><span>Fiere, feste e ponti dei prossimi mesi con le date annunciate. Le percentuali sono una proposta.${passati ? ' ' + plur(passati, 'periodo già passato non è mostrato', 'periodi già passati non sono mostrati') + '.' : ''}</span>` })}` };
+}
+
+/* Il foglio di una notte: come nasce il prezzo e, per chi vuole, il prezzo deciso a mano. */
+function apriPrezzo(unitaId, data) {
+  if (!S.d.unita[unitaId]) return;
+  draft = null; ui.conferma = ''; ui.prezzi.aperto = { unita: unitaId, data };
+  $('#dlg').innerHTML = prezzoFoglio();
+  if (!$('#dlg').open) $('#dlg').showModal();
+}
+function prezzoFoglio() {
+  const a = ui.prezzi.aperto, u = { ...S.d.unita[a.unita], id: a.unita }, L = listino(), x = L.dettaglio(u, a.data), ev = L.eventiDi(a.data), d = G.toDate(a.data);
+  const quando = maiuscola(dataLunga(a.data)) + (d.getUTCFullYear() !== new Date().getFullYear() ? ' ' + d.getUTCFullYear() : '');
+  const riga = (t, perc, v, cls) => `<li${cls ? ` class="${cls}"` : ''}><span>${esc(t)}</span><i>${perc ? (perc > 0 ? '+' : '−') + Math.abs(perc) + '%' : ''}</i><b>${esc(v)}</b></li>`;
+  const righe = [riga('Prezzo base', 0, eur(x.base))].concat(x.passi.map(p => riga(p.t, p.perc, eur(Math.round(p.dopo)))));
+  const ultimo = x.passi.length ? Math.round(x.passi[x.passi.length - 1].dopo) : x.base;
+  if (x.limite) righe.push(riga(x.limite === 'min' ? 'Non scende sotto il minimo' : 'Non sale sopra il massimo', 0, eur(x.calcolato), 'fine'));
+  else if (ultimo !== x.calcolato) righe.push(riga('Arrotondato', 0, eur(x.calcolato), 'fine'));
+  return `<div class="dlg-foglio">
+  <div class="dlg-h"><div class="dlg-h-top"><span class="u-m lg" style="${tinteUnita()[a.unita] || ''}" aria-hidden="true">${esc(monogramma(u.nome))}</span><div><h2 id="dlg-t">${esc(u.nome)}</h2><div class="tools">${pill(quando)}${ev.map(e => pill(e.nome, 'warn')).join('')}</div></div><button type="button" class="btn icona" data-act="dlg-chiudi" aria-label="Chiudi">${icona('chiudi')}</button></div></div>
+  <div class="dlg-b">
+    ${bloccoDlg('prezzi', x.fisso ? 'Prezzo fissato a mano' : 'Prezzo consigliato', `<p class="pz-grande" id="pz-prezzo">${esc(eur(x.prezzo))}${x.fisso ? `<small>Con le regole sarebbe ${esc(eur(x.calcolato))}.</small>` : ''}</p><ol class="pz-passi">${righe.join('')}</ol>`)}
+    ${bloccoDlg('matita', 'Vuoi deciderlo tu?', `<p class="muted small">Il prezzo che scrivi vale solo per questa notte e vince su tutte le regole.</p>
+      <div class="pz-fissa"><div class="f"><label for="pz-fisso">Prezzo di questa notte, euro</label><input id="pz-fisso" type="number" min="1" step="1" inputmode="decimal" value="${x.fisso ? x.prezzo : ''}" placeholder="${x.calcolato}"></div><button type="button" class="btn primary" data-act="pz-fissa">Fissa questo prezzo</button></div>
+      ${x.fisso ? '<div><button type="button" class="btn" data-act="pz-libera">Torna al prezzo consigliato</button></div>' : ''}`)}
+  </div>
+  <div class="dlg-f"><div></div><div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Chiudi</button></div></div></div>`;
+}
+/* Salva o toglie il prezzo fissato di una notte. Le notti già passate si lasciano cadere, così la scheda dell'unità non cresce. */
+async function fissaPrezzo(valore) {
+  const a = ui.prezzi.aperto, u = a && S.d.unita[a.unita]; if (!u) return;
+  const oggi = G.todayStr(), fissi = {};
+  Object.entries(u.prezziFissi || {}).forEach(([g, v]) => { if (g >= oggi && g !== a.data) fissi[g] = v; });
+  if (valore) fissi[a.data] = valore;
+  const quando = dataLunga(a.data); chiudiDlg();
+  if (await salva('unita', a.unita, { ...u, prezziFissi: fissi })) toast(valore ? 'Prezzo fissato: ' + eur(valore) + ' per ' + quando + '.' : 'Per ' + quando + ' vale di nuovo il prezzo consigliato.');
+}
 /* ----- Impostazioni ----- */
 function vImpostazioni() {
   const strutture = struttureOrd(), unita = unitaOrd(), im = imp(), P = arr('prenotazioni');
@@ -2109,9 +2284,9 @@ async function segnaInviate(lista) {
   }
   toast(lista.length === 1 ? 'Segnata come inviata.' : lista.length + ' prenotazioni segnate come inviate.');
 }
-function confermaDue(btn, chiave) {
+function confermaDue(btn, chiave, testo) {
   if (ui.conferma === chiave) { ui.conferma = ''; return true; }
-  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = 'Conferma eliminazione';
+  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
   setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
@@ -2128,6 +2303,22 @@ document.addEventListener('click', async e => {
     try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
     catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
     return;
+  }
+  if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
+  if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
+  if (act === 'pz-fissa') { const v = Math.round(Number(String($('#pz-fisso').value).replace(',', '.')) || 0); if (v <= 0) { toast('Scrivi il prezzo che vuoi per questa notte.'); $('#pz-fisso').focus(); return; } await fissaPrezzo(v); return; }
+  if (act === 'pz-libera') { await fissaPrezzo(0); return; }
+  if (act === 'pz-regole') {
+    /* Se ci sono già regole scritte a mano, si chiede conferma prima di sostituirle. */
+    if (!prezziSenzaRegole(imp()) && !confermaDue(t, 'pz-regole', 'Conferma: sostituisci le regole')) return;
+    if (await salva('impostazioni', 'generale', { ...(S.d.impostazioni.generale || {}), ...clona(G.PREZZI_VERONA.regole) })) toast('Regole consigliate applicate. Cambiale quando vuoi.');
+    render(); return;
+  }
+  if (act === 'pz-eventi') {
+    const ci = new Set(arr('eventi').map(e => e.nome + '|' + e.dal)), nuovi = G.PREZZI_VERONA.eventi.filter(e => e.al >= oggi && !ci.has(e.nome + '|' + e.dal));
+    let fatti = 0; for (const e of nuovi) if (await salva('eventi', nuovoId('eventi'), { ...e })) fatti++;
+    if (!nuovi.length) toast('Gli eventi di Verona ci sono già tutti.'); else if (fatti) toast(plur(fatti, 'evento aggiunto', 'eventi aggiunti') + '. Controlla le percentuali.');
+    render(); return;
   }
   if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
   else if (act === 'apri') apriPren(t.dataset.id);
@@ -2165,9 +2356,9 @@ document.addEventListener('click', async e => {
   else if (act === 'dlg-chiudi') chiudiDlg();
   else if (act === 'dlg-elimina') { if (draft && draft.id && confermaDue(t, 'pren:' + draft.id)) { const id = draft.id; chiudiDlg(); if (await elimina('prenotazioni', id)) toast('Prenotazione eliminata.'); } }
   else if (act === 'calcola') {
-    if (!draft) return; const u = S.d.unita[draft.unitaId], im = imp(), ev = arr('eventi'); let tot = 0, senza = false;
+    if (!draft) return; const u = { ...S.d.unita[draft.unitaId], id: draft.unitaId }, L = listino(); let tot = 0, senza = false;
     if (!(draft.arrivo && draft.partenza && draft.partenza > draft.arrivo)) { toast('Imposta prima arrivo e partenza.'); return; }
-    for (let g = draft.arrivo; g < draft.partenza; g = G.addDays(g, 1)) { const p = G.prezzoNotte(u, g, im, ev, oggi); if (!p) senza = true; tot += p; }
+    for (let g = draft.arrivo; g < draft.partenza; g = G.addDays(g, 1)) { const p = L.notte(u, g); if (!p) senza = true; tot += p; }
     if (senza) { toast('Questa unità non ha un prezzo base: impostalo in Prezzi.'); return; }
     draft.totale = tot; $('#b-tot').value = tot; aggiornaCalcoli();
   }
@@ -2222,6 +2413,11 @@ document.addEventListener('change', async e => {
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
   if (t.id === 'tab-file') { const fs = Array.from(t.files || []); t.value = ''; await importaTabelle(fs); return; }
+  if (t.dataset && t.dataset.mese != null) {
+    const cur = { ...(S.d.impostazioni.generale || {}) }, mesi = Array.from({ length: 12 }, (_, i) => Number((cur.mesi || [])[i]) || 0);
+    mesi[Number(t.dataset.mese)] = Number(String(t.value).replace(',', '.')) || 0; cur.mesi = mesi;
+    await salva('impostazioni', 'generale', cur); return;
+  }
   if (t.dataset && t.dataset.edit) {
     const [c, id, f] = t.dataset.edit.split(':'), cur = { ...(S.d[c][id] || {}) };
     cur[f] = t.type === 'checkbox' ? t.checked : t.dataset.type === 'num' ? (Number(String(t.value).replace(',', '.')) || 0) : t.value.trim();
@@ -2232,7 +2428,7 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; $('#dlg').innerHTML = ''; });
+$('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
 window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */

@@ -1,6 +1,6 @@
 /* ----- Planning ----- */
 function vPlanning() {
-  const oggi = G.todayStr(), compatto = ui.planZoom === 'c', start = ui.planStart, n = compatto ? 62 : 35, im = imp(), eventi = arr('eventi');
+  const oggi = G.todayStr(), compatto = ui.planZoom === 'c', start = ui.planStart, n = compatto ? 62 : 35, L = listino(), eventi = L.eventi;
   const giorni = Array.from({ length: n }, (_, i) => G.addDays(start, i));
   const P = prenAttive(), strutture = struttureOrd(), unita = unitaAttive(), ids = new Set(unita.map(u => u.id)), tinte = tinteUnita();
   const classiG = g => { const w = G.dow(g); return (w === 5 || w === 6 ? ' we' : '') + (g === oggi ? ' oggi' : ''); };
@@ -12,7 +12,7 @@ function vPlanning() {
   const rigaUnita = u => {
     const mie = P.filter(p => p.unitaId === u.id && p.arrivo < G.addDays(start, n) && p.partenza > start);
     const occ = new Set(); mie.forEach(p => { for (let g = p.arrivo; g < p.partenza; g = G.addDays(g, 1)) occ.add(g); });
-    const celle = giorni.map(g => { const pr = compatto || occ.has(g) ? 0 : G.prezzoNotte(u, g, im, eventi, oggi);
+    const celle = giorni.map(g => { const pr = compatto || occ.has(g) ? 0 : L.notte(u, g);
       return `<button class="cell${classiG(g)}" data-act="nuova" data-unita="${esc(u.id)}" data-data="${g}" aria-label="Nuova prenotazione, ${esc(u.nome)}, ${G.itDate(g)}">${pr ? pr : ''}</button>`; }).join('');
     const barre = mie.map(p => { const i = G.diffDays(start, p.arrivo), a = Math.max(i + .5, 0), b = Math.min(i + .5 + notti(p), n); if (b <= a) return '';
       const dc = p.sync && p.sync.daCompletare;
