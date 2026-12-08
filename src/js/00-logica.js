@@ -123,7 +123,7 @@ const G = (() => {
 
   const SPECIALI = { 'ß': 'SS', 'Ø': 'O', 'ø': 'O', 'Æ': 'AE', 'æ': 'AE', 'Œ': 'OE', 'œ': 'OE', 'Đ': 'D', 'đ': 'D', 'Ł': 'L', 'ł': 'L', 'Þ': 'TH', 'þ': 'TH' };
   function normNome(s) {
-    return String(s || '').replace(/[ßØøÆæŒœĐđŁłÞþ]/g, c => SPECIALI[c]).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    return String(s || '').replace(/[ßØøÆæŒœĐđŁłÞþ]/g, c => SPECIALI[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toUpperCase().replace(/[^A-Z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   const normDoc = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -172,6 +172,103 @@ const G = (() => {
     const riga = fisso(tipo, 2) + fisso(itDate(arrivo), 10) + giorni + fisso(cognome, 50) + fisso(nome, 30) +
       fisso(o.sesso, 1) + fisso(itDate(o.nascita), 10) + comune + prov + fisso(stato, 9) + fisso(citt, 9) + doc;
     return { riga, errori, ok: errori.length === 0 && riga.length === 168 };
+  }
+
+  /* Le righe per la Polizia di una sola prenotazione, con il capo per primo; se non è pronta, quello che manca. */
+  function schedinePren(p, codItalia) {
+    const n = Math.max(0, diffDays(p.arrivo, p.partenza));
+    const osp = (p.ospiti || []).slice().sort((a, b) => (CAPI.includes(a.tipo) ? 0 : 1) - (CAPI.includes(b.tipo) ? 0 : 1));
+    if (!osp.length) return { righe: [], problemi: ['nessun ospite inserito'] };
+    const res = osp.map(o => ({ o, r: schedinaRiga(o, p.arrivo, n, codItalia) })), problemi = [];
+    res.filter(x => !x.r.ok).forEach(x => problemi.push((((x.o.cognome || '') + ' ' + (x.o.nome || '')).trim() || 'ospite senza nome') + ': manca ' + x.r.errori.join(', ')));
+    if (!problemi.length && !osp.some(o => CAPI.includes(o.tipo))) problemi.push('manca un ospite singolo, capofamiglia o capogruppo');
+    return { righe: problemi.length ? [] : res.map(x => x.r.riga), problemi };
+  }
+
+  /* I luoghi da proporre mentre si scrive (comuni o stati). Comuni e stati cessati hanno una data di fine validità (quarta voce della riga):
+     per la nascita valgono solo per chi è nato entro quella data, e allora vengono prima; per la cittadinanza non valgono più;
+     per il rilascio del documento restano in fondo. */
+  function suggerisciLuoghi(tab, testo, campo, nascitaOspite, oggi, quanti) {
+    const q = normNome(testo), max = quanti || 8;
+    if (!q || !tab || !tab.length) return [];
+    const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? oggi : nascita ? (nascitaOspite || '') : '';
+    const a = [], b = [];
+    for (const r of tab) {
+      if (rif && r[3] && r[3] < rif) continue;
+      if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < max && r[1].includes(q)) b.push(r);
+    }
+    const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
+    const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
+    return a.sort(ordine).concat(b.sort(ordine)).slice(0, max);
+  }
+
+  /* ----- Check-in online: gli ospiti scrivono da soli i propri dati, da una pagina pubblica che si apre solo con il link della prenotazione -----
+     Quello che arriva da quella pagina non è fidato. Le funzioni qui sotto decidono che cosa si tiene e in che forma.
+     Il server ne ha una copia identica (supabase/functions/checkin), controllata da test/allineamento.test.js: se ne cambi una, cambia anche l'altra. */
+  const CK_MAX = 12;
+  const ckCodice = s => /^[A-Za-z0-9]{24,64}$/.test(String(s || ''));
+  /* I tipi di alloggiato per la Polizia: da solo, oppure il primo come capofamiglia o capogruppo e gli altri al seguito. */
+  function ckTipi(n, gruppo) {
+    if (n <= 1) return ['16'];
+    const g = gruppo === 'gruppo';
+    return Array.from({ length: n }, (_, i) => i === 0 ? (g ? '18' : '17') : (g ? '20' : '19'));
+  }
+  /* Il link di una prenotazione si può ancora usare? Stringa vuota se sì, altrimenti il motivo. */
+  function ckAperto(p, oggi) {
+    const giorno = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+    if (!p || !p.checkin || !ckCodice(p.checkin.codice) || p.stato === 'cancellata' || !giorno(p.arrivo) || !giorno(p.partenza)) return 'non-valido';
+    if (oggi > p.partenza) return 'scaduto';
+    if (p.schedineInviate) return 'inviato';
+    if (p.checkin.controllato) return 'controllato';
+    return '';
+  }
+  /* Ripulisce gli ospiti scritti nella pagina pubblica. tab.luogo(codice) dà la riga della tabella dei comuni o degli stati (o niente),
+     tab.documento(codice) dice se quel tipo di documento esiste, tab.italia è il codice dell'Italia.
+     Restituisce gli ospiti nella forma che usa il gestionale e, per ognuno, i dati che mancano o non tornano.
+     Nomi e descrizioni dei luoghi si prendono dalle tabelle, mai da quello che è stato scritto. */
+  function ckPulisci(grezzi, gruppo, tab, arrivo, notti) {
+    const lista = Array.isArray(grezzi) ? grezzi.slice(0, CK_MAX + 1) : [];
+    if (!lista.length) return { ospiti: [], errori: [{ i: 0, campi: ['ospiti'] }] };
+    if (lista.length > CK_MAX) return { ospiti: [], errori: [{ i: CK_MAX, campi: ['troppi ospiti'] }] };
+    const tipi = ckTipi(lista.length, gruppo), ospiti = [], errori = [];
+    const testo = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const luogo = v => {
+      const r = tab.luogo(String((v && typeof v === 'object' ? v.c : v) || ''));
+      if (!r) return null;
+      const o = { c: r[0], d: r[1], p: r[2] || '' };
+      if (r[3]) o.fine = r[3];
+      return o;
+    };
+    const dataVera = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && fmtISO(toDate(s)) === s;
+    lista.forEach((g, i) => {
+      if (!g || typeof g !== 'object') g = {};
+      const o = { tipo: tipi[i], cognome: testo(g.cognome, 50), nome: testo(g.nome, 30), sesso: String(g.sesso) === '1' ? '1' : String(g.sesso) === '2' ? '2' : '', nascita: dataVera(g.nascita) ? g.nascita : '', natoItalia: g.natoItalia !== false };
+      const nato = luogo(o.natoItalia ? g.comuneNascita : g.statoNascita);
+      if (o.natoItalia) { if (nato && nato.p) o.comuneNascita = nato; } else if (nato && !nato.p) o.statoNascita = nato;
+      const citt = luogo(g.cittadinanza);
+      if (citt && !citt.p) o.cittadinanza = citt;
+      if (CAPI.includes(o.tipo)) {
+        const td = String(g.docTipo || '').toUpperCase();
+        o.docTipo = tab.documento(td) ? td : '';
+        o.docNumero = normDoc(g.docNumero).slice(0, 20);
+        const rilascio = luogo(g.docLuogo);
+        if (rilascio) o.docLuogo = rilascio;
+      }
+      const campi = schedinaRiga(o, arrivo, notti, tab.italia).errori.slice();
+      if (o.nascita && (o.nascita > arrivo || o.nascita < '1900-01-01') && !campi.includes('data di nascita')) campi.push('data di nascita');
+      if (campi.length) errori.push({ i, campi });
+      ospiti.push(o);
+    });
+    return { ospiti, errori };
+  }
+  /* A che punto è il check-in online di una prenotazione, per l'app. */
+  function ckStato(p) {
+    const c = (p && p.checkin) || null;
+    if (!c || !ckCodice(c.codice)) return { k: 'nessuno' };
+    if (p.schedineInviate) return { k: 'inviato' };
+    if (c.controllato) return { k: 'controllato' };
+    if (c.compilato) return { k: 'compilato', n: Number(c.n) || (p.ospiti || []).length, quando: c.compilato };
+    return { k: 'attesa' };
   }
 
   /* Legge una tabella codici scaricata dal portale (comuni, stati, documenti), tollerando separatori e colonne diverse. */
@@ -360,7 +457,7 @@ const G = (() => {
     fr: { periodo: (a, b) => `du ${a} au ${b}`, daA: (a, b) => `de ${a} à ${b}`, da: a => `à partir de ${a}`, park: (n, p) => p ? `${n} (environ ${p} € par jour)` : n, tassa: (t, n) => `${t} par personne et par nuit` + (n ? `, pour ${n} nuits au maximum` : '') },
     es: { periodo: (a, b) => `del ${a} al ${b}`, daA: (a, b) => `de ${a} a ${b}`, da: a => `a partir de las ${a}`, park: (n, p) => p ? `${n} (unos ${p} € al día)` : n, tassa: (t, n) => `${t} por persona y noche` + (n ? `, con un máximo de ${n} noches` : '') },
   };
-  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const R_PAROLE = {
     it: 'il lo la i gli le un una uno di del della dei delle degli che e a per non con su sono siamo sara ho abbiamo avete c l d ci vi mi si ma se come quando dove quanto cosa anche piu molto buongiorno buonasera salve ciao grazie prego possibile possiamo potremmo vorrei vorremmo arriviamo arriveremo arrivo alle alla al dal dalla nel nella questo questa camera stanza appartamento macchina giorno notte sera mattina oggi domani ora ore saremo potete posso puo fare lasciare mando verso perfetto bene va buona giornata arrivederci presto tutto noi voi nostro nostra qui gia ancora allora mille',
     en: 'the a an is are am was we you i it they and or but hello hi hey thanks thank please would could can may our your my will what where when how there have has do does did room be arrive arriving at on in to of for with from this that any some need want get if not yes perfect great see tomorrow today tonight morning evening night us me so just about around by time early late lot',
@@ -457,6 +554,19 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
+  /* L'invito al check-in online da mandare all'ospite: saluto, perché lo chiediamo, il link, firma. */
+  const R_CHECKIN = {
+    it: `Buongiorno{nome},\nper rendere più veloce il vostro arrivo<<periodo? ({periodo})>> vi chiediamo di registrare gli ospiti da questo link: bastano due minuti, anche dal telefono.\n\n{link}\n\nÈ la registrazione prevista dalla legge italiana per chi alloggia. All'arrivo vi chiederemo soltanto di mostrarci i documenti.\n\nGrazie`,
+    en: `Hello{nome},\nto make your arrival quicker<<periodo? ({periodo})>> please register all guests using this link: it takes two minutes, also from your phone.\n\n{link}\n\nThis is the guest registration required by Italian law. On arrival we will only ask to see your documents.\n\nThank you`,
+    de: `Guten Tag{nome},\ndamit Ihre Ankunft schneller geht<<periodo? ({periodo})>>, bitten wir Sie, alle Gäste über diesen Link anzumelden: Es dauert zwei Minuten, auch am Handy.\n\n{link}\n\nEs handelt sich um die in Italien gesetzlich vorgeschriebene Gästeanmeldung. Bei der Ankunft bitten wir Sie nur noch, uns die Ausweise zu zeigen.\n\nVielen Dank`,
+    fr: `Bonjour{nome},\npour rendre votre arrivée plus rapide<<periodo? ({periodo})>>, merci d'enregistrer tous les voyageurs à partir de ce lien : deux minutes suffisent, même depuis votre téléphone.\n\n{link}\n\nIl s'agit de l'enregistrement prévu par la loi italienne. À l'arrivée, nous vous demanderons seulement de nous montrer vos pièces d'identité.\n\nMerci`,
+    es: `Hola{nome}:\npara que su llegada sea más rápida<<periodo? ({periodo})>>, le pedimos que registre a todos los huéspedes desde este enlace: son dos minutos, también desde el móvil.\n\n{link}\n\nEs el registro que exige la ley italiana. A la llegada solo le pediremos que nos enseñe los documentos.\n\nGracias`,
+  };
+  function invitoCheckin(lingua, o, link) {
+    const l = R_CHECKIN[lingua] ? lingua : 'en', d = datiRisposta(l, o || {});
+    return riempiModello(R_CHECKIN[l], { ...d, link: String(link || '') }).replace(/[ \t]+/g, ' ') + (d.firma ? ',\n' + d.firma : '');
+  }
+
   /* Password dimenticata: che cosa c'è nel testo che la persona incolla, cioè l'indirizzo della pagina su cui l'ha portata
      il link dell'email (quando quella pagina non si carica) oppure il link stesso, non ancora aperto.
      { tipo: 'sessione', accesso, rinnovo }: l'accesso è lì dentro, con le sue due chiavi.
@@ -474,6 +584,7 @@ const G = (() => {
     return null;
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+    checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();

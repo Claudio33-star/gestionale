@@ -73,6 +73,8 @@ function vRisposte() {
       ${scelta('colazione', 'Colazione', [['inclusa', 'Compresa'], ['no', 'Non compresa']])}
       ${scelta('tassaPagamento', 'Tassa: Booking e dirette', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
       ${scelta('tassaAirbnb', 'Tassa: Airbnb', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
+      <div class="f doppia"><label for="ri-privacyTitolare">Chi tratta i dati degli ospiti (per la privacy del check-in online)</label><input id="ri-privacyTitolare" ${ed('privacyTitolare')} placeholder="Nome e cognome o ragione sociale" value="${esc(info.privacyTitolare || '')}"></div>
+      ${campo('privacyEmail', 'Email per le richieste sulla privacy', 'type="email" inputmode="email" autocapitalize="none" placeholder="nome@esempio.it"')}
     </div>
     <div class="spunte">${spunta('bagagli', 'Teniamo i bagagli prima del check-in e dopo il check-out')}${spunta('ztl', 'Siamo in zona a traffico limitato')}${spunta('documentiFoto', 'Chiediamo una foto dei documenti prima dell\'arrivo')}</div>
     <div class="f"><label for="ri-altro">Altro da sapere</label><textarea id="ri-altro" rows="3" ${ed('altro')} placeholder="Per esempio piano, ascensore, culla, animali. Serve alla risposta su misura.">${esc(info.altro || '')}</textarea></div>` })}` };

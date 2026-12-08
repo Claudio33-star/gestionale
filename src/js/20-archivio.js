@@ -20,6 +20,8 @@ function applica(c, id, v) {
   if (v == null) delete o[id]; else o[id] = v;
   S.d[c] = o;
   if (c === 'tabelle') ricostruisciT();
+  /* Se è la prenotazione aperta nella scheda, la scheda si allinea (vedi allineaDraft). */
+  if (c === 'prenotazioni' && v != null && draft && draft.id === id) allineaDraft(v);
 }
 /* Legge l'archivio. Le tabelle dei codici pesano e non cambiano quasi mai: si scaricano solo all'apertura.
    Il database consegna al massimo un certo numero di righe per volta: si legge a pagine finché ci sono tutte. */
@@ -50,6 +52,7 @@ function caricaTutto(conTabelle) {
       righe.forEach(r => { (d[r.coll] = d[r.coll] || {})[r.id] = r.data; });
       S.d = d; COLL.forEach(c => { S.pronto[c] = true; }); S.errore = ''; S.lento = false;
       ricostruisciT(); chiediRender();
+      if (draft && draft.id && S.d.prenotazioni[draft.id]) allineaDraft(S.d.prenotazioni[draft.id]);
       return true;
     } finally {
       caricamento = null;
@@ -75,6 +78,15 @@ function ascolta() {
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); } });
   window.addEventListener('online', () => { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); });
+}
+/* Rilegge una sola scheda dal database. Serve subito prima di salvare una prenotazione aperta da un po':
+   se nel frattempo è cambiata (per esempio gli ospiti hanno compilato il check-in online), non le si scrive sopra. */
+async function rileggi(c, id) {
+  if (S.mode !== 'cloud') return;
+  try {
+    const { data, error } = await sb.from('docs').select('coll,id,data').eq('coll', c).eq('id', id).limit(1);
+    if (!error && data && data[0] && !stesso(data[0].data, (S.d[c] || {})[id])) { applica(c, id, data[0].data); chiediRender(); }
+  } catch (e) { /* senza rete il salvataggio che segue lo dirà */ }
 }
 function nuovoId() { return 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function erroreScrittura() { return 'Non sono riuscito a salvare. Controlla la connessione e riprova.'; }

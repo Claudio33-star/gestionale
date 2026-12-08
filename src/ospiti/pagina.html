@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<!-- Pagina pubblica per gli ospiti: può parlare solo con il database (una sola funzione del server), non carica niente da altri siti. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://%%SUPABASE_HOST%%; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#000000">
+<title>Check-in online</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23122822'/%3E%3Cpath d='M19 33.5l9 9L46 23' fill='none' stroke='%233fd5ae' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{STILE}}</style>
+</head>
+<body>
+<div class="pagina" id="pagina"><div class="schel" style="height:40px;width:55%"></div><div class="schel" style="height:262px;border-radius:26px"></div><div class="schel" style="height:64px"></div><div class="schel" style="height:420px"></div></div>
+<dialog id="informativa" aria-labelledby="inf-t"></dialog>
+<noscript><p style="padding:24px;font:16px/1.5 system-ui;color:#f5f5f7">Per compilare il check-in serve JavaScript. JavaScript is needed to complete the check-in.</p></noscript>
+
+<script id="logica">
+{{LOGICA}}</script>
+
+<script>
+{{APP}}</script>
+</body>
+</html>

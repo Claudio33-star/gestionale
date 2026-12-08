@@ -4,10 +4,11 @@ Questo file è per Claude Code (e per chiunque metta mano al progetto). Leggilo 
 
 ## Che cos'è
 
-Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti, schedine per Alloggiati Web, prezzi consigliati notte per notte e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
+Un'app web privata per gestire alloggi in affitto breve: planning, prenotazioni, pulizie, risposte agli ospiti, schedine per Alloggiati Web (gli ospiti scrivono i propri dati da soli con il check-in online e l'invio alla Polizia parte con un tocco), prezzi consigliati notte per notte e tassa di soggiorno. Legge da sola i calendari di Booking e Airbnb, ogni 15 minuti, anche con tutti i dispositivi spenti.
 
 - **App online**: https://claudio33-star.github.io/gestionale/ (si installa con la sua icona su Mac e iPhone).
 - **Assistente per le risposte**: https://claudio33-star.github.io/gestionale/risposte.html. È la stessa app aperta solo sulla sezione Risposte, con un nome e un'icona suoi.
+- **Pagina per gli ospiti (check-in online)**: `https://claudio33-star.github.io/gestionale/checkin.html#<codice>`. È pubblica, ma si apre solo con il link di una prenotazione, che contiene un codice segreto.
 - **È in uso con dati veri.** Quello che arriva sul ramo `main` è online in circa un minuto.
 - **Questo archivio è pubblico.** Contiene solo il programma. I dati stanno nel database, dietro accesso.
 
@@ -31,6 +32,9 @@ Il proprietario non è un programmatore. Con lui:
 6. **Senza l'ok esplicito del proprietario non si fa**: cambiare il database (migrazioni), ripubblicare la funzione del server, toccare l'elenco delle persone abilitate, cancellare dati, cambiare impostazioni di Supabase o di GitHub.
 7. **Sui portali (Booking, Airbnb) non si aprono date chiuse.** Si toccano solo i prezzi, e si caricano solo dopo il suo ok.
 8. **La lettura dei portali non cancella mai una prenotazione**: la segna come cancellata. E non sovrascrive una scheda che qualcuno ha modificato nel frattempo.
+9. **Le credenziali di Alloggiati Web non si leggono e non si scrivono.** Le scrive il proprietario nelle Impostazioni e finiscono cifrate nel deposito del database. Non interrogare `vault.decrypted_secrets` né `vault.secrets` e non chiamare `alloggiati_credenziali`, nemmeno solo per controllare: per sapere se una struttura è collegata c'è `alloggiati_stato()`, che dà utente e data e mai password e chiave. Se il proprietario te le detta in chat non usarle: le scrive lui nell'app.
+10. **Alla Polizia non arrivano mai dati di prova.** L'invio vero parte solo dal pulsante dell'app, su una prenotazione vera, premuto da chi ha visto i documenti. Per provare ci sono il finto portale delle prove e l'autoprova della funzione (vedi "Invio ad Alloggiati Web").
+11. **Il link del check-in contiene un codice segreto**, come i link dei calendari: non va riportato in chat, nei file o nelle schermate.
 
 ## Com'è fatto
 
@@ -47,16 +51,18 @@ src/                    i sorgenti dell'app: si lavora qui
   js/50-interfaccia.js  disegno della pagina (render), navigazione, numero di versione (VERSIONE)
   js/60..66-*.js        una sezione per file: Oggi, Planning, Prenotazioni, Pulizie, Schedine, Prezzi, Impostazioni
   js/67-risposte.js     la sezione Risposte: messaggio dell'ospite, risposta pronta, informazioni per gli ospiti
+  js/68-checkin.js      check-in online e invio alla Polizia: link e invito per gli ospiti, pulsante di invio, collegamento con Alloggiati Web
   js/70-scheda.js       la scheda di una prenotazione (finestra con ospiti, importi, date)
   js/80-azioni.js       tutti i clic e gli eventi, scelta dell'aspetto, partenza
   statici/              file copiati così come sono: icone, manifest, sw.js (memoria per aprirsi subito), manifest e icone dell'assistente (risposte*)
-docs/                   l'app costruita (index.html e risposte.html): è quello che GitHub Pages pubblica. Si rigenera, non si modifica
+  ospiti/               la pagina pubblica per gli ospiti (check-in online): pagina.html, stile.css, js/10-paesi.js (i paesi), js/20-testi.js (i testi in cinque lingue), js/30-pagina.js
+docs/                   l'app costruita (index.html e risposte.html) e la pagina per gli ospiti (checkin.html): è quello che GitHub Pages pubblica. Si rigenera, non si modifica
 config.json             indirizzo e chiave pubblica del database
-build.py                unisce src/ in docs/index.html e ne ricava docs/risposte.html
+build.py                unisce src/ in docs/index.html, ne ricava docs/risposte.html e costruisce docs/checkin.html da src/ospiti/
 prove.sh                costruisce e lancia tutte le prove
 test/                   le prove
 supabase/migrations/    la struttura del database, nell'ordine in cui è stata applicata
-supabase/functions/     la funzione del server che legge Booking e Airbnb
+supabase/functions/     le funzioni del server: sync-portali (legge Booking e Airbnb), checkin (riceve i dati degli ospiti), alloggiati (invia le schedine alla Polizia)
 ```
 
 I file di `src/js/` vengono uniti in ordine di nome in un unico blocco, quindi condividono le stesse variabili: non sono moduli. `00-logica.js` sta in un blocco suo, perché le prove lo leggono da solo.
@@ -79,10 +85,10 @@ Il database è Supabase (progetto `cgfiwegaleixldezwbyk`, Francoforte, piano gra
 | Raccolta | Contenuto di `data` |
 | --- | --- |
 | `strutture` | `nome`, `ordine`, `tassa` (tassa di soggiorno, euro per persona per notte) |
-| `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `prezzoMinimo`, `prezzoMassimo`, `prezziFissi` (prezzi fissati a mano: una data `AAAA-MM-GG` per chiave), `attiva`, `icalBooking`, `icalAirbnb` |
-| `prenotazioni` | `unitaId`, `arrivo`, `partenza` (AAAA-MM-GG, il giorno di partenza è libero), `referente`, `telefono`, `email`, `adulti`, `bambini`, `canale` (booking, airbnb, diretto, altro), `totale`, `pagato`, `stato` (confermata, opzione, cancellata), `note`, `ospiti`, `puliziaFatta`, `schedineInviate`, `creato`, `sync` |
+| `unita` | `nome`, `strutturaId`, `ordine`, `posti`, `prezzoBase`, `prezzoMinimo`, `prezzoMassimo`, `prezziFissi` (prezzi fissati a mano: una data `AAAA-MM-GG` per chiave), `attiva`, `icalBooking`, `icalAirbnb`, `alloggiatiId` (il numero dell'alloggio su Alloggiati Web, solo per le utenze di tipo appartamenti) |
+| `prenotazioni` | `unitaId`, `arrivo`, `partenza` (AAAA-MM-GG, il giorno di partenza è libero), `referente`, `telefono`, `email`, `adulti`, `bambini`, `canale` (booking, airbnb, diretto, altro), `totale`, `pagato`, `stato` (confermata, opzione, cancellata), `note`, `ospiti`, `puliziaFatta`, `schedineInviate`, `creato`, `sync`, `checkin` (il check-in online: `codice`, `creato`, e quando gli ospiti hanno compilato `compilato`, `n`, `lingua`, `gruppo`; `controllato` quando chi accoglie ha visto i documenti), `alloggiati` (l'esito dell'invio alla Polizia: `esito` ok o parziale, `inviato`, `righe`, `valide`) |
 | `eventi` | periodi di prezzo: `nome`, `dal`, `al` (la prima e l'ultima notte in cui si dorme), `perc` (più o meno percento) |
-| `impostazioni` | scheda `generale`: le regole dei prezzi (`mesi` (dodici percentuali), `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `ultimoGiorni`, `ultimoSconto`, `occSoglia`, `occPerc`, `livello`, `arrotonda`), `tassaMaxNotti`, `cancellaDoc`; schede `ospiti-<struttura>`: le informazioni per gli ospiti usate dalle risposte (`firma`, `telefono`, `indirizzo`, `checkinDa`, `checkinA`, `checkoutEntro`, `ingresso` (persona, autonomo), `colazione` (inclusa, no), `wifiNome`, `wifiPassword`, `parcheggioNome`, `parcheggioPrezzo`, `tassaPagamento` e `tassaAirbnb` (struttura, compresa), `bagagli`, `ztl`, `documentiFoto`, `altro`) |
+| `impostazioni` | scheda `generale`: le regole dei prezzi (`mesi` (dodici percentuali), `weekendPerc`, `anticipoGiorni`, `anticipoPerc`, `ultimoGiorni`, `ultimoSconto`, `occSoglia`, `occPerc`, `livello`, `arrotonda`), `tassaMaxNotti`, `cancellaDoc`; schede `ospiti-<struttura>`: le informazioni per gli ospiti usate dalle risposte (`firma`, `telefono`, `indirizzo`, `checkinDa`, `checkinA`, `checkoutEntro`, `ingresso` (persona, autonomo), `colazione` (inclusa, no), `wifiNome`, `wifiPassword`, `parcheggioNome`, `parcheggioPrezzo`, `tassaPagamento` e `tassaAirbnb` (struttura, compresa), `bagagli`, `ztl`, `documentiFoto`, `altro`, e per l'informativa sulla privacy del check-in online `privacyTitolare` e `privacyEmail`) |
 | `tabelle` | tabelle dei codici di Alloggiati Web (comuni, stati, documenti), a pezzi |
 | `portali` | i prezzi letti sui portali, una scheda per unità: `booking-<unità>` con `canale`, `unitaId`, `letto` (data e ora della lettura) e `notti` (per ogni data `[prezzo, 1]` se la notte è aperta alla vendita, altrimenti `[prezzo, 0, motivo]`, con motivo `s` se è venduta su Booking e `n` se è chiusa o non prenotabile); in più `tariffa` (la tariffa letta) e `blocchi` (i periodi non prenotabili con la scritta che mostra Booking: `[dal, al, motivo, scritta]`). Li scrive chi li legge dall'area riservata; l'app li legge soltanto e guarda solo i primi due valori di ogni notte |
 | `stato` | scheda `sync`: esito dell'ultima lettura dei portali, scritta dal server |
@@ -99,6 +105,9 @@ Le righe delle tabelle sono `codice|DESCRIZIONE|PROVINCIA`. Comuni e stati cessa
 - Senza accesso non si legge né si scrive niente: lo garantiscono le regole del database, non l'app.
 - La pagina può parlare solo con il proprio sito e con il database (regole CSP in `pagina.html`). Se aggiungi un servizio esterno devi aggiornare la CSP e l'elenco in `statici/sw.js`: pensaci due volte.
 - La libreria di Supabase è caricata con un controllo di integrità: se cambi versione, aggiorna anche l'impronta.
+- La pagina per gli ospiti è pubblica e non ha accesso: può solo consegnare dati alla prenotazione di cui ha il codice. Non può leggere niente di quello che c'è nel database, nemmeno quello che ha appena scritto.
+- Le funzioni `checkin` e `alloggiati` sono pubblicate con il controllo JWT spento perché si autorizzano da sole: la prima con il codice della prenotazione, la seconda accetta solo una persona abilitata che ha fatto l'accesso.
+- Utente, password e chiave di Alloggiati Web stanno cifrati nel deposito del database (`vault`): li legge solo la funzione `alloggiati`, al momento dell'invio (regola 9).
 
 ### Lettura di Booking e Airbnb
 
@@ -169,6 +178,32 @@ La sezione Risposte (`67-risposte.js`) prepara la risposta al messaggio di un os
 
 **L'assistente da solo.** `docs/risposte.html` è la stessa pagina con un'altra intestazione (titolo, `risposte.webmanifest`, icone `risposte-*.png`): la ricava `pagina_risposte` in `build.py`. Quando l'indirizzo finisce con `risposte.html`, `SOLO` (in `10-stato.js`) vale `risposte`: l'app mostra solo quella sezione e nasconde menu, ricerca e "Nuova prenotazione" (`:root[data-solo]` in `stile.css`). Accesso e dati sono quelli del gestionale.
 
+### Check-in online
+
+Gli ospiti scrivono da soli i propri dati, prima di arrivare, da `checkin.html`: una pagina pubblica, in cinque lingue, pensata per il telefono. Il gestionale non manda niente da solo: chi accoglie crea il link nella scheda della prenotazione ("Crea il link per gli ospiti"), copia il messaggio già pronto e lo incolla nella chat del portale, in un'email o su WhatsApp.
+
+- **Il link** è `checkin.html#<codice>`: 32 caratteri a caso (`nuovoCodice` in `68-checkin.js`), salvati in `prenotazioni.<id>.checkin.codice`. Il codice sta dopo il `#`, quindi non arriva a GitHub: la pagina lo manda solo alla funzione `checkin`. "Crea un link nuovo" lo cambia e il vecchio smette di funzionare.
+- **La pagina** (`src/ospiti/`, costruita da `pagina_ospiti` in `build.py`) contiene la logica (`00-logica.js`) e i suoi tre script. Non carica niente da altri siti (CSP `default-src 'none'`, caratteri di sistema) e parla solo con la funzione `checkin`. Il service worker dell'app non la tocca, altrimenti finirebbe in memoria al posto del gestionale. Quello che l'ospite scrive resta nella scheda del browser finché non invia (`sessionStorage`), poi viene tolto.
+- **La funzione `checkin`** (`supabase/functions/checkin/index.ts`: pubblica, senza accesso, l'unica chiave è il codice) ha tre azioni: `apri` (struttura, date, quanti ospiti: mai i dati già scritti), `tabelle` (stati, documenti, comuni) e `salva`. Risponde 404 `non-valido`, 410 `scaduto` (dal giorno dopo la partenza), 409 `controllato` o `inviato`, 422 `dati` con quello che manca a ogni ospite, 429 `troppe`. Dal browser accetta richieste solo dalla pagina pubblicata (`ORIGINI`: se un giorno il sito cambia indirizzo va aggiornato lì).
+- **Quello che arriva dalla pagina non è fidato.** `G.checkin.pulisci` (in `00-logica.js`, copiata identica nella funzione: lo controlla `test/allineamento.test.js`) tiene solo i campi previsti, toglie i caratteri di controllo, prende i nomi di comuni e stati dalle tabelle e mai da quello che è stato scritto, assegna i tipi di alloggiato (da solo 16; capofamiglia 17 e familiari 19; capogruppo 18 e membri 20) e controlla ogni ospite con `schedinaRiga`. Il documento si chiede solo al primo ospite.
+- **Compilare di nuovo sostituisce gli ospiti** della prenotazione. Il server scrive solo se nel frattempo la scheda non è cambiata (`updated_at`), altrimenti rilegge e riprova.
+- **Il link si chiude** quando chi accoglie preme l'invio alla Polizia (`checkin.controllato`), quando le schedine risultano inviate, e dal giorno dopo la partenza.
+- **La scheda aperta non scrive sopra ai dati degli ospiti.** `salvaPren` salva tutta la prenotazione: per questo la scheda ricorda com'era all'apertura (`draftBase`) e, quando la stessa prenotazione cambia nell'archivio, prende i campi che lì non sono stati toccati (`allineaDraft` in `70-scheda.js`); gli ospiti appena compilati dal check-in vincono sempre. Prima di salvare, la scheda rilegge la prenotazione dal database (`rileggi`), nel caso l'aggiornamento dal vivo si sia perso.
+- **Informativa sulla privacy**: un testo breve nelle cinque lingue, in `20-testi.js`. Chi tratta i dati è `privacyTitolare` nelle informazioni per gli ospiti della struttura (se manca, il nome della struttura), con `privacyEmail` per le richieste.
+- **Perché l'invio non parte da solo.** Una circolare del Ministero dell'Interno del novembre 2024, confermata dal Consiglio di Stato (sentenza 9101 del 21 novembre 2025), chiede che gli ospiti siano identificati di persona, guardando i documenti, prima della comunicazione alla Questura. Raccogliere i dati online prima dell'arrivo va bene; l'invio parte quando chi accoglie conferma di aver visto i documenti. Il proprietario ha scelto così ("Con un tocco all'arrivo"), e ha scelto di non raccogliere la foto del documento ("No, solo i dati").
+
+### Invio ad Alloggiati Web
+
+Le schedine partono dal gestionale con il servizio ufficiale della Polizia di Stato (protocollo SOAP, `https://alloggiatiweb.poliziadistato.it/service/service.asmx`), senza entrare nel portale. Il file da caricare a mano resta nella sezione Schedine, come riserva.
+
+- **Collegamento, una volta per struttura** (Impostazioni, riquadro "Alloggiati Web"): utente, password e chiave del servizio (WSKEY). La chiave si genera sul portale: menu con il nome utente in alto a destra, "Chiave Web Service", "Genera Nuovo Codice"; se si cambia la password del portale la chiave va generata di nuovo. Li scrive il proprietario: l'app li passa a `alloggiati_salva`, che li cifra nel deposito del database (un segreto `alloggiati-<struttura>`). Da lì li legge solo la funzione del server (`alloggiati_credenziali` risponde solo alla chiave del server). L'app vede `alloggiati_stato()`: utente, tipo e data. `alloggiati_togli` li toglie (sovrascrive il segreto con un contenuto vuoto).
+- **Due tipi di utenza**: `struttura` (albergo, B&B, affittacamere: metodi `Test` e `Send`) e `appartamenti` (più alloggi con un solo accesso: metodi `GestioneAppartamenti_Test` e `GestioneAppartamenti_Send`, che vogliono il numero dell'alloggio, `unita.alloggiatiId`: si scrive nello stesso riquadro, dove "Mostra gli alloggi registrati sul portale" li elenca).
+- **L'invio** (`inviaPolizia` in `68-checkin.js`; dal pulsante nella scheda o nella sezione Schedine, sempre con un secondo tocco di conferma): l'app segna `checkin.controllato`, poi chiama la funzione `alloggiati` con le righe da 168 caratteri (`G.schedinePren`). La funzione chiede il gettone (`GenerateToken`), fa controllare tutto al portale senza registrare (`Test`) e **invia solo se ogni riga è accettata**, perché `Send` registrerebbe le righe buone e scarterebbe le altre. Dopo la conferma del portale è la funzione a segnare la prenotazione (`schedineInviate`, `alloggiati`) e a cancellare i numeri dei documenti, se l'opzione è attiva.
+- **Le risposte della funzione** hanno sempre `ok` vero o falso e, se falso, un `motivo`: `non-collegata`, `accesso` (credenziali rifiutate, con il testo del portale), `righe` (gli errori riga per riga in `dettaglio`, nell'ordine delle righe), `servizio` e `rete` (il portale non risponde; con `daVerificare` se l'invio era già partito: prima di riprovare va guardato sul portale), `parziale`, `gia-inviata`, `appartamento`, `cancellata`, `prenotazione`. `testoAlloggiati` le dice in parole semplici.
+- **Il portale accetta solo gli arrivi di oggi e di ieri**: per questo il pulsante compare dal giorno dell'arrivo.
+- **Due domande per controllare la funzione, senza credenziali**: `raggiungibile` (da lì il portale risponde?) e `autoprova` (la funzione prova sé stessa con un finto portale e restituisce un'impronta, che deve essere uguale a quella stampata da `node test/alloggiati.test.js`). Si fanno dall'app, con l'accesso del proprietario: `sb.functions.invoke('alloggiati', { body: { a: 'autoprova' }, region: 'eu-central-1' })`.
+- **La funzione gira a Francoforte** (`region: 'eu-central-1'` nella chiamata), accanto al database.
+
 ## Lavorare
 
 ```
@@ -183,12 +218,15 @@ Le prove:
 | File | Che cosa copre |
 | --- | --- |
 | `test/logica.test.js` | date, conflitti, prezzi consigliati e confronto con i portali, tassa, schedine, lettura dei calendari, risposte agli ospiti |
-| `test/funzione.test.js` | la funzione del server, con calendari e archivio finti |
-| `test/allineamento.test.js` | le due copie della logica sono uguali |
+| `test/funzione.test.js` | la funzione del server che legge i portali, con calendari e archivio finti |
+| `test/checkin.test.js` | la funzione che riceve i dati degli ospiti, con un archivio finto |
+| `test/alloggiati.test.js` | la funzione che invia le schedine, con un finto portale della Polizia; stampa l'impronta dell'autoprova |
+| `test/allineamento.test.js` | le copie della logica dentro le funzioni del server sono uguali a quella dell'app |
 | `test/flussi.py` | l'app nel browser, senza database: tutte le sezioni, la scheda, il telefono, l'assistente da solo |
 | `test/accesso.py` | accesso, indirizzi non abilitati, dati da un altro dispositivo, rete che cade, password dimenticata |
+| `test/checkin.py` | la pagina per gli ospiti (con una finta funzione del server) e, nel gestionale: il link, i dati che arrivano a scheda aperta, il collegamento con Alloggiati Web, l'invio |
 
-Le prove nel browser usano Playwright con Chrome o Chromium. Non toccano mai il database vero: ogni richiesta verso internet viene fermata e Supabase è sostituito da uno finto. Le schermate finiscono in `test/esiti/`: guardale quando cambi l'aspetto.
+Le prove nel browser usano Playwright con Chrome o Chromium. Non toccano mai il database vero né il portale della Polizia: ogni richiesta verso internet viene fermata e Supabase è sostituito da uno finto (`finto_supabase` in `test/_base.py`). Tutte insieme durano circa tre minuti. Le schermate finiscono in `test/esiti/`: guardale quando cambi l'aspetto.
 
 Per provare a mano senza database: l'app parte "in locale" (dati nel browser, nessun accesso) se prima dei suoi script esiste `window.__GESTIONALE_CONFIG = { url: '', key: '' }`. È quello che fa `test/flussi.py`.
 
