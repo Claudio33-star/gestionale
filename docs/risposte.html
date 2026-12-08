@@ -1804,7 +1804,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 12';
+const VERSIONE = 'Versione 13';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -2116,7 +2116,7 @@ function vSchedine() {
     { t: 'All\'arrivo guarda i documenti', s: sospese.length ? `${pronte} di ${sospese.length} prenotazioni pronte` : 'Nessun arrivo in attesa', ok: sospese.length > 0 && pronte === sospese.length },
     { t: 'Invia alla Polizia', s: 'Con un tocco, entro 24 ore dall\'arrivo', ok: false }
   ], ora = !collegato ? 0 : prossimi.length && conLink < prossimi.length ? 1 : !sospese.length ? -1 : pronte < sospese.length ? 2 : 3;
-  const azione = p => { const inCorso = ui.ck.inCorso === p.id; return pronta(p) && nube ? `<button class="btn sm primary" data-act="alg-invia" data-id="${esc(p.id)}"${inCorso ? ' disabled' : ''}>${inCorso ? 'Invio in corso…' : 'Invia alla Polizia'}</button>` : `<button class="btn sm" data-act="apri" data-id="${esc(p.id)}">${pronta(p) ? 'Apri' : 'Completa'}</button>`; };
+  const azione = p => { const inCorso = ui.ck.inCorso === p.id; return pronta(p) && nube && algCollegata((S.d.unita[p.unitaId] || {}).strutturaId) ? `<button class="btn sm primary" data-act="alg-invia" data-id="${esc(p.id)}"${inCorso ? ' disabled' : ''}>${inCorso ? 'Invio in corso…' : 'Invia alla Polizia'}</button>` : `<button class="btn sm" data-act="apri" data-id="${esc(p.id)}">${pronta(p) ? 'Apri' : 'Completa'}</button>`; };
   const e = ui.ck.esito, nomeE = e && S.d.prenotazioni[e.id] ? nomeP(S.d.prenotazioni[e.id]) + ': ' : '';
   return { t: 'Schedine', s: 'Alloggiati Web: ' + (sospese.length ? plur(sospese.length, 'arrivo ancora da comunicare', 'arrivi ancora da comunicare') : 'nessun arrivo da comunicare'),
     h: `<div class="passi">${passi.map((p, i) => `<div class="passo${p.ok ? ' fatto' : ''}${i === ora ? ' ora' : ''}"><span class="n">${p.ok ? icona('check') : i + 1}</span><span><b>${p.t}</b><small>${p.s}</small></span></div>`).join('')}</div>
@@ -2455,7 +2455,7 @@ function invioHtml() {
     : `<div class="tools">${pill(plur(s.righe.length, 'schedina pronta', 'schedine pronte'), 'ok')}</div>`;
   if (!b.id) return h + '<p class="muted small">Salva la prenotazione per poter inviare.</p>';
   if (S.mode !== 'cloud') return h + '<p class="muted small">L\'invio alla Polizia da qui funziona dopo l\'accesso.</p>';
-  if (S.alg.letto && !S.alg.stato[sid]) return h + `<p class="small">Per inviare da qui con un tocco, collega una volta Alloggiati Web.</p><div class="tools"><button type="button" class="btn" data-act="vai-alloggiati">${icona('chiave')}Collega Alloggiati Web</button></div>`;
+  if (!algCollegata(sid)) return h + `<p class="small">Per inviare da qui con un tocco, collega una volta Alloggiati Web.</p><div class="tools"><button type="button" class="btn" data-act="vai-alloggiati">${icona('chiave')}Collega Alloggiati Web</button></div>`;
   if (b.arrivo > oggi) return h + `<p class="muted small">Si inviano dal giorno dell'arrivo (${esc(dataBreve(b.arrivo))}), dopo aver visto i documenti dal vivo: lo chiede la legge, e il portale accetta solo gli arrivi di oggi e di ieri.</p>`;
   return h + (b.arrivo < ieri ? '<p class="small">L\'arrivo è di più di un giorno fa: di solito il portale non lo accetta più. Puoi provare: se lo rifiuta non viene registrato niente.</p>' : '')
     + `<div class="tools"><button type="button" class="btn primary" data-act="ck-invia"${s.problemi.length || inCorso ? ' disabled' : ''}>${icona('invia')}${inCorso ? 'Invio in corso…' : 'Documenti visti: invia alla Polizia'}</button></div>
@@ -2485,6 +2485,8 @@ function testoAlloggiati(r, n) {
     default: return 'Non riesco a raggiungere il server. Controlla la connessione e riprova.';
   }
 }
+/* La struttura è collegata ad Alloggiati Web? Finché non si sa (lo stato non è ancora arrivato) si risponde di sì: lo dirà il server. */
+const algCollegata = sid => !S.alg.letto || !!S.alg.stato[sid];
 /* Chiama la funzione del server. Risponde sempre con un oggetto che ha ok vero o falso. */
 async function chiamaAlloggiati(corpo) {
   try {
@@ -2505,6 +2507,9 @@ async function inviaPolizia(id) {
   if (S.mode !== 'cloud') return esito(false, 'L\'invio alla Polizia funziona dopo l\'accesso.');
   const u = S.d.unita[p.unitaId] || {}, s = G.schedinePren(p, codItalia());
   if (s.problemi.length) return esito(false, 'Mancano dei dati.', s.problemi);
+  /* Se l'invio non può partire lo si dice subito, prima di chiudere il link degli ospiti. */
+  if (p.arrivo > G.todayStr()) return esito(false, 'Le schedine si inviano dal giorno dell\'arrivo, dopo aver visto i documenti.');
+  if (!algCollegata(u.strutturaId)) return esito(false, testoAlloggiati({ motivo: 'non-collegata' }, 0));
   if (p.checkin && G.checkin.codice(p.checkin.codice) && !p.checkin.controllato && !await salva('prenotazioni', id, { ...p, checkin: { ...p.checkin, controllato: new Date().toISOString() } })) return esito(false, 'Non sono riuscito a salvare. Controlla la connessione e riprova.');
   const corpo = { a: 'invia', struttura: u.strutturaId || '', righe: s.righe, prenotazione: id };
   if (Number(u.alloggiatiId) > 0) corpo.idAppartamento = Number(u.alloggiatiId);
@@ -2526,19 +2531,20 @@ function alloggiatiHtml() {
   const strutture = struttureOrd(), unita = unitaOrd(), collegate = strutture.filter(s => S.alg.stato[s.id]).length;
   if (S.mode !== 'cloud') return `<div id="alloggiati">${card({ ico: 'scudo', tono: 'neutro', t: 'Alloggiati Web', s: 'Per inviare le schedine alla Polizia con un tocco', h: '<p class="muted small">Il collegamento con Alloggiati Web si imposta dopo l\'accesso.</p>' })}</div>`;
   const blocco = s => {
-    const id = esc(s.id), st = S.alg.stato[s.id], bz = ui.alg.bozza[s.id] || {}, es = ui.alg.esito[s.id], tipo = bz.tipo || (st && st.tipo) || 'struttura', aperto = !st || ui.alg.aperto[s.id], inCorso = ui.alg.inCorso === s.id;
+    const id = esc(s.id), st = S.alg.stato[s.id], bz = ui.alg.bozza[s.id] || {}, es = ui.alg.esito[s.id], tipo = bz.tipo || (st && st.tipo) || 'struttura', aperto = !!ui.alg.aperto[s.id], inCorso = ui.alg.inCorso === s.id;
     const us = unita.filter(u => u.strutturaId === s.id), app = ui.alg.app[s.id];
     const campo = (k, etichetta, attr) => `<div class="f"><label for="alg-${k}-${id}">${etichetta}</label><input id="alg-${k}-${id}" data-alg="${k}" data-sid="${id}" value="${esc(bz[k] || '')}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${attr || ''}></div>`;
     const modulo = `<div class="grid due">${campo('utente', 'Utente di Alloggiati Web')}${campo('password', 'Password di Alloggiati Web', 'type="password" readonly')}${campo('wskey', 'Chiave Web Service (WSKEY)', 'type="password" readonly')}
         <div class="f"><label for="alg-tipo-${id}">Tipo di utenza</label><select id="alg-tipo-${id}" data-alg="tipo" data-sid="${id}"><option value="struttura"${tipo === 'struttura' ? ' selected' : ''}>Struttura: albergo, B&amp;B, affittacamere</option><option value="appartamenti"${tipo === 'appartamenti' ? ' selected' : ''}>Appartamenti: più alloggi con un solo accesso</option></select></div></div>
-      <div class="tools"><button class="btn primary" data-act="alg-salva" data-sid="${id}"${inCorso ? ' disabled' : ''}>${icona('scudo')}${inCorso ? 'Verifica in corso…' : 'Salva e verifica'}</button>${st ? `<button class="btn" data-act="alg-annulla" data-sid="${id}">Annulla</button>` : ''}</div>`;
+      <div class="tools"><button class="btn primary" data-act="alg-salva" data-sid="${id}"${inCorso ? ' disabled' : ''}>${icona('scudo')}${inCorso ? 'Verifica in corso…' : 'Salva e verifica'}</button><button class="btn" data-act="alg-annulla" data-sid="${id}">Annulla</button></div>`;
     const collegata = st ? `<p class="small">Collegata con l'utente <b>${esc(st.utente)}</b>${quandoBreve(st.salvato) ? ', dal ' + esc(quandoBreve(st.salvato)) : ''}.</p>
       ${aperto ? '' : `<div class="tools"><button class="btn" data-act="alg-prova" data-sid="${id}"${inCorso ? ' disabled' : ''}>${icona('sync')}${inCorso ? 'Verifica in corso…' : 'Verifica il collegamento'}</button><button class="btn" data-act="alg-cambia" data-sid="${id}">Cambia credenziali</button><button class="btn danger" data-act="alg-togli" data-sid="${id}">Scollega</button></div>`}` : '';
     const appartamenti = st && st.tipo === 'appartamenti' ? `<div class="alg-app"><b class="small">Numero di ogni alloggio sul portale</b>
         ${us.map(u => `<div class="f"><label for="alg-n-${esc(u.id)}">${esc(u.nome)}</label><input id="alg-n-${esc(u.id)}" type="number" min="1" step="1" inputmode="numeric" data-edit="unita:${esc(u.id)}:alloggiatiId" data-type="num" value="${Number(u.alloggiatiId) || ''}" placeholder="Numero"></div>`).join('')}
         <div class="tools"><button class="btn sm" data-act="alg-app" data-sid="${id}"${inCorso ? ' disabled' : ''}>Mostra gli alloggi registrati sul portale</button></div>
         ${app ? (app.length ? `<ul class="lista">${app.map(x => `<li><b class="num">${x.id}</b> ${esc(x.nome)}</li>`).join('')}</ul>` : '<p class="muted small">Il portale non ha restituito nessun alloggio.</p>') : ''}</div>` : '';
-    return `<div class="alg-str"><div class="alg-t"><b>${esc(s.nome)}</b>${st ? pill('Collegata', 'ok') : pill('Da collegare', 'warn')}</div>${collegata}${es ? esitoInvioHtml(es) : ''}${aperto ? modulo : ''}${appartamenti}</div>`;
+    const daCollegare = !st && !aperto ? `<div class="tools"><button class="btn" data-act="alg-cambia" data-sid="${id}">${icona('chiave')}Collega questa struttura</button></div>` : '';
+    return `<div class="alg-str"><div class="alg-t"><b>${esc(s.nome)}</b>${st ? pill('Collegata', 'ok') : pill('Da collegare', 'warn')}</div>${collegata}${es ? esitoInvioHtml(es) : ''}${daCollegare}${aperto ? modulo : ''}${appartamenti}</div>`;
   };
   return `<div id="alloggiati">${card({ ico: 'scudo', tono: collegate ? 'ok' : 'warn', t: 'Alloggiati Web', s: 'Per inviare le schedine alla Polizia con un tocco, senza entrare nel portale', az: collegate ? pill(collegate === strutture.length ? 'Collegato' : collegate + ' di ' + strutture.length, 'ok') : pill('Da collegare', 'warn'), flush: true,
     h: `<div class="card-b"><p class="small">Servono tre cose del portale Alloggiati Web: l'utente e la password con cui entri, e la chiave del servizio. La chiave si crea sul portale: entra, apri il menu con il tuo nome in alto a destra, scegli «Chiave Web Service» e premi «Genera Nuovo Codice».</p>
