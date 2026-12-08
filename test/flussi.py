@@ -5,10 +5,10 @@ Uso: python3 test/flussi.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, Esito, ESITI
+from _base import servi, apri_browser, nuova_pagina, Esito, ESITI, oggi
 ESITI.mkdir(exist_ok=True)
 page_url = servi()
-t = datetime.date.today()
+t = oggi()
 d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
 data = {
  'strutture': {'pal': {'nome': 'Residenza di prova', 'tassa': 3.5, 'ordine': 1}, 'fon': {'nome': 'Seconda struttura', 'tassa': 0, 'ordine': 2}},
@@ -311,7 +311,7 @@ with sync_playwright() as p:
     ok(pg.evaluate("document.querySelector('#main').classList.contains('giu')") and pg.evaluate("document.querySelector('.barra').getBoundingClientRect().top") == 0, 'barra in alto: resta ferma mentre scorri')
     pg.click('#nav a[href="#pulizie"]'); w(300)
     ok(pg.evaluate("document.querySelector('#main').scrollTop") == 0, 'cambio sezione: riparte dall\'alto')
-    for v in ['oggi', 'planning', 'prenotazioni', 'pulizie', 'risposte', 'schedine', 'prezzi', 'impostazioni']:
+    for v in ['oggi', 'planning', 'prenotazioni', 'pulizie', 'magazzino', 'risposte', 'schedine', 'prezzi', 'impostazioni']:
         pg.goto(page_url + '#' + v); w(200)
 
     # Risposte agli ospiti: lingua e argomenti riconosciuti, risposta composta con i dati della prenotazione e della casa
@@ -400,12 +400,245 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape'); w(300)
     pg.close()
 
+    # --- Magazzino: la prima volta, gli articoli consigliati, contare, cambiare un articolo, la lavanderia e le regole
+    pg = nuova_pagina(b, E, prima=(LOCALE, DATI))
+    w = lambda ms=250: pg.wait_for_timeout(ms)
+    GIORNI_IT = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica']
+    MESI_IT = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+    g = lambda n: t + datetime.timedelta(days=n)
+    il_giorno = lambda x: ("l'%d" % x.day if x.day in (8, 11) else 'il %d%s' % (x.day, 'º' if x.day == 1 else '')) + ' ' + MESI_IT[x.month - 1]
+    art = lambda nome: pg.evaluate("n => { const A = %s.articoli || {}, id = Object.keys(A).find(k => A[k].nome === n); return id ? { ...A[id], id } : null; }" % arch, nome)
+    riga = lambda nome: ' '.join(pg.inner_text('.mg-riga:has-text("%s")' % nome).split())
+    conta = lambda nome: pg.click('.mg-riga:has-text("%s") [data-act=mag-conta]' % nome)
+    aperta = lambda: pg.evaluate("document.querySelector('#dlg').open")
+    avviso = lambda: pg.inner_text('#toast')
+    SALVA = '#mag-form [type=submit]'
+    def contato(nome, quanti):   # apre il foglio di un articolo, scrive quanti ce ne sono e salva
+        conta(nome); w(300); pg.fill('#mg-v', str(quanti)); pg.click(SALVA); w(450)
+    pg.goto(page_url + '#oggi'); w(500)
+    voci = pg.locator('#nav a').evaluate_all("l => l.map(a => a.getAttribute('href'))")
+    ok(voci.index('#magazzino') == voci.index('#pulizie') + 1 and pg.locator('#nav a[href="#magazzino"] svg path').count() == 2, 'colonna: Magazzino viene subito dopo Pulizie, con la sua icona', voci)
+    pg.click('#nav a[href="#magazzino"]'); w(350)
+    vuoto = pg.inner_text('#vista')
+    ok(pg.inner_text('#titolo') == 'Magazzino' and pg.locator('#nav a[href="#magazzino"][aria-current=page]').count() == 1 and pg.locator('.mg-vuoto [data-act=mag-consigliati]').count() == 1 and pg.locator('.mg-vuoto [data-act=mag-nuovo]').count() == 1
+       and pg.locator('.mg-riga').count() == 0 and pg.locator('#vista .chips').count() == 0 and 'ordine per la lavanderia' in vuoto and 'lista della spesa' in vuoto and 'Parti dagli articoli consigliati' in vuoto,
+       'magazzino, la prima volta: dice che cosa fa e propone gli articoli consigliati', vuoto.replace('\n', ' | ')[:160])
+    pg.screenshot(path=str(ESITI / 'magazzino-vuoto.png'))
+    pg.click('[data-act=mag-consigliati]'); w(500)
+    quanti = lambda: pg.evaluate("Object.keys(%s.articoli).length" % arch)
+    elenco = lambda i: pg.locator('.mg-elenco >> nth=%d >> .mg-riga' % i)
+    ok(quanti() == 16 and pg.locator('.mg-elenco').count() == 2 and elenco(0).count() == 7 and elenco(1).count() == 9 and '16 articoli aggiunti' in avviso() and pg.locator('.mg-vuoto').count() == 0,
+       'articoli consigliati: con un tocco arrivano sette articoli di biancheria e nove prodotti', [quanti(), elenco(0).count(), elenco(1).count(), avviso()])
+    ok(pg.locator('.mg-q:has-text("Da contare")').count() == 16 and pg.locator('.mg-riga .pill').count() == 0 and '7 da contare' in pg.inner_text('.mg-elenco >> nth=0 >> .card-h') and '9 da contare' in pg.inner_text('.mg-elenco >> nth=1 >> .card-h')
+       and pg.inner_text('#sotto') == '16 articoli, ancora da contare', 'articoli mai contati: "Da contare" al posto del numero, e ogni elenco dice quanti ne mancano', pg.inner_text('#sotto'))
+    ok('1 per ospite' in riga('Federa') and '1 ogni 2 ospiti' in riga('Copripiumino') and '1 a ogni cambio' in riga('Tappetino bagno') and '2 per ospite a notte' in riga('Cialde caffè') and '1 ogni 2 notti, per ospite' in riga('Carta igienica')
+       and '1 ogni 10 cambi' in riga('Sapone mani') and 'circa 1 ogni 33 cambi' in riga('Sgrassatore'), 'la regola di ogni articolo è detta a parole', riga('Copripiumino'))
+    caffe = art('Cialde caffè')
+    ok(caffe['tipo'] == 'prodotto' and caffe['quanto'] == 2 and caffe['per'] == 'notte' and caffe['confezione'] == 50 and caffe['minimo'] == 20 and caffe['attivo'] is True and caffe['ordine'] == 8 and 'scorte' not in caffe, 'articoli consigliati: salvati con la loro regola, la confezione e la scorta minima', caffe)
+    pg.evaluate("magConsigliati()"); w(400)
+    ok(quanti() == 16, 'articoli consigliati: quelli che ci sono già non si aggiungono una seconda volta', quanti())
+    ok(pg.locator('#vista .chips .chip').all_inner_texts() == ['Residenza di prova', 'Seconda struttura'] and pg.get_attribute('#vista .chip[aria-pressed=true]', 'data-v') == 'pal', 'strutture: una scelta per ogni struttura con unità attive, la prima è già scelta')
+    # un soggiorno in più, che parte fra nove giorni: serve a vedere "Basta per 9 giorni"
+    pg.evaluate("salva('prenotazioni', 'm1', { unitaId: 'p2', arrivo: '%s', partenza: '%s', referente: 'PROVA Magazzino', adulti: 2, bambini: 0, canale: 'diretto', totale: 100, stato: 'confermata', pagato: true, ospiti: [] })" % (d(6), d(9))); w(300)
+
+    # contare
+    conta('Federa'); w(350)
+    ok(aperta() and pg.inner_text('#dlg-t') == 'Federa' and 'Quanti ce ne sono adesso?' in pg.inner_text('#dlg') and pg.input_value('#mg-v') == '' and pg.evaluate("document.activeElement.id") == 'mg-v' and 'Residenza di prova' in pg.inner_text('.dlg-h')
+       and 'non è ancora stato contato' in pg.inner_text('#dlg') and pg.inner_text(SALVA) == 'Salva il conteggio', 'conta: il foglio chiede quanti ce ne sono, con il cursore sul numero', pg.inner_text('#dlg').replace('\n', ' | ')[:200])
+    pg.click(SALVA); w(200)
+    ok(aperta() and 'Scrivi quanti ce ne sono' in pg.inner_text('#mg-e-v'), 'conta: senza un numero non salva, e lo dice sotto il campo', pg.inner_text('#mg-e-v'))
+    pg.fill('#mg-v', '-2'); senza = pg.inner_text('#mg-e-v'); pg.click(SALVA); w(200)
+    ok(senza == '' and 'sotto zero' in pg.inner_text('#mg-e-v') and aperta(), 'conta: l\'errore sparisce appena si riscrive, e un numero sotto zero non passa', pg.inner_text('#mg-e-v'))
+    pg.fill('#mg-v', '2.5'); pg.click(SALVA); w(200)
+    ok('pezzi interi' in pg.inner_text('#mg-e-v') and art('Federa').get('scorte') is None, 'conta: la biancheria si conta a pezzi interi', pg.inner_text('#mg-e-v'))
+    pg.fill('#mg-v', '100000'); pg.click(SALVA); w(200)
+    ok('Sembra troppo' in pg.inner_text('#mg-e-v'), 'conta: un numero assurdo viene fermato', pg.inner_text('#mg-e-v'))
+    pg.fill('#mg-v', '10'); pg.click('[data-act=mag-piu]'); pg.click('[data-act=mag-piu]'); pg.click('[data-act=mag-meno]'); w(100)
+    su = pg.input_value('#mg-v')
+    pg.fill('#mg-v', '0'); pg.click('[data-act=mag-meno]'); w(100)
+    ok(su == '11' and pg.input_value('#mg-v') == '0' and pg.evaluate('ui.mag.foglio.b.v') == '0', 'conta: meno e più cambiano il numero di uno, mai sotto zero', su)
+    pg.fill('#mg-v', '8'); pg.evaluate("riempiDlg(magFoglio()); render()"); w(150)
+    ok(pg.input_value('#mg-v') == '8', 'conta: quello che si sta scrivendo resta se il foglio e la pagina si ridisegnano')
+    # mentre il foglio è aperto l'articolo cambia altrove (un altro dispositivo): la pagina sotto si aggiorna, il foglio resta com'è
+    pg.evaluate("id => { applica('articoli', id, { ...S.d.articoli[id], nome: 'Federa grande', scorte: { fon: { q: 5, quando: '%s' } } }); chiediRender(); }" % d(-1), art('Federa')['id']); w(300)
+    ok(aperta() and pg.input_value('#mg-v') == '8' and 'Federa grande' in pg.inner_text('#vista'), 'un aggiornamento che arriva mentre il foglio è aperto cambia la pagina sotto e non tocca quello che si sta scrivendo')
+    pg.locator('#mg-v').press('Enter'); w(500)
+    fed = art('Federa grande') or {}; sc = (fed.get('scorte') or {})
+    ok(not aperta() and pg.evaluate('ui.mag.foglio') is None and sc.get('pal', {}).get('q') == 8 and sc['pal']['quando'] == d(0) and len(sc['pal']['ora']) == 24 and sc['pal']['ora'].endswith('Z') and sc.get('fon', {}).get('q') == 5
+       and 'Conteggio salvato: Federa grande, 8.' in avviso(), 'conta: Invio salva il conteggio di oggi per la struttura scelta, senza perdere quello che è cambiato altrove', sc)
+    ok(riga('Federa') == 'Federa grande 1 per ospite 8 contato oggi Basta per 9 giorni Conta' and pg.locator('.mg-riga:has-text("Federa") .pill.ok').count() == 1, 'elenco: il numero grande, il giorno del conteggio e quanto dura', riga('Federa'))
+    contato('Lenzuolo matrimoniale', 6); contato('Telo doccia', 0); contato('Asciugamano viso', 30)
+    finisce = 'Finisce ' + GIORNI_IT[g(5).weekday()]
+    ok(riga('Lenzuolo matrimoniale') == 'Lenzuolo matrimoniale 1 per ospite 6 contato oggi ' + finisce + ' Conta' and pg.locator('.mg-riga:has-text("Lenzuolo matrimoniale") .pill.warn').count() == 1, 'elenco: quello che finisce entro pochi giorni dice il giorno', riga('Lenzuolo matrimoniale'))
+    ok('0 contato oggi È finito' in riga('Telo doccia') and pg.locator('.mg-riga:has-text("Telo doccia") .pill.bad').count() == 1 and '30 contato oggi Basta per più di un mese' in riga('Asciugamano viso'), 'elenco: finito, oppure abbastanza per più di un mese', riga('Telo doccia'))
+    ok('3 da contare' in pg.inner_text('.mg-elenco >> nth=0 >> .card-h') and pg.inner_text('#sotto') == '16 articoli, 12 da contare', 'elenco: il conto di quelli ancora da contare scende', pg.inner_text('#sotto'))
+    # i prodotti si contano anche con la virgola, e si leggono senza
+    conta('Sapone mani'); w(300)
+    ok(pg.get_attribute('#mg-v', 'step') == 'any' and 'va bene anche la virgola' in pg.inner_text('#dlg'), 'conta: per un prodotto va bene anche un numero con la virgola')
+    pg.fill('#mg-v', '0.4'); pg.click(SALVA); w(450)
+    contato('Detersivo lavatrice', 2.5)
+    ok(art('Sapone mani')['scorte']['pal']['q'] == 0.4 and 'meno di 1 contato oggi' in riga('Sapone mani') and 'circa 3 contato oggi' in riga('Detersivo lavatrice'), 'elenco: i decimali non si mostrano, "circa 3" e "meno di 1"', riga('Detersivo lavatrice'))
+    # conteggi di qualche giorno fa: la scorta scende da sola a ogni partenza; ogni struttura ha i suoi
+    pg.evaluate("([a, b]) => Promise.all([salva('articoli', a, { ...S.d.articoli[a], scorte: { pal: { q: 5, quando: '%s' }, fon: { q: 0, quando: '%s' } } }), salva('articoli', b, { ...S.d.articoli[b], scorte: { ...S.d.articoli[b].scorte, fon: { q: 1, quando: '%s' } } })])" % (d(-18), d(-5), d(-5)),
+                [art('Tappetino bagno')['id'], art('Lenzuolo matrimoniale')['id']]); w(300)
+    ok('4 contato ' + il_giorno(g(-18)) + ' Basta per più di un mese' in riga('Tappetino bagno'), 'elenco: dall\'ultimo conteggio la scorta è scesa da sola con le partenze', riga('Tappetino bagno'))
+    pg.click('#vista .chip[data-v=fon]'); w(300)
+    ok(pg.get_attribute('#vista .chip[aria-pressed=true]', 'data-v') == 'fon' and 'mancano 2 contato ' + il_giorno(g(-5)) + ' È finito' in riga('Lenzuolo matrimoniale') and pg.locator('.mg-riga:has-text("Lenzuolo matrimoniale") .mg-q.bad').count() == 1
+       and 'manca 1 ' in riga('Tappetino bagno') and '2 contato ieri' in riga('Federa') and 'Da contare' in riga('Telo doccia') and pg.inner_text('#sotto') == '16 articoli, 13 da contare',
+       'strutture: ognuna ha i suoi conteggi, e quello che manca è scritto in rosso', riga('Lenzuolo matrimoniale') + ' / ' + riga('Federa'))
+    conta('Lenzuolo matrimoniale'); w(350)
+    foglio = ' '.join(pg.inner_text('#dlg').split())
+    ok('Seconda struttura' in pg.inner_text('.dlg-h') and pg.input_value('#mg-v') == '0' and "Oggi qui c'è una partenza: conta dopo aver preparato le camere." in foglio and 'Ultimo conteggio: 1, ' + il_giorno(g(-5)) + '. Da allora ne sono serviti 3: adesso ne mancano 2.' in foglio,
+       'conta: il foglio dice com\'è andata dall\'ultimo conteggio e ricorda di contare dopo aver preparato le camere', foglio[:260])
+    pg.keyboard.press('Escape'); w(300)
+    ok(not aperta() and pg.evaluate("document.querySelector('#dlg').innerHTML") == '' and pg.evaluate('ui.mag.foglio') is None and art('Lenzuolo matrimoniale')['scorte']['fon']['q'] == 1, 'conta: Esc chiude il foglio senza salvare')
+    pg.click('#vista .chip[data-v=pal]'); w(300)
+
+    # cambiare un articolo: errori accanto ai campi, regola detta a parole mentre si scrive, link solo https
+    pg.click('.mg-riga:has-text("Cialde caffè") .mg-nome'); w(350)
+    val = lambda: [pg.input_value('#mg-' + k) for k in ['nome', 'quanto', 'per', 'minimo', 'confezione', 'link']]
+    ok(pg.inner_text('#dlg-t') == 'Cialde caffè' and val() == ['Cialde caffè', '2', 'notte', '20', '50', ''] and pg.get_attribute('[data-act=mag-tipo][data-v=prodotto]', 'aria-pressed') == 'true' and pg.is_visible('#mg-link') and pg.is_checked('#mg-attivo')
+       and 'In parole: 2 per ospite a notte. Per esempio, due ospiti che restano tre notti ne usano 12.' in pg.inner_text('#mg-esempio'), 'articolo: il foglio si apre con i suoi dati e la regola detta a parole', val())
+    pg.fill('#mg-nome', ' '); pg.fill('#mg-quanto', '0'); pg.fill('#mg-minimo', '-1'); pg.fill('#mg-confezione', '2.5'); pg.fill('#mg-link', 'http://esempio.invalid/cialde'); pg.click(SALVA); w(250)
+    err = {k: pg.inner_text('#mg-e-' + k) for k in ['nome', 'quanto', 'minimo', 'confezione', 'link']}
+    ok(aperta() and 'Scrivi il nome' in err['nome'] and 'più grande di zero' in err['quanto'] and 'sotto zero' in err['minimo'] and 'numero intero' in err['confezione'] and 'https://' in err['link'] and pg.evaluate('document.activeElement.id') == 'mg-nome'
+       and art('Cialde caffè')['quanto'] == 2, 'articolo: ogni errore è spiegato accanto al suo campo, il cursore va sul primo e non si salva niente', err)
+    pg.fill('#mg-nome', 'federa GRANDE'); pg.click(SALVA); w(200)
+    ok('già un articolo con questo nome' in pg.inner_text('#mg-e-nome'), 'articolo: due articoli non possono avere lo stesso nome', pg.inner_text('#mg-e-nome'))
+    pg.fill('#mg-nome', 'Cialde caffè'); pg.fill('#mg-quanto', '3'); w(100)
+    es1 = pg.inner_text('#mg-esempio'); pg.select_option('#mg-per', 'ospite'); w(100); es2 = pg.inner_text('#mg-esempio')
+    ok('3 per ospite a notte' in es1 and 'ne usano 18' in es1 and 'In parole: 3 per ospite.' in es2 and 'ne usano 6' in es2 and pg.inner_text('#mg-e-quanto') == '', 'articolo: mentre si scrive la regola è detta a parole, con un esempio', es2)
+    pg.click('[data-act=mag-tipo][data-v=biancheria]'); w(120)
+    ok(not pg.is_visible('#mg-link') and 'pacchi' in pg.inner_text('#mg-conf-et') and 'lavanderia' in pg.inner_text('#mg-tipo-nota') and pg.get_attribute('[data-act=mag-tipo][data-v=biancheria]', 'aria-pressed') == 'true' and pg.input_value('#mg-quanto') == '3',
+       'articolo: scegliendo Biancheria il link sparisce e il foglio parla di lavanderia, senza perdere quello che è scritto')
+    pg.click('[data-act=mag-tipo][data-v=prodotto]'); w(120)
+    pg.evaluate("riempiDlg(magFoglio())"); w(120)
+    ok(pg.is_visible('#mg-link') and val() == ['Cialde caffè', '3', 'ospite', '-1', '2.5', 'http://esempio.invalid/cialde'] and 'sotto zero' in pg.inner_text('#mg-e-minimo'), 'articolo: campi ed errori restano anche se il foglio si ridisegna', val())
+    pg.select_option('#mg-per', 'notte'); pg.fill('#mg-minimo', '25'); pg.fill('#mg-confezione', '100'); pg.fill('#mg-link', 'esempio.invalid/cialde')
+    # nel frattempo, da un altro dispositivo, qualcuno conta lo stesso articolo: salvando qui il conteggio non va perso
+    pg.evaluate("id => { applica('articoli', id, { ...S.d.articoli[id], scorte: { pal: { q: 60, quando: '%s' } } }); chiediRender(); }" % d(0), caffe['id']); w(250)
+    pg.click(SALVA); w(450)
+    caffe = art('Cialde caffè')
+    ok(not aperta() and [caffe[k] for k in ['tipo', 'quanto', 'per', 'minimo', 'confezione', 'link', 'attivo', 'ordine']] == ['prodotto', 3, 'notte', 25, 100, 'https://esempio.invalid/cialde', True, 8] and caffe['scorte']['pal']['q'] == 60 and 'Articolo salvato' in avviso()
+       and riga('Cialde caffè').startswith('Cialde caffè 3 per ospite a notte 60 contato oggi'), 'articolo: salvato con la regola nuova e il link completato con https, e il conteggio fatto altrove resta', caffe)
+    # un articolo che non si usa più resta in elenco, in fondo, senza numero
+    pg.click('.mg-riga:has-text("Sgrassatore") .mg-nome'); w(300)
+    pg.uncheck('#mg-attivo'); pg.click(SALVA); w(450)
+    ok(art('Sgrassatore')['attivo'] is False and riga('Sgrassatore') == 'Sgrassatore circa 1 ogni 33 cambi Non in uso' and 'Sgrassatore' in elenco(1).last.inner_text() and pg.inner_text('#sotto').startswith('15 articoli'), 'articolo: spento, resta in fondo all\'elenco senza numero e senza "Conta"', riga('Sgrassatore'))
+    # eliminare chiede un secondo tocco
+    pg.click('.mg-riga:has-text("Spugne") .mg-nome'); w(300)
+    pg.click('[data-act=mag-elimina]'); pg.click('[data-act=mag-elimina]'); w(450)   # un doppio clic fatto per sbaglio non conferma
+    ok(pg.inner_text('[data-act=mag-elimina]') == 'Sì, elimina' and aperta() and art('Spugne') is not None, 'articolo: per eliminarlo serve una conferma')
+    pg.click('[data-act=mag-elimina]'); w(450)
+    ok(not aperta() and art('Spugne') is None and quanti() == 15 and 'Articolo eliminato' in avviso() and pg.locator('.mg-riga:has-text("Spugne")').count() == 0, 'articolo: eliminato dopo la conferma')
+    # un articolo nuovo
+    pg.click('.mg-fondo [data-act=mag-nuovo]'); w(350)
+    ok(pg.inner_text('#dlg-t') == 'Nuovo articolo' and pg.evaluate('document.activeElement.id') == 'mg-nome' and pg.locator('[data-act=mag-elimina]').count() == 0 and pg.locator('#mg-attivo').count() == 0 and pg.inner_text(SALVA) == 'Aggiungi articolo', 'articolo nuovo: foglio vuoto, cursore sul nome')
+    pg.keyboard.type('PROVA Tovaglia'); pg.click('[data-act=mag-tipo][data-v=biancheria]'); pg.fill('#mg-quanto', '0.5'); pg.select_option('#mg-per', 'ospite'); w(100)
+    ok('In parole: 1 ogni 2 ospiti.' in pg.inner_text('#mg-esempio') and 'ne usano 1.' in pg.inner_text('#mg-esempio'), 'articolo nuovo: mezzo pezzo per ospite si legge "1 ogni 2 ospiti", e la biancheria si conta a pezzi interi', pg.inner_text('#mg-esempio'))
+    pg.dblclick(SALVA); w(450)   # due tocchi di fila sul pulsante salvano una volta sola
+    tov = art('PROVA Tovaglia') or {}
+    ok(not aperta() and [tov.get(k) for k in ['tipo', 'quanto', 'per', 'minimo', 'confezione', 'attivo']] == ['biancheria', 0.5, 'ospite', 0, 1, True] and 'link' not in tov and tov['ordine'] > art('Tappetino bagno')['ordine'] and quanti() == 16
+       and elenco(0).last.inner_text().startswith('PROVA Tovaglia') and 'Da contare' in riga('PROVA Tovaglia') and 'Articolo aggiunto' in avviso(), 'articolo nuovo: salvato una volta sola, in fondo al suo elenco, ancora da contare', tov)
+
+    # la lavanderia e le regole
+    pg.click('[data-act=mag-regole]'); w(350)
+    giorni = lambda: pg.locator('[data-act=mag-giorno][aria-pressed=true]').evaluate_all("l => l.map(x => x.dataset.v)")
+    ok(pg.inner_text('#dlg-t') == 'Lavanderia e regole' and [pg.input_value('#mg-' + k) for k in ['nome', 'contatto', 'anticipo', 'giorniSpesa', 'copertura']] == ['', '', '1', '14', '30'] and pg.locator('[data-act=mag-giorno]').count() == 7 and giorni() == []
+       and 'Nessun giorno fisso' in pg.inner_text('#mg-consegna'), 'regole: si parte da un giorno di anticipo, due settimane di lista e un mese di scorta, senza giorni di consegna', pg.inner_text('#mg-consegna'))
+    pg.click('[data-act=mag-giorno][data-v="4"]'); pg.click('[data-act=mag-giorno][data-v="1"]'); w(100)
+    pross = lambda a: pg.evaluate("a => { const c = G.magazzino.consegne({ giorni: [1, 4], anticipo: a }, G.todayStr()); return [dataLunga(c.prossima), c.entro]; }", a)
+    ok(giorni() == ['1', '4'] and pg.inner_text('#mg-consegna').startswith('Consegna il lunedì e il giovedì. La prossima è ' + pross(1)[0] + ':'), 'regole: i giorni di consegna si scelgono con un tocco, e il foglio dice quando è la prossima', pg.inner_text('#mg-consegna'))
+    pg.fill('#mg-nome', 'Lavanderia Prova'); pg.fill('#mg-contatto', '000 0000000'); pg.fill('#mg-anticipo', '40'); pg.fill('#mg-copertura', '0'); pg.click(SALVA); w(250)
+    ok(aperta() and 'manca il prefisso' in pg.inner_text('#mg-e-contatto') and 'da 0 a 30' in pg.inner_text('#mg-e-anticipo') and 'da 1 a 365' in pg.inner_text('#mg-e-copertura') and pg.evaluate("%s.impostazioni.magazzino === undefined" % arch)
+       and pg.evaluate('document.activeElement.id') == 'mg-contatto', 'regole: un contatto senza prefisso e giorni fuori misura vengono spiegati accanto ai campi', pg.inner_text('#mg-e-contatto'))
+    pg.fill('#mg-contatto', '+39 000 0000000'); pg.fill('#mg-anticipo', '2'); pg.fill('#mg-copertura', '45'); w(100)
+    ok(pg.inner_text('#mg-consegna').startswith('Consegna il lunedì e il giovedì. La prossima è ' + pross(2)[0] + ':') and pg.inner_text('#mg-e-contatto') == '', 'regole: cambiando l\'anticipo cambia anche la prossima consegna utile', pg.inner_text('#mg-consegna'))
+    pg.screenshot(path=str(ESITI / 'magazzino-regole.png'))
+    pg.click(SALVA); w(450)
+    reg = pg.evaluate("%s.impostazioni.magazzino" % arch)
+    ok(not aperta() and reg == {'lavanderia': {'nome': 'Lavanderia Prova', 'contatto': '+39 000 0000000', 'giorni': [1, 4], 'anticipo': 2}, 'giorniSpesa': 14, 'copertura': 45} and 'Regole salvate' in avviso(), 'regole: salvate nella scheda del magazzino', reg)
+    pg.click('[data-act=mag-regole]'); w(300)
+    ok([pg.input_value('#mg-' + k) for k in ['nome', 'contatto', 'anticipo', 'giorniSpesa', 'copertura']] == ['Lavanderia Prova', '+39 000 0000000', '2', '14', '45'] and giorni() == ['1', '4'], 'regole: riaprendo il foglio ci sono quelle salvate')
+    pg.keyboard.press('Escape'); w(300)
+    ct = pg.evaluate("[magContatto('+39 000 0000000'), magContatto('0039 000-000.0000'), magContatto('lavanderia@example.com'), magContatto(''), magContatto('ciao')].map(x => x.k + ':' + x.v)")
+    ok(ct == ['whatsapp:390000000000', 'whatsapp:390000000000', 'email:lavanderia@example.com', ':', 'errore:'], 'contatto della lavanderia: un numero con il prefisso (per WhatsApp) oppure un indirizzo email', ct)
+    ok(pg.evaluate("magCardOrdine(magContesto()) + magCardSpesa(magContesto()) + magCardArrivo(magContesto())") == '', 'i tre riquadri del passo successivo hanno già il loro posto, ancora vuoto')
+    # le parole che accompagnano i numeri: giorni, quantità, durata, regola
+    parole = pg.evaluate("""[ilGiorno('2026-12-08', '2026-12-20'), ilGiorno('2026-12-11', '2026-12-20'), ilGiorno('2026-12-01', '2026-12-20'), ilGiorno('2026-01-31', '2026-12-20'), magGiornoDetto('2026-12-19', '2026-12-20'), magGiornoDetto('2026-12-20', '2026-12-20'),
+      magQuanto(null).t, magQuanto(24).t, magQuanto(2.5).t, magQuanto(0.2).t, magQuanto(0).t, magQuanto(-3).t, magQuanto(-0.4).t, magQuanto(-3).k,
+      ...[{ oggi: 0 }, { oggi: 5, finisce: null }, { oggi: 5, finisce: '2026-12-21', giorni: 1 }, { oggi: 5, finisce: '2026-12-26', giorni: 6 }, { oggi: 5, finisce: '2026-12-27', giorni: 7 }, { oggi: null }].map(p => (magDurata(p) || { t: '' }).t)]""")
+    ok(parole == ["l'8 dicembre", "l'11 dicembre", 'il 1º dicembre', 'il 31 gennaio 2026', 'ieri', 'oggi', 'Da contare', '24', 'circa 3', 'meno di 1', '0', 'mancano 3', 'manca 1', 'bad', 'È finito', 'Basta per più di un mese', 'Finisce domani', 'Finisce sabato', 'Basta per 7 giorni', ''],
+       'magazzino: i giorni, le quantità e la durata sono scritti in italiano corretto', parole)
+    regole = pg.evaluate("[{ quanto: 1, per: 'ospite' }, { quanto: 2, per: 'notte' }, { quanto: 1, per: 'cambio' }, { quanto: 0.5, per: 'ospite' }, { quanto: 0.75, per: 'ospite' }, { quanto: '0,5', per: 'notte' }, { quanto: 0.03, per: 'cambio' }, { quanto: 1.5, per: 'ospite' }, { quanto: 0 }].map(magRegola)")
+    ok(regole == ['1 per ospite', '2 per ospite a notte', '1 a ogni cambio', '1 ogni 2 ospiti', '0,75 per ospite', '1 ogni 2 notti, per ospite', 'circa 1 ogni 33 cambi', '1,5 per ospite', 'Quanto ne serve è da scrivere'], 'magazzino: ogni regola ha le sue parole, anche sotto l\'uno', regole)
+
+    # schermate: la sezione intera, il foglio per contare, il foglio di un articolo, l'aspetto chiaro
+    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur()")
+    pg.set_viewport_size({'width': 1360, 'height': 1560}); w(350)
+    pg.screenshot(path=str(ESITI / 'magazzino.png'))
+    ok(pg.evaluate("[...document.querySelectorAll('.mg-riga')].every(r => r.scrollWidth <= r.clientWidth) && document.documentElement.scrollWidth <= innerWidth"), 'elenchi: niente esce dalle righe')
+    pg.evaluate("ui.tema = 'light'; applicaTema()"); w(250)
+    pg.screenshot(path=str(ESITI / 'magazzino-chiaro.png'))
+    pg.evaluate("ui.tema = 'dark'; applicaTema()"); pg.set_viewport_size({'width': 1360, 'height': 900}); w(250)
+    conta('Federa'); w(400)
+    pg.screenshot(path=str(ESITI / 'magazzino-conta.png'))
+    pg.keyboard.press('Escape'); w(300)
+    pg.click('.mg-riga:has-text("Cialde caffè") .mg-nome'); w(400)
+    pg.screenshot(path=str(ESITI / 'magazzino-articolo.png'))
+    pg.keyboard.press('Escape'); w(300)
+    # schermo molto largo: ogni articolo sta su una riga sola, con le colonne allineate
+    pg.set_viewport_size({'width': 1728, 'height': 1000}); pg.evaluate("document.activeElement.blur()"); w(350)
+    xs = pg.evaluate("[...document.querySelectorAll('.mg-elenco:first-of-type .mg-riga:not(.spento)')].map(r => [r.getBoundingClientRect().height < 80, Math.round(r.querySelector('.mg-q').getBoundingClientRect().right), Math.round(r.querySelector('.mg-az').getBoundingClientRect().left)])")
+    ok(len(xs) == 8 and all(x[0] for x in xs) and len(set(x[1] for x in xs)) == 1 and len(set(x[2] for x in xs)) == 1, 'schermo largo: una riga per articolo, numeri e pulsanti in colonna', xs[:3])
+    pg.screenshot(path=str(ESITI / 'magazzino-largo.png'))
+    pg.set_viewport_size({'width': 1360, 'height': 900}); w(250)
+
+    # solo le strutture con unità attive hanno un magazzino
+    pg.evaluate("salva('unita', 'f1', { ...S.d.unita.f1, attiva: false })"); w(300)
+    ok(pg.locator('#vista .chips').count() == 0 and pg.inner_text('#sotto').startswith('15 articoli') and pg.locator('.mg-riga').count() == 16, 'strutture: se ne resta una sola con unità attive non c\'è niente da scegliere', pg.inner_text('#sotto'))
+    pg.evaluate("Promise.all(['p1', 'p2'].map(id => salva('unita', id, { ...S.d.unita[id], attiva: false })))"); w(300)
+    ok('Non ci sono ancora unità attive' in pg.inner_text('#vista') and pg.locator('.mg-riga').count() == 0, 'senza unità attive il magazzino lo dice e rimanda alle impostazioni')
+    pg.close()
+
+    # il magazzino sul telefono: ci si arriva da "Altro"
+    pg = nuova_pagina(b, E, 390, 844, prima=(LOCALE, DATI))
+    pg.goto(page_url); w(500)
+    pg.click('.tabs a[href="#altro"]'); w()
+    ok(pg.get_attribute('.voce >> nth=0', 'href') == '#magazzino' and 'Magazzino' in pg.inner_text('.voce >> nth=0'), 'telefono: in Altro la prima voce è il Magazzino', pg.inner_text('.voce >> nth=0').replace('\n', ' | '))
+    pg.screenshot(path=str(ESITI / 'altro-telefono.png'))
+    pg.click('.voce[href="#magazzino"]'); w(350)
+    largo = "document.documentElement.scrollWidth > document.documentElement.clientWidth"
+    ok(pg.inner_text('#titolo') == 'Magazzino' and pg.locator('.tabs a[href="#altro"][aria-current=page]').count() == 1 and pg.is_visible('[data-act=mag-consigliati]') and not pg.evaluate(largo), 'telefono: il magazzino si apre da Altro, che resta la voce scelta nella barra in basso')
+    pg.click('[data-act=mag-consigliati]'); w(500)
+    conta('Federa'); w(400)
+    r = pg.evaluate("(() => { const f = document.querySelector('.dlg-f').getBoundingClientRect(), p = document.querySelector('.mg-passo').getBoundingClientRect(), m = document.querySelector('#mag-form'); return [Math.round(f.bottom) <= innerHeight + 1, p.left >= 0 && p.right <= innerWidth, m.scrollWidth <= m.clientWidth, [...document.querySelectorAll('.mg-pm, #mag-form .dlg-f .btn')].every(x => x.getBoundingClientRect().height >= 40)]; })()")
+    ok(all(r) and not pg.evaluate(largo), 'telefono: il foglio per contare sta nello schermo, con pulsanti grandi e Salva in vista', r)
+    pg.fill('#mg-v', '12'); w(100)
+    pg.screenshot(path=str(ESITI / 'magazzino-conta-telefono.png'))
+    pg.click(SALVA); w(450)
+    contato('Lenzuolo matrimoniale', 2); contato('Telo doccia', 0); contato('Cialde caffè', 14)
+    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur(); document.querySelector('#main').scrollTop = 0"); w(250)
+    r = pg.evaluate("[[...document.querySelectorAll('.mg-riga')].every(x => x.scrollWidth <= x.clientWidth), [...document.querySelectorAll('[data-act=mag-conta]')].every(x => x.getBoundingClientRect().height >= 40 && x.getAttribute('aria-label').startsWith('Conta ')), document.querySelectorAll('.mg-riga').length]")
+    ok(r == [True, True, 16] and '12 contato oggi' in riga('Federa') and not pg.evaluate(largo), 'telefono: gli elenchi stanno nello schermo, con il numero grande e un pulsante comodo per contare', r)
+    pg.screenshot(path=str(ESITI / 'magazzino-telefono.png'))
+    pg.evaluate("ui.tema = 'light'; applicaTema()"); w(250)
+    pg.screenshot(path=str(ESITI / 'magazzino-telefono-chiaro.png'))
+    pg.evaluate("ui.tema = 'dark'; applicaTema()"); w(200)
+    pg.click('.mg-riga:has-text("Cialde caffè") .mg-nome'); w(400)
+    r = pg.evaluate("(() => { const f = document.querySelector('.dlg-f').getBoundingClientRect(), m = document.querySelector('#mag-form'); return [Math.round(f.bottom) <= innerHeight + 1, m.scrollWidth <= m.clientWidth, Math.round(f.right) <= innerWidth]; })()")
+    pg.click('[data-act=mag-elimina]'); w(100)
+    r2 = pg.evaluate("(() => { const f = document.querySelector('.dlg-f'), u = f.querySelector('[type=submit]').getBoundingClientRect(); return [f.scrollWidth <= f.clientWidth, Math.round(u.right) <= innerWidth]; })()")
+    ok(all(r) and all(r2), 'telefono: il foglio di un articolo sta nello schermo, anche mentre chiede la conferma per eliminare', [r, r2])
+    pg.keyboard.press('Escape'); w(300)
+    pg.close()
+
     # --- Telefono
     pg = nuova_pagina(b, E, 390, 844, prima=(LOCALE, DATI))
     pg.goto(page_url); w(500)
     ok(pg.locator('.tabs a').count() == 5 and not pg.is_visible('.rail'), 'telefono: barra in basso al posto della colonna')
     pg.click('.tabs a[href="#altro"]'); w()
-    ok(pg.locator('.voce').count() == 4 and pg.locator('.voce[href="#risposte"]').count() == 1, 'telefono: Altro elenca le quattro sezioni, Risposte compresa')
+    ok(pg.locator('.voce').count() == 5 and pg.locator('.voce[href="#risposte"]').count() == 1 and pg.locator('.voce[href="#magazzino"]').count() == 1, 'telefono: Altro elenca le cinque sezioni, Magazzino e Risposte compresi')
     pg.click('.voce[href="#schedine"]'); w()
     ok(pg.inner_text('#titolo') == 'Schedine', 'telefono: Altro porta alle schedine')
     pg.goto(page_url + '#prenotazioni'); w()
@@ -416,7 +649,7 @@ with sync_playwright() as p:
     r = pg.evaluate("(() => { const f = document.querySelector('.dlg-f').getBoundingClientRect(); return [Math.round(f.bottom), innerHeight, document.documentElement.scrollWidth > innerWidth]; })()")
     t = pg.evaluate("(() => { const f = document.querySelector('.tabs').getBoundingClientRect(); return [Math.round(f.bottom), innerHeight]; })()")
     ok(r[0] <= r[1] + 1 and not r[2], 'telefono: pulsanti della scheda sempre in vista', r)
-    for v in ['oggi', 'planning', 'prenotazioni', 'pulizie', 'risposte', 'schedine', 'prezzi', 'impostazioni', 'altro']:
+    for v in ['oggi', 'planning', 'prenotazioni', 'pulizie', 'magazzino', 'risposte', 'schedine', 'prezzi', 'impostazioni', 'altro']:
         pg.goto(page_url + '#' + v); w(200)
         if pg.evaluate('document.documentElement.scrollWidth > document.documentElement.clientWidth'): ok(False, 'telefono: scorrimento orizzontale della pagina in ' + v)
     pg.goto(page_url + '#prezzi'); w(300)

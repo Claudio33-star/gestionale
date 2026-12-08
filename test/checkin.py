@@ -7,11 +7,11 @@ Uso: python3 test/checkin.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI, RADICE, DOCS
+from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI, RADICE, DOCS, oggi
 ESITI.mkdir(exist_ok=True)
 app_url = servi()
 ospiti_url = app_url.replace('index.html', 'checkin.html')
-t = datetime.date.today(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
+t = oggi(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
 conf = json.loads((RADICE / 'config.json').read_text(encoding='utf-8'))
 FUNZIONE = conf['url'].rstrip('/') + '/functions/v1/checkin'
 CODICE = 'AbCdEfGhJkLmNpQrStUvWxYz23456789'
@@ -242,7 +242,7 @@ with sync_playwright() as p:
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     doc = lambda i: pg.evaluate("window.__finto.docs().find(r => r.coll === 'prenotazioni' && r.id === '%s').data" % i)
     pg.goto(app_url + '#prenotazioni'); w(1000)
-    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 15', 'gestionale: dentro, versione 15')
+    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 16', 'gestionale: dentro, versione 16')
 
     # il link per gli ospiti
     pg.click('[data-act=apri][data-id=a]'); w(400)

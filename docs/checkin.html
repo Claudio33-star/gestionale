@@ -792,7 +792,12 @@ const G = (() => {
      Di ogni articolo si sa quanti ce n'erano all'ultimo conteggio in una struttura e quanto ne usa un soggiorno: a ogni cambio, per ospite,
      oppure per ospite a notte. Un soggiorno "usa" i suoi articoli il giorno in cui finisce, quando si rifà la camera.
      Da qui escono solo numeri e testi: niente viene ordinato o comprato, lo fa chi gestisce le case.
-     "dati" è quello che serve dell'archivio: { prenotazioni, unita, ordini }, elenchi di schede ognuna con il suo id. */
+     Un articolo: { nome, tipo ('biancheria' o 'prodotto'), ordine, attivo, quanto, per ('cambio', 'ospite' o 'notte'), minimo, confezione, link,
+       scorte: { <struttura>: { q, quando, ora } } }: quanti ce n'erano all'ultimo conteggio, in che giorno e, se c'è, in che istante.
+     Un ordine: { tipo ('biancheria' o 'prodotti'), strutturaId, creato, consegna, righe: [{ articoloId, nome, q }], stato ('inviato' o 'arrivato'),
+       arrivato (il giorno in cui è arrivato) e, se c'è, arrivatoOra (l'istante in cui è stato segnato arrivato) }.
+     "dati" è quello che serve dell'archivio: { prenotazioni, unita, ordini }, elenchi di schede ognuna con il suo id.
+     "regole" è la scheda impostazioni/magazzino: { lavanderia: { nome, contatto, giorni, anticipo }, giorniSpesa, copertura }. */
   /* Un punto di partenza che si carica con un tocco e poi si cambia. */
   const MG_ARTICOLI = [
     { nome: 'Lenzuolo matrimoniale', tipo: 'biancheria', quanto: 1, per: 'ospite' },
@@ -813,12 +818,13 @@ const G = (() => {
     { nome: 'Spugne', tipo: 'prodotto', quanto: 0.1, per: 'cambio', confezione: 3, minimo: 2 },
   ].map((a, i) => ({ ordine: i + 1, attivo: true, minimo: 0, confezione: 1, ...a }));
   const MG_GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-  const mgGiorno = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  /* Un giorno scritto bene (AAAA-MM-GG) e che esiste: con uno che non esiste i conti sulle date si fermerebbero. */
+  const mgGiorno = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(toDate(s));
   const mgCfr = (x, y) => x < y ? -1 : x > y ? 1 : 0;
   /* I conti con i decimali lasciano un rumore (0,1 × 3 fa 0,30000000000000004): si toglie, così "sotto zero" e "per eccesso" non sbagliano. */
   const mgNetto = n => Math.round(n * 1e6) / 1e6;
-  /* Un numero scritto da una persona: se manca o non è un numero vale "se". */
-  const mgNum = (v, se) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : se; };
+  /* Un numero scritto da una persona, anche con la virgola: se manca o non è un numero vale "se". */
+  const mgNum = (v, se) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim().replace(',', '.')) : NaN; return Number.isFinite(n) ? n : se; };
   const mgIntero = (v, se, min, max) => Math.min(max, Math.max(min, Math.floor(mgNum(v, se))));
   const mgMinimo = a => Math.max(0, mgNum(a.minimo, 0)), mgConfezione = a => Math.max(1, Math.floor(mgNum(a.confezione, 1)));
   /* Per eccesso, a confezioni intere: una confezione è fatta di pezzi interi, quindi esce sempre un numero intero di pezzi. */
@@ -858,7 +864,7 @@ const G = (() => {
       .sort((x, y) => mgCfr(x.data, y.data) || mgCfr(String(x.unitaId), String(y.unitaId)) || mgCfr(String(x.prenId), String(y.prenId)));
   }
   /* Quanti pezzi di un articolo ci sono in un ordine. */
-  const mgRighe = (o, id) => (o.righe || []).reduce((t, r) => t + (r && r.articoloId === id ? Math.max(0, Number(r.q) || 0) : 0), 0);
+  const mgRighe = (o, id) => id == null || !Array.isArray(o.righe) ? 0 : o.righe.reduce((t, r) => t + (r && r.articoloId === id ? Math.max(0, mgNum(r.q, 0)) : 0), 0);
   /* Quello che è stato ordinato e non è ancora arrivato: conta come scorta dal giorno di consegna, o da oggi se quel giorno è già passato. */
   const mgInArrivo = (a, sid, oggi, ordini) => (ordini || []).filter(o => o && o.stato === 'inviato' && o.strutturaId === sid)
     .map(o => ({ g: mgGiorno(o.consegna) && o.consegna > oggi ? o.consegna : oggi, q: mgRighe(o, a.id) })).filter(x => x.q > 0);
@@ -927,24 +933,25 @@ const G = (() => {
   /* La lista della spesa: i prodotti attivi che entro "giorniSpesa" giorni scendono sotto la scorta minima (o sotto zero), o ci sono già.
      Quello che è stato comprato e non è ancora arrivato qui conta come già sullo scaffale: altrimenti un prodotto finito resterebbe in lista
      fino all'arrivo e verrebbe comprato due volte. Da comprare: quanto serve per i prossimi "copertura" giorni più la scorta minima,
-     meno quello che c'è e quello che deve arrivare, a confezioni intere e mai meno di una.
+     meno quello che c'è e quello che deve arrivare, a confezioni intere e mai meno di una. Un acquisto copre almeno i giorni che la lista
+     guarda (se "copertura" è più corta di "giorniSpesa" vale la più lunga): così quello che è appena stato comprato esce sempre dalla lista.
      "resta" è la scorta di oggi; "finisce" e "giorni" dicono quando finisce davvero, cioè contando gli acquisti dal giorno in cui arrivano.
      I prodotti mai contati non sono in lista: tornano a parte (daContare). */
   function mgListaSpesa(articoli, sid, oggi, regole, dati) {
-    const d = dati || {}, r = mgRegole(regole), lungo = Math.max(r.giorniSpesa, r.copertura), finoSpesa = addDays(oggi, r.giorniSpesa), finoCopertura = addDays(oggi, r.copertura);
-    const cambi = mgCambi(d.prenotazioni, d.unita, sid, addDays(oggi, 1), addDays(oggi, lungo)), righe = [], daContare = [];
+    const d = dati || {}, r = mgRegole(regole), copre = Math.max(r.copertura, r.giorniSpesa), finoSpesa = addDays(oggi, r.giorniSpesa);
+    const cambi = mgCambi(d.prenotazioni, d.unita, sid, addDays(oggi, 1), addDays(oggi, copre)), righe = [], daContare = [];
     for (const a of mgAttivi(articoli, 'prodotto')) {
       const s = mgScorta(a, sid, oggi, d).q, nome = String(a.nome || '');
       if (s == null) { daContare.push({ articoloId: a.id, nome }); continue; }
       const minimo = mgMinimo(a), conf = mgConfezione(a), inArrivo = mgInArrivo(a, sid, oggi, d.ordini).reduce((t, x) => t + x.q, 0);
-      let resta = s + inArrivo, manca = mgNetto(resta) < minimo, serve = 0;
+      let ciSara = s + inArrivo, manca = mgNetto(ciSara) < minimo, serve = 0;
       for (const x of cambi) {
         const u = mgUso(a, x);
-        if (x.data <= finoSpesa) { resta -= u; if (mgNetto(resta) < minimo) manca = true; }
-        if (x.data <= finoCopertura) serve += u;
+        serve += u;
+        if (x.data <= finoSpesa) { ciSara -= u; if (mgNetto(ciSara) < minimo) manca = true; }
       }
       if (!manca) continue;
-      const p = mgPrevisione(a, sid, oggi, lungo, d);
+      const p = mgPrevisione(a, sid, oggi, copre, d);
       righe.push({ articoloId: a.id, nome, resta: s, finisce: p.finisce, giorni: p.giorni, q: Math.max(conf, mgPacchi(serve + minimo - s - inArrivo, conf)), link: mgLink(a.link) });
     }
     return { righe, daContare };
@@ -953,11 +960,45 @@ const G = (() => {
   function mgCorredo(articoli, s) {
     return mgAttivi(articoli, 'biancheria').map(a => ({ nome: String(a.nome || ''), q: mgUso(a, s) })).filter(x => x.q > 0);
   }
+  /* Quanti pezzi di un articolo, detti a parole: "2 lenzuola matrimoniali", "1 copripiumino", "3 teli doccia". Il nome dell'articolo è scritto
+     al singolare da chi usa l'app: al plurale si volgono la prima parola e gli aggettivi più comuni che la accompagnano; una parola che fa da
+     specificazione ("doccia" in "telo doccia") resta com'è. Nel dubbio una parola non si tocca: meglio un singolare che un plurale inventato.
+     Per questo una parola in -e cambia solo se finisce in -ale o -one (guanciale, piumone): "federe" e "tovaglie" sono già plurali. */
+  const MG_PLURALI = { lenzuolo: 'lenzuola', lenzuola: 'lenzuola', paio: 'paia', paia: 'paia' };
+  const MG_AGGETTIVI = ['matrimoniale', 'singolo', 'doppio', 'grande', 'piccolo', 'medio', 'bianco', 'colorato', 'invernale', 'estivo', 'leggero', 'pesante', 'nuovo', 'francese'];
+  function mgParolaPlurale(w) {
+    if (MG_PLURALI[w]) return MG_PLURALI[w];
+    if (w.length < 4 || /[^a-z]/.test(w)) return w;
+    if (/io$/.test(w)) return w.slice(0, -1);
+    if (/[cg]o$/.test(w)) return w.slice(0, -1) + 'hi';
+    if (/[cg]a$/.test(w)) return w.slice(0, -1) + 'he';
+    if (/[cg]ia$/.test(w)) return w.slice(0, -2) + (/[aeiou]/.test(w.charAt(w.length - 4)) ? 'ie' : 'e');
+    if (/o$/.test(w)) return w.slice(0, -1) + 'i';
+    if (/a$/.test(w)) return w.slice(0, -1) + 'e';
+    return /(al|on)e$/.test(w) ? w.slice(0, -1) + 'i' : w;
+  }
+  function mgPezzi(q, nome) {
+    const n = mgNetto(mgNum(q, 0)), parole = String(nome || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const numero = String(n).replace('.', ',');
+    if (!parole.length) return numero;
+    /* Una prima parola che non è una parola comune (una sigla, tutta in maiuscolo, con cifre o segni) resta com'è, e con lei tutto il nome. */
+    if (!/^[A-Za-z][a-z]*$/.test(parole[0])) return numero + ' ' + parole.join(' ');
+    const prima = parole[0].toLowerCase();
+    if (n === 1) return numero + ' ' + [prima].concat(parole.slice(1)).join(' ');
+    /* "Lenzuola" è femminile: gli aggettivi la seguono ("lenzuola singole"). */
+    const femminile = MG_PLURALI[prima] === 'lenzuola';
+    const resto = parole.slice(1).map(p => {
+      const w = p.toLowerCase(), base = MG_AGGETTIVI.find(b => w === b || (/o$/.test(b) && w === b.slice(0, -1) + 'a'));
+      if (!base || p !== w) return p;
+      return /e$/.test(w) ? w.slice(0, -1) + 'i' : mgParolaPlurale(femminile && /o$/.test(w) ? w.slice(0, -1) + 'a' : w);
+    });
+    return numero + ' ' + [mgParolaPlurale(prima)].concat(resto).join(' ');
+  }
   /* Il messaggio per la lavanderia: breve, una riga per articolo, il giorno di consegna scritto per intero. Lo manda chi gestisce le case, non l'app.
      Vuoto se non c'è niente da ordinare. */
   function mgMessaggio(nomeLavanderia, nomeStruttura, consegna, righe) {
     const pulito = s => String(s || '').replace(/\s+/g, ' ').trim(), lavanderia = pulito(nomeLavanderia), struttura = pulito(nomeStruttura);
-    const voci = (righe || []).filter(r => r && Number(r.q) > 0).map(r => Math.ceil(mgNetto(Number(r.q))) + ' x ' + pulito(r.nome));
+    const voci = (Array.isArray(righe) ? righe : []).map(r => [Math.ceil(mgNetto(mgNum(r && r.q, 0))), pulito(r && r.nome)]).filter(v => v[0] > 0).map(v => (v[0] + ' x ' + v[1]).trim());
     if (!voci.length) return '';
     const giorno = mgGiorno(consegna) ? MG_GIORNI[dow(consegna)] + ' ' + toDate(consegna).getUTCDate() + ' ' + MESI_PREZZI[toDate(consegna).getUTCMonth()].toLowerCase() : '';
     return 'Buongiorno' + (lavanderia ? ' ' + lavanderia : '') + ',\nvi mando l\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ', da consegnare ' + giorno : '') + ':\n\n' + voci.join('\n') + '\n\nGrazie e buona giornata.';
@@ -966,7 +1007,7 @@ const G = (() => {
   return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura },
-    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, messaggioOrdine: mgMessaggio } };
+    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio } };
 })();
 </script>
 

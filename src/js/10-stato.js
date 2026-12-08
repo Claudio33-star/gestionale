@@ -44,11 +44,15 @@ const ICONE = {
   copia: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
   condividi: '<path d="M12 15V4M8 7.5l4-4 4 4M7 11.5H5.5A1.5 1.5 0 0 0 4 13v6a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-6a1.5 1.5 0 0 0-1.5-1.5H17"/>',
   lucchetto: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
-  telefono: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 17.8h3"/>'
+  telefono: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 17.8h3"/>',
+  magazzino: '<path d="M12 3.5l8 4.25v8.5l-8 4.25-8-4.25v-8.5z"/><path d="M4 7.75L12 12l8-4.25M12 12v8.5"/>',
+  meno: '<path d="M5 12h14"/>',
+  carrello: '<path d="M3.5 4.5h2.3l2.2 10.3h9.9l2-7.3H6.45"/><circle cx="9.4" cy="18.5" r="1.5"/><circle cx="16.8" cy="18.5" r="1.5"/>',
+  furgone: '<path d="M2.5 6h11v9.5h-11zM13.5 9.5h4l3 3.3v2.7h-7"/><circle cx="7" cy="17.6" r="2"/><circle cx="17" cy="17.6" r="2"/>'
 };
-const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
+const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['magazzino', 'Magazzino'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
 const SCHEDE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['altro', 'Altro']];
-const COLL = ['strutture', 'unita', 'prenotazioni', 'eventi', 'impostazioni', 'tabelle', 'portali'];
+const COLL = ['strutture', 'unita', 'prenotazioni', 'eventi', 'impostazioni', 'tabelle', 'portali', 'articoli', 'ordini'];
 const CHIAVE = 'gestionale-affitti-v1';
 const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, useGrouping: 'always' });
 const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
@@ -58,7 +62,10 @@ COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
 const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null },
   /* Check-in online e invio alla Polizia: la lingua dell'invito, l'esito dell'ultimo invio, e per Alloggiati Web quello che si sta scrivendo (mai salvato qui). */
-  ck: { lingua: 'it', esito: null, inCorso: '' }, /* la nuova password mentre la si scrive: mai salvata, dimenticata appena cambiata o uscendo dalla sezione */ pw: { a: '', b: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} } };
+  ck: { lingua: 'it', esito: null, inCorso: '' }, /* la nuova password mentre la si scrive: mai salvata, dimenticata appena cambiata o uscendo dalla sezione */ pw: { a: '', b: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} },
+  /* Magazzino: la struttura scelta, il foglio aperto con quello che ci si sta scrivendo, e i prodotti tolti dalla lista della spesa,
+     struttura per struttura (vedi 69-magazzino.js). */
+  mag: { str: '', foglio: null, occupato: false, spesa: {} } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;

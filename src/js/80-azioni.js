@@ -109,6 +109,25 @@ document.addEventListener('click', async e => {
     if (!nuovi.length) toast('Gli eventi di Verona ci sono già tutti.'); else if (fatti) toast(plur(fatti, 'evento aggiunto', 'eventi aggiunti') + '. Controlla le percentuali.');
     render(); return;
   }
+  /* Magazzino: la struttura, gli articoli consigliati, i fogli (contare, articolo, lavanderia e regole) e i loro pulsanti. */
+  if (act === 'mag-str') { ui.mag.str = t.dataset.v; render(); return; }
+  if (act === 'mag-consigliati') { await magConsigliati(); return; }
+  if (act === 'mag-nuovo') { magApriArticolo('', t.dataset.v); return; }
+  if (act === 'mag-articolo') { magApriArticolo(t.dataset.id); return; }
+  if (act === 'mag-conta') { magApriConta(t.dataset.id); return; }
+  if (act === 'mag-regole') { magApriRegole(); return; }
+  if (act === 'mag-meno' || act === 'mag-piu') { magPasso(t, act === 'mag-piu' ? 1 : -1); return; }
+  if (act === 'mag-tipo') { magTipo(t.dataset.v); return; }
+  if (act === 'mag-giorno') { magGiorno(t); return; }
+  if (act === 'mag-elimina') { await magElimina(t); return; }
+  /* L'ordine alla lavanderia, la lista della spesa, quello che deve arrivare; da Oggi, il magazzino della struttura che ha qualcosa da fare. */
+  if (act === 'mag-ordine') { magApriOrdine(); return; }
+  if (act === 'mag-copia') { await magCopiaMsg(); return; }
+  if (act === 'mag-spunta') { const sid = magSid(); (ui.mag.spesa[sid] || (ui.mag.spesa[sid] = {}))[t.dataset.id] = !t.checked; render(); return; }
+  if (act === 'mag-comprati') { await magComprati(); return; }
+  if (act === 'mag-arrivato') { magApriArrivo(t.dataset.id); return; }
+  if (act === 'mag-annulla') { await magAnnulla(t); return; }
+  if (act === 'mag-vai') { if (S.d.strutture[t.dataset.v]) ui.mag.str = t.dataset.v; if (vistaCorrente() === 'magazzino') render(); else location.hash = '#magazzino'; return; }
   if (act === 'nuova') apriPren('', { unitaId: t.dataset.unita, arrivo: t.dataset.data });
   else if (act === 'apri') apriPren(t.dataset.id);
   else if (act === 'plan-prev') { ui.planStart = G.addDays(ui.planStart, -14); render(); }
@@ -214,6 +233,7 @@ document.addEventListener('input', e => {
   const c = e.target;
   if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.dataset && c.dataset.pw) { ui.pw[c.dataset.pw] = c.value; return; }
+  if (c.dataset && c.dataset.mag) { magCampo(c); return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
@@ -229,6 +249,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset && t.dataset.alg) { (ui.alg.bozza[t.dataset.sid] || (ui.alg.bozza[t.dataset.sid] = {}))[t.dataset.alg] = t.value; return; }
   if (t.dataset && t.dataset.pw) return;
+  if (t.dataset && t.dataset.mag) { magCampo(t, true); return; }
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
@@ -247,10 +268,13 @@ document.addEventListener('change', async e => {
   }
   suCampo(e, true);
 });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'mag-form') magSalva(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
+/* Nei fogli con una riga per articolo (l'ordine alla lavanderia, un arrivo) Invio conferma solo il numero che si sta scrivendo:
+   segnare l'ordine come mandato o come arrivato si fa con il pulsante, mai per sbaglio dalla tastiera. */
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest && e.target.closest('.mg-qr')) { e.preventDefault(); e.target.blur(); } });
 /* Esc chiude con lo stesso movimento del pulsante. */
 $('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
-$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; riempiDlg(''); });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
   if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; }
