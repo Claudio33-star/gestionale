@@ -242,7 +242,7 @@ with sync_playwright() as p:
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     doc = lambda i: pg.evaluate("window.__finto.docs().find(r => r.coll === 'prenotazioni' && r.id === '%s').data" % i)
     pg.goto(app_url + '#prenotazioni'); w(1000)
-    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 12', 'gestionale: dentro, versione 12')
+    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 13', 'gestionale: dentro, versione 13')
 
     # il link per gli ospiti
     pg.click('[data-act=apri][data-id=a]'); w(400)
@@ -272,9 +272,14 @@ with sync_playwright() as p:
     x = doc('a')
     ok(x['ospiti'][1]['nome'] == 'CAMBIATA ALTROVE' and x['pagato'] is False and x['note'] == 'Arrivano alle 19', 'un cambiamento arrivato senza avviso non viene sovrascritto: prima di salvare la scheda rilegge', [x['ospiti'][1]['nome'], x['pagato'], x['note']])
 
+    # finché Alloggiati Web non è collegato, dall'elenco delle schedine non si può inviare
+    pg.goto(app_url + '#schedine'); w(700)
+    schedine_prima = pg.locator('[data-act=alg-invia]').count()
     # collegare Alloggiati Web
     pg.goto(app_url + '#impostazioni'); w(700)
-    ok('Da collegare' in pg.inner_text('#alloggiati') and pg.locator('#alg-password-pal[type=password]').count() == 1 and pg.locator('#alg-wskey-pal[type=password]').count() == 1, 'impostazioni: Alloggiati Web da collegare; password e chiave non si leggono sullo schermo')
+    ok('Da collegare' in pg.inner_text('#alloggiati') and pg.locator('[data-alg]').count() == 0 and pg.locator('[data-act=alg-cambia]').count() == 1, 'impostazioni: Alloggiati Web da collegare, con un solo pulsante per struttura')
+    pg.click('[data-act=alg-cambia]'); w(250)
+    ok(pg.locator('#alg-password-pal[type=password]').count() == 1 and pg.locator('#alg-wskey-pal[type=password]').count() == 1 and pg.locator('#alg-utente-pal').count() == 1, 'collega questa struttura: compaiono i tre campi; password e chiave non si leggono sullo schermo')
     pg.click('[data-act=alg-salva]'); w(300)
     ok('Servono tutti e tre' in pg.inner_text('#toast') and pg.evaluate('window.__finto.alg()') == {}, 'senza i tre dati non salva niente')
     pg.fill('#alg-utente-pal', 'PROVA01'); pg.click('#alg-password-pal'); pg.keyboard.type('sbagliata'); pg.click('#alg-wskey-pal'); pg.keyboard.type('CHIAVE-di-PROVA+/=='); w(150)
@@ -296,7 +301,7 @@ with sync_playwright() as p:
 
     # invio con un tocco dalla scheda
     pg.goto(app_url + '#schedine'); w(700)
-    ok('Collega Alloggiati Web' in pg.inner_text('.passo.fatto') and pg.locator('[data-act=alg-invia]').count() == 2, 'schedine: primo passo fatto, e le prenotazioni pronte hanno il pulsante per inviare', pg.locator('[data-act=alg-invia]').count())
+    ok('Collega Alloggiati Web' in pg.inner_text('.passo.fatto') and pg.locator('[data-act=alg-invia]').count() == 2 and schedine_prima == 0, 'schedine: primo passo fatto, e le prenotazioni pronte hanno il pulsante per inviare', pg.locator('[data-act=alg-invia]').count())
     pg.screenshot(path=str(ESITI / 'schedine.png'))
     pg.click('[data-act=apri][data-id=z] >> nth=0') if pg.locator('[data-act=apri][data-id=z]').count() else pg.evaluate("apriPren('z')"); w(400)
     ok(pg.locator('[data-act=ck-invia]').count() == 0 and 'dal giorno dell\'arrivo' in pg.inner_text('#dlg-invio'), 'arrivo futuro: non si può inviare prima, e la scheda spiega perché')
