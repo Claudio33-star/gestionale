@@ -14,11 +14,20 @@ function apriPren(id, preset) {
   draftAperti = new Set(); ui.conferma = '';
   riempiDlg(dlgHtml());
   aggiornaCalcoli();
-  if (!$('#dlg').open) $('#dlg').showModal();
+  dlgMostra();
   $('.dlg-b').scrollTop = 0;
   if (!draft.id || (draft.sync && draft.sync.daCompletare)) { const r = $('#b-ref'); r.focus(); r.select(); }
 }
-function chiudiDlg() { draft = null; draftBase = null; if ($('#dlg').open) $('#dlg').close(); }
+/* La finestra esce con un movimento breve, poi si chiude davvero. Se nel frattempo se ne apre un'altra, l'uscita si annulla (dlgMostra). */
+let dlgEsce = 0;
+function dlgMostra() { const d = $('#dlg'); clearTimeout(dlgEsce); dlgEsce = 0; d.classList.remove('esce'); if (!d.open) d.showModal(); }
+function chiudiDlg() {
+  draft = null; draftBase = null;
+  const d = $('#dlg'); if (!d.open || dlgEsce) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
+  d.classList.add('esce');
+  dlgEsce = setTimeout(() => { dlgEsce = 0; d.classList.remove('esce'); if (d.open) d.close(); }, 170);
+}
 /* Mentre la scheda è aperta, la stessa prenotazione può cambiare nell'archivio: gli ospiti compilano il check-in online, il server segna l'invio
    alla Polizia, qualcuno la modifica da un altro dispositivo. I campi che qui non sono stati toccati prendono il valore nuovo; quelli che si
    stanno scrivendo restano. Fanno eccezione gli ospiti appena compilati dal check-in online: vincono loro, perché sono i dati scritti dagli ospiti. */
@@ -83,7 +92,7 @@ function dlgHtml() {
     ${bloccoDlg('schedine', 'Ospiti per le schedine', `<div id="dlg-ospiti">${ospitiHtml()}</div>`)}
     ${bloccoDlg('invia', 'Schedine alla Polizia', `<div id="dlg-invio" class="blocco">${invioHtml()}</div>`)}
   </div>
-  <div class="dlg-f"><p id="dlg-err" role="alert"></p><div>${b.id ? '<button type="button" class="btn danger" data-act="dlg-elimina">Elimina</button>' : ''}</div>
+  <div class="dlg-f"><p id="dlg-err" role="alert"></p><div>${b.id ? '<button type="button" class="btn danger" data-act="dlg-elimina">Elimina</button>' : '<button type="button" class="testo-link" data-act="dlg-chiudi-date" title="Non è una prenotazione: la camera non si vende in queste date">Chiudi queste date</button>'}</div>
     <div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary"><span class="t-lunga">Salva prenotazione</span><span class="t-corta">Salva</span></button></div></div></form>`;
 }
 function pickHtml(label, tab, i, f, v) {

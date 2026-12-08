@@ -42,7 +42,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 14', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 15', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()
@@ -71,6 +71,18 @@ with sync_playwright() as p:
     ok('Portali letti' in pg.inner_text('#toast') and 'Portali letti' in pg.inner_text('#rail-foot') and pg.evaluate("window.__finto.docs().filter(r => r.coll === 'prenotazioni').length") == 3, 'leggi i portali adesso: nuova prenotazione e ora aggiornata', pg.inner_text('#toast'))
     ok('Sei entrato come titolare@example.com' in pg.inner_text('#vista') and pg.locator('[data-act=esci]').count() == 1, 'impostazioni: mostra con quale email sei entrato')
     pg.screenshot(path=str(ESITI / 'impostazioni.png'))
+    # cambio della password da dentro, senza email
+    pg.fill('#pw-nuova', 'corta'); pg.click('[data-act=pw-cambia]'); w()
+    ok('almeno 8' in pg.inner_text('#toast'), 'cambia password: rifiuta una password corta', pg.inner_text('#toast'))
+    pg.fill('#pw-nuova', 'password-nuova-1'); pg.fill('#pw-conferma', 'password-nuova-2'); pg.click('[data-act=pw-cambia]'); w()
+    ok('non sono uguali' in pg.inner_text('#toast'), 'cambia password: le due scritture devono essere uguali', pg.inner_text('#toast'))
+    pg.evaluate("render()"); w(100)
+    ok(pg.input_value('#pw-nuova') == 'password-nuova-1', 'cambia password: quello che si sta scrivendo resta se la pagina si ridisegna')
+    vecchia = pg.evaluate("JSON.parse(localStorage.getItem('finto-supabase')).utenti['titolare@example.com'].password")
+    pg.fill('#pw-conferma', 'password-nuova-1'); pg.click('[data-act=pw-cambia]'); w(400)
+    nuova = pg.evaluate("JSON.parse(localStorage.getItem('finto-supabase')).utenti['titolare@example.com'].password")
+    ok('Password cambiata' in pg.inner_text('#toast') and nuova == 'password-nuova-1' and pg.input_value('#pw-nuova') == '' and pg.evaluate("ui.pw.a") == '', 'cambia password: salvata, campi svuotati', nuova)
+    pg.fill('#pw-nuova', vecchia); pg.fill('#pw-conferma', vecchia); pg.click('[data-act=pw-cambia]'); w(400)
     # uscita
     pg.click('[data-act=esci]'); w(500)
     ok(pg.is_visible('#accesso') and pg.evaluate("document.querySelectorAll('.cam, .pr, .bar').length") == 0, 'uscita: torna all\'accesso e toglie i dati dallo schermo')

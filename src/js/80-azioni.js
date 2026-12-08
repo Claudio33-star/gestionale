@@ -145,6 +145,27 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'elimina') { if (confermaDue(t, t.dataset.coll + ':' + t.dataset.id)) { await elimina(t.dataset.coll, t.dataset.id); render(); } }
   else if (act === 'dlg-chiudi') chiudiDlg();
+  else if (act === 'dlg-chiudi-date') {
+    /* Una data chiusa è una scheda senza ospiti che si chiama "Chiusa": occupa la camera e basta. */
+    if (!draft || draft.id) return;
+    draft.referente = 'Chiusa'; draft.adulti = 0; draft.bambini = 0; draft.totale = 0; draft.canale = 'altro';
+    const u = draft.unitaId;
+    if (await salvaPren(true)) { chiudiDlg(); toast('Date chiuse nel gestionale. Ricorda di chiuderle anche su Booking e Airbnb.'); }
+    else if (draft && draft.unitaId === u) { draft.referente = ''; draft.adulti = 2; draft.canale = 'diretto'; }
+  }
+  else if (act === 'pw-cambia') {
+    const a = $('#pw-nuova'), b = $('#pw-conferma');
+    if (!a || S.mode !== 'cloud') return;
+    if (a.value.length < 8) { toast('La password deve avere almeno 8 caratteri.'); a.focus(); return; }
+    if (a.value !== b.value) { toast('Le due password non sono uguali: riscrivile.'); b.focus(); return; }
+    t.disabled = true;
+    let errore = null;
+    try { errore = (await sb.auth.updateUser({ password: a.value })).error; } catch (err) { errore = err; }
+    t.disabled = false;
+    if (errore) { toast(erroreAccesso(errore)); return; }
+    a.value = ''; b.value = ''; ui.pw = { a: '', b: '' }; if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    toast('Password cambiata. Sugli altri dispositivi rientra con quella nuova.');
+  }
   else if (act === 'dlg-elimina') { if (draft && draft.id && confermaDue(t, 'pren:' + draft.id)) { const id = draft.id; chiudiDlg(); if (await elimina('prenotazioni', id)) toast('Prenotazione eliminata.'); } }
   else if (act === 'calcola') {
     if (!draft) return; const u = { ...S.d.unita[draft.unitaId], id: draft.unitaId }, L = listino(); let tot = 0, senza = false;
@@ -192,6 +213,7 @@ document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'syn
 document.addEventListener('input', e => {
   const c = e.target;
   if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
+  if (c.dataset && c.dataset.pw) { ui.pw[c.dataset.pw] = c.value; return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
@@ -206,6 +228,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset && t.dataset.alg) { (ui.alg.bozza[t.dataset.sid] || (ui.alg.bozza[t.dataset.sid] = {}))[t.dataset.alg] = t.value; return; }
+  if (t.dataset && t.dataset.pw) return;
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
@@ -225,10 +248,12 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
+/* Esc chiude con lo stesso movimento del pulsante. */
+$('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
 $('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
-  if (vistaCorrente() !== 'impostazioni') ui.alg.bozza = {};
+  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; }
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

@@ -1,7 +1,7 @@
 /* ----- Schedine ----- */
 function schedineDati(strId, data) {
   const ids = new Set(arr('unita').filter(u => u.strutturaId === strId).map(u => u.id)), cod = codItalia();
-  const pren = prenAttive().filter(p => p.arrivo === data && ids.has(p.unitaId)), righe = [], problemi = [], pronte = [];
+  const pren = prenVere().filter(p => p.arrivo === data && ids.has(p.unitaId)), righe = [], problemi = [], pronte = [];
   pren.forEach(p => {
     const osp = (p.ospiti || []).slice().sort((a, b) => (G.CAPI.includes(a.tipo) ? 0 : 1) - (G.CAPI.includes(b.tipo) ? 0 : 1));
     if (!osp.length) { problemi.push(nomeP(p) + ': nessun ospite inserito'); return; }
@@ -16,7 +16,7 @@ function schedineDati(strId, data) {
 function vSchedine() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), strutture = struttureOrd(), im = imp(), cod = codItalia(), nube = S.mode === 'cloud';
   if (!S.d.strutture[ui.sch.str] && strutture.length) ui.sch.str = strutture[0].id;
-  const sospese = prenAttive().filter(p => !p.schedineInviate && p.arrivo <= oggi && p.arrivo >= G.addDays(oggi, -7)).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
+  const sospese = prenVere().filter(p => !p.schedineInviate && p.arrivo <= oggi && p.arrivo >= G.addDays(oggi, -7)).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
   const dati = ui.sch.str ? schedineDati(ui.sch.str, ui.sch.data) : { pren: [], righe: [], problemi: [], pronte: [] };
   const righello = Array.from({ length: 168 }, (_, i) => (i + 1) % 10 === 0 ? String(((i + 1) / 10) % 10) : '·').join('');
   const scad = p => p.arrivo === oggi ? pill('Entro domani') : p.arrivo === ieri ? pill('Scade oggi', 'warn') : pill('In ritardo', 'bad');

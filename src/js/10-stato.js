@@ -43,6 +43,7 @@ const ICONE = {
   invia: '<path d="M20.5 3.5L10 14M20.5 3.5l-6.3 17-4.2-6.5-6.5-4.2z"/>',
   copia: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
   condividi: '<path d="M12 15V4M8 7.5l4-4 4 4M7 11.5H5.5A1.5 1.5 0 0 0 4 13v6a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-6a1.5 1.5 0 0 0-1.5-1.5H17"/>',
+  lucchetto: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   telefono: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 17.8h3"/>'
 };
 const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
@@ -57,7 +58,7 @@ COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
 const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null },
   /* Check-in online e invio alla Polizia: la lingua dell'invito, l'esito dell'ultimo invio, e per Alloggiati Web quello che si sta scrivendo (mai salvato qui). */
-  ck: { lingua: 'it', esito: null, inCorso: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} } };
+  ck: { lingua: 'it', esito: null, inCorso: '' }, /* la nuova password mentre la si scrive: mai salvata, dimenticata appena cambiata o uscendo dalla sezione */ pw: { a: '', b: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
@@ -82,6 +83,8 @@ const struttureOrd = () => arr('strutture').sort(perNome);
 const unitaOrd = () => { const pos = {}; struttureOrd().forEach((s, i) => { pos[s.id] = i; }); return arr('unita').sort((a, b) => (pos[a.strutturaId] ?? 99) - (pos[b.strutturaId] ?? 99) || perNome(a, b)); };
 const imp = () => ({ tassaMaxNotti: 0, weekendPerc: 0, anticipoGiorni: 60, anticipoPerc: 0, ultimoGiorni: 7, ultimoSconto: 0, occSoglia: 60, occPerc: 0, livello: 0, arrotonda: 1, mesi: [], cancellaDoc: true, ...(S.d.impostazioni.generale || {}) });
 const prenAttive = () => arr('prenotazioni').filter(p => p.stato !== 'cancellata');
+/* Le prenotazioni di ospiti veri: una data chiusa occupa la camera ma non ha arrivi, pulizie, schedine né incasso. */
+const prenVere = () => prenAttive().filter(p => !G.chiusura(p));
 const notti = p => Math.max(0, G.diffDays(p.arrivo, p.partenza));
 const persone = p => (Number(p.adulti) || 0) + (Number(p.bambini) || 0);
 const plur = (n, uno, piu) => n + ' ' + (n === 1 ? uno : piu);

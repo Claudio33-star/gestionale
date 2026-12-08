@@ -695,3 +695,64 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 .alg-t b{font-weight:650;font-size:15px}
 .alg-app{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;padding:14px;border-radius:14px;background:var(--surface-2)}
 .alg-app>b,.alg-app>.tools,.alg-app>ul,.alg-app>p{grid-column:1 / -1}
+
+/* ===== Versione 15: date chiuse, movimento, rifiniture ===== */
+/* Data chiusa: grigia, con il lucchetto, mai confusa con una prenotazione */
+.bar.chiusa{background-color:var(--fill);background-image:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in srgb,var(--ink) 7%,transparent) 7px 14px);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-2)}
+.bar.chiusa .bar-ch{background:transparent;color:var(--muted)}
+.bar.chiusa .bar-ch svg{width:15px;height:15px}
+.k-chiusa .cam-c{background:repeating-linear-gradient(135deg,var(--fill) 0 9px,var(--surface-2) 9px 18px)}
+.k-chiusa .cam-c::after{display:none}
+.k-chiusa .cam-m{color:var(--faint);text-shadow:none}
+.k-chiusa .cam-c .pill{background:var(--surface);color:var(--muted)}
+.pw{display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:14px;background:var(--surface-2)}
+.c-checkin .riga-dx .btn{margin-left:2px}
+@container (max-width:520px){.c-checkin .riga-dx{width:100%;justify-content:space-between}}
+
+/* La finestra: entra da destra, esce da dove è entrata; lo sfondo sfuma. Sul telefono sale dal basso, come un foglio. */
+@keyframes esce-dx{to{transform:translateX(40px);opacity:0}}
+@keyframes vela{from{opacity:0}}
+@keyframes vela-via{to{opacity:0}}
+@keyframes sale{from{transform:translateY(7%);opacity:.4}to{transform:none;opacity:1}}
+@keyframes scende{to{transform:translateY(6%);opacity:0}}
+dialog#dlg[open]::backdrop{animation:vela .26s ease-out}
+dialog#dlg.esce{animation:esce-dx .17s cubic-bezier(.4,0,1,1) forwards}
+dialog#dlg.esce::backdrop{animation:vela-via .17s ease-in forwards}
+dialog#dlg[open]:not(.esce) .dlg-b>*{animation:su .36s cubic-bezier(.2,.8,.2,1) both}
+dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(2){animation-delay:.03s}
+dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(3){animation-delay:.06s}
+dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
+
+/* All'ingresso in una sezione i grafici si disegnano: le barre crescono, gli avanzamenti si riempiono, la linea compare. */
+@keyframes cresce{from{transform:scaleY(0)}}
+@keyframes riempie{from{transform:scaleX(0)}}
+@keyframes compare{from{opacity:0}}
+#vista.entra .mini i{transform-origin:bottom;animation:cresce .5s cubic-bezier(.2,.8,.2,1) .18s both}
+#vista.entra .mini span:nth-child(2) i{animation-delay:.21s}
+#vista.entra .mini span:nth-child(3) i{animation-delay:.24s}
+#vista.entra .mini span:nth-child(4) i{animation-delay:.27s}
+#vista.entra .mini span:nth-child(5) i{animation-delay:.3s}
+#vista.entra .mini span:nth-child(6) i{animation-delay:.33s}
+#vista.entra .mini span:nth-child(7) i{animation-delay:.36s}
+#vista.entra .c-prog i,#vista.entra .barra-p i{transform-origin:left;animation:riempie .7s cubic-bezier(.2,.8,.2,1) .2s both}
+#vista.entra .area svg,#vista.entra .graf-a svg,#vista.entra .ciambella g{animation:compare .7s ease-out .2s both}
+#vista.entra .plan .bar{animation:compare .35s ease-out .12s both}
+
+/* Tocco: ogni riga che si può premere risponde subito */
+.todo:active,.arr:active,.pr:active,.voce:active,.piega summary:active{background:var(--sel)}
+.chip:active,.seg button:active,.tabs a:active{transform:scale(.96)}
+.chip,.seg button,.tabs a{transition:transform .1s,background .15s,border-color .15s,color .15s}
+.wg{transition:box-shadow .16s,transform .16s}
+@media (hover:hover){.wg:hover{box-shadow:var(--ombra-2);transform:translateY(-2px)}}
+.cnt,.conta{animation:compare .3s ease-out}
+/* L'avviso breve arriva con un piccolo rimbalzo */
+#toast{transition:opacity .22s,transform .34s cubic-bezier(.3,1.4,.5,1)}
+#toast:not(.on){transform:translateY(14px) scale(.96)}
+/* Barra delle sezioni sul telefono: la voce scelta ha il suo segno */
+@media (max-width:640px){
+  .tabs a[aria-current="page"]::before{content:"";position:absolute;top:-6px;left:50%;width:26px;height:3px;margin-left:-13px;border-radius:0 0 3px 3px;background:var(--accent)}
+  dialog#dlg[open]{animation:sale .3s cubic-bezier(.2,.85,.2,1)}
+  dialog#dlg.esce{animation:scende .17s cubic-bezier(.4,0,1,1) forwards}
+  .pw{padding:12px}
+}
+@media (prefers-reduced-motion: reduce){dialog#dlg[open]::backdrop,dialog#dlg.esce,dialog#dlg .dlg-b>*,#vista.entra *,.cnt,.conta{animation:none!important}}
