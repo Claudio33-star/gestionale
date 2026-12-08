@@ -568,8 +568,10 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 :root[data-solo] .rail,:root[data-solo] .tabs,:root[data-solo] .cerca,:root[data-solo] [data-act=nuova]{display:none}
 :root[data-solo] .app{grid-template-columns:minmax(0,1fr)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
-#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-#toast.on{opacity:1;transform:translateX(-50%)}
+#toast{position:fixed;left:0;right:0;bottom:26px;margin:0 auto;width:max-content;max-width:calc(100% - 32px);text-align:center;transform:translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:22px;font-size:14px;font-weight:600;line-height:1.4;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#toast.on{opacity:1;transform:none}
+/* Con una finestra aperta l'avviso sta dentro la finestra (vedi toast): al centro, sopra ai pulsanti in fondo */
+#dlg #toast{left:calc(100% - min(660px,100%));bottom:calc(88px + env(safe-area-inset-bottom));max-width:calc(min(660px,100%) - 32px)}
 
 /* Accesso */
 #accesso{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));background:radial-gradient(70% 55% at 50% 0%,color-mix(in srgb,var(--vivo) 16%,transparent),transparent 70%),var(--canvas);overflow-y:auto}
@@ -684,6 +686,8 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .tbl th,.tbl td{padding-left:16px;padding-right:16px}
   .t-corta{display:inline}
   dialog#dlg{width:100%}
+  #toast{bottom:calc(78px + env(safe-area-inset-bottom))}
+  :root[data-solo] #toast{bottom:calc(22px + env(safe-area-inset-bottom))}
   #dlg-form,.dlg-foglio{overflow-y:auto}
   .pz-fissa .btn{flex:1 1 100%}
   .tbl td.stretta input{width:84px;min-width:0}
@@ -700,7 +704,7 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 
 /* Check-in online, invio alla Polizia e collegamento con Alloggiati Web */
 .ck-link{display:flex;gap:8px;align-items:stretch}
-.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted)}
+.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted);cursor:pointer;text-overflow:ellipsis}
 #ck-msg{font-size:13.5px;line-height:1.5;resize:vertical;color:var(--muted);width:100%}
 .testo-link{border:0;background:none;color:var(--muted);font-weight:550;font-size:13px;cursor:pointer;padding:6px 4px;border-radius:8px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
 .testo-link:hover{color:var(--ink)}
@@ -1448,7 +1452,35 @@ function intervallo(a, b) {
 }
 const pill = (t, k) => `<span class="pill ${k || ''}">${esc(t)}</span>`;
 const canale = c => `<span class="chan"><i class="ch-${esc(CANALI[c] ? c : 'altro')}" aria-hidden="true">${esc((CANALI[c] || 'Altro')[0])}</i>${esc(CANALI[c] || 'Altro')}</span>`;
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3800); }
+/* L'avviso breve in basso. Una finestra aperta (la scheda di una prenotazione, il foglio di un prezzo) sta sopra a tutto il resto della pagina
+   e lo coprirebbe: finché è aperta, l'avviso vive dentro la finestra. */
+function toast(t) {
+  const el = toast.el || (toast.el = $('#toast')), d = $('#dlg'), casa = d && d.open ? d : document.body;
+  if (el.parentNode !== casa) casa.appendChild(el);
+  el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3800);
+}
+/* Riempie la finestra (o la svuota, alla chiusura) senza portarsi via l'avviso che ci sta dentro. */
+function riempiDlg(html) {
+  const d = $('#dlg'), el = toast.el, dentro = !!el && el.parentNode === d;
+  d.innerHTML = html;
+  if (dentro) (d.open ? d : document.body).appendChild(el);
+}
+/* Copia un testo negli appunti e dice se è andata. Prima nel modo di oggi; dove il browser non lo permette (succede nei browser dentro
+   altre app, per esempio quello dentro Claude) nel modo di una volta: un campo che non si vede, selezionato e copiato.
+   Il campo va messo dentro la finestra aperta, perché fuori da lì non si può selezionare niente. */
+async function copiaTesto(testo) {
+  testo = String(testo ?? '');
+  try { await navigator.clipboard.writeText(testo); return true; } catch (e) { /* si prova nell'altro modo */ }
+  const d = $('#dlg'), prima = document.activeElement, t = document.createElement('textarea');
+  t.value = testo; t.readOnly = true; t.tabIndex = -1; t.setAttribute('aria-hidden', 'true');
+  t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px';
+  (d && d.open ? d : document.body).appendChild(t);
+  let ok = false;
+  try { t.focus({ preventScroll: true }); t.select(); t.setSelectionRange(0, testo.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  t.remove();
+  if (prima && prima.focus) try { prima.focus({ preventScroll: true }); } catch (e) { /* il campo di prima non c'è più */ }
+  return ok;
+}
 
 /* ----- Archivio: il database dell'app (Supabase). Senza configurazione i dati restano in questo browser, cosa utile solo per le prove ----- */
 const CONFIG = window.__GESTIONALE_CONFIG || { url: 'https://cgfiwegaleixldezwbyk.supabase.co', key: 'sb_publishable_Du0IFsIRiwAh21E9f0f-9g_yOhfLtLA' };
@@ -1804,7 +1836,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 13';
+const VERSIONE = 'Versione 14';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -2249,7 +2281,7 @@ function vPrezzi() {
 function apriPrezzo(unitaId, data) {
   if (!S.d.unita[unitaId]) return;
   draft = null; ui.conferma = ''; ui.prezzi.aperto = { unita: unitaId, data };
-  $('#dlg').innerHTML = prezzoFoglio();
+  riempiDlg(prezzoFoglio());
   if (!$('#dlg').open) $('#dlg').showModal();
 }
 function prezzoFoglio() {
@@ -2426,19 +2458,23 @@ const quandoBreve = v => { const d = new Date(v); return v && !isNaN(d) ? oraBre
 /* Nella scheda della prenotazione: il link da mandare agli ospiti e a che punto sono. */
 function checkinHtml() {
   const b = draft, st = G.checkin.stato(b);
+  /* Dal giorno dopo la partenza il server non apre più il link: qui lo si dice, invece di proporre un link che non funziona. */
+  const finito = /^\d{4}-\d{2}-\d{2}$/.test(b.partenza || '') && G.todayStr() > b.partenza;
   if (b.stato === 'cancellata') return '<p class="muted small">La prenotazione è cancellata: il check-in online non serve.</p>';
   if (G.chiusura(b)) return '<p class="muted small">È una data chiusa, non una prenotazione: il check-in online non serve.</p>';
   if (!b.id) return '<p class="muted small">Salva la prenotazione: poi qui trovi il link da mandare agli ospiti, che scrivono da soli i propri dati dal telefono.</p>';
+  if (st.k === 'nessuno' && finito) return '<p class="muted small">Il soggiorno è già finito: il check-in online non serve più.</p>';
   if (st.k === 'nessuno') return `<p class="small">Gli ospiti scrivono da soli i propri dati, dal telefono, prima di arrivare. All'arrivo tu guardi i documenti e invii alla Polizia con un tocco.</p>
     <div class="tools"><button type="button" class="btn" data-act="ck-crea">${icona('link')}Crea il link per gli ospiti</button></div>`;
   if (st.k === 'inviato' || st.k === 'controllato') return `<div class="tools">${pill(st.k === 'inviato' ? 'Schedine inviate' : 'Documenti controllati', 'ok')}<span class="muted small">Il link è chiuso: gli ospiti non possono più cambiare i dati.</span></div>`;
   const quando = st.k === 'compilato' ? quandoBreve(st.quando) : '';
+  if (finito) return `<div class="tools">${st.k === 'compilato' ? pill('Compilato: ' + plur(st.n, 'ospite', 'ospiti'), 'ok') : pill('Link scaduto')}<span class="muted small">Il soggiorno è finito (partenza ${esc(dataBreve(b.partenza))}): il link non si apre più.</span></div>`;
   return `<div class="tools">${st.k === 'compilato' ? pill('Compilato: ' + plur(st.n, 'ospite', 'ospiti'), 'ok') : pill('In attesa degli ospiti', 'warn')}${quando ? `<span class="muted small">${esc(quando)}</span>` : ''}</div>
-    <div class="f"><label for="ck-link">Link da mandare agli ospiti</label><div class="ck-link"><input id="ck-link" readonly value="${esc(linkCheckin(b.checkin.codice))}"><button type="button" class="btn" data-act="ck-copia-link">${icona('copia')}Copia</button></div></div>
+    <div class="f"><label for="ck-link">Link da mandare agli ospiti</label><div class="ck-link"><input id="ck-link" readonly data-act="ck-copia-link" title="Premi per copiare il link" value="${esc(linkCheckin(b.checkin.codice))}"><button type="button" class="btn" data-act="ck-copia-link">${icona('copia')}Copia</button></div></div>
     <div class="f"><label id="ck-l-et">Messaggio già pronto, nella lingua dell'ospite</label><div class="chips" role="group" aria-labelledby="ck-l-et">${G.risposte.LINGUE.map(([v, l]) => `<button type="button" class="chip" data-act="ck-lingua" data-v="${v}" aria-pressed="${v === ui.ck.lingua}">${esc(l)}</button>`).join('')}</div>
       <textarea id="ck-msg" rows="7" readonly aria-label="Messaggio di invito al check-in online">${esc(ckMessaggio(b))}</textarea></div>
     <div class="tools"><button type="button" class="btn primary" data-act="ck-copia-msg">${icona('copia')}Copia il messaggio</button>${navigator.share ? `<button type="button" class="btn" data-act="ck-condividi">${icona('condividi')}Condividi</button>` : ''}<span class="spazio"></span><button type="button" class="testo-link" data-act="ck-rinnova">Crea un link nuovo</button></div>
-    <p class="muted small">Incollalo nella chat di Booking o di Airbnb, in un'email o su WhatsApp. ${st.k === 'compilato' ? 'Se gli ospiti compilano di nuovo, i dati nuovi prendono il posto dei vecchi.' : 'Quando gli ospiti compilano, i loro dati compaiono qui sotto da soli.'}</p>`;
+    <p class="muted small">Incollalo nella chat di Booking o di Airbnb, in un'email o su WhatsApp. Per vedere la pagina come la vedono gli ospiti, incolla il link nel browser. ${st.k === 'compilato' ? 'Se gli ospiti compilano di nuovo, i dati nuovi prendono il posto dei vecchi.' : 'Quando gli ospiti compilano, i loro dati compaiono qui sotto da soli.'}</p>`;
 }
 const esitoInvioHtml = e => `<div class="avviso ${e.ok ? 'ok' : 'bad'}">${icona(e.ok ? 'check' : 'allerta')}<span>${esc(e.testo)}${e.dettaglio && e.dettaglio.length ? `<ul class="lista">${e.dettaglio.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</span></div>`;
 /* Nella scheda della prenotazione: le schedine sono pronte? Il pulsante che le manda alla Polizia. */
@@ -2605,7 +2641,7 @@ function apriPren(id, preset) {
   draftBase = draft.id ? clona(draft) : null;
   ui.ck.lingua = linguaOspite(draft); ui.ck.esito = null;
   draftAperti = new Set(); ui.conferma = '';
-  $('#dlg').innerHTML = dlgHtml();
+  riempiDlg(dlgHtml());
   aggiornaCalcoli();
   if (!$('#dlg').open) $('#dlg').showModal();
   $('.dlg-b').scrollTop = 0;
@@ -2820,8 +2856,8 @@ document.addEventListener('click', async e => {
     const k = rispCalcola(), suMisura = act === 'risp-claude';
     if (suMisura && !ui.risp.msg.trim()) { e.preventDefault(); toast('Incolla prima il messaggio dell\'ospite.'); return; }
     const testo = suMisura ? G.risposte.richiesta(ui.risp.msg, G.risposte.lingua(ui.risp.msg) || (ui.risp.manL ? ui.risp.lingua : ''), k.c.o) : (($('#risp-testo') || {}).value || k.testo);
-    try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
-    catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
+    if (await copiaTesto(testo)) toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.');
+    else toast('Da qui non riesco a copiare: seleziona il testo e copialo a mano.');
     return;
   }
   if (act === 'ck-crea' || act === 'ck-rinnova') {
@@ -2840,8 +2876,8 @@ document.addEventListener('click', async e => {
     if (!draft || !draft.checkin) return;
     const soloLink = act === 'ck-copia-link', testo = soloLink ? linkCheckin(draft.checkin.codice) : ckMessaggio(draft);
     if (act === 'ck-condividi') { try { await navigator.share({ text: testo }); } catch (err) { /* chiusa senza condividere */ } return; }
-    try { await navigator.clipboard.writeText(testo); toast(soloLink ? 'Link copiato.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.'); }
-    catch (err) { toast('Il browser non permette la copia: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
+    if (await copiaTesto(testo)) toast(soloLink ? 'Link copiato: ora puoi incollarlo.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.');
+    else { toast('Da qui non riesco a copiare: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
     return;
   }
   if (act === 'ck-invia') {
@@ -2909,7 +2945,7 @@ document.addEventListener('click', async e => {
   else if (act === 'sch-scarica' || act === 'sch-copia' || act === 'sch-segna') {
     const dati = schedineDati(ui.sch.str, ui.sch.data), testo = dati.righe.join('\r\n');
     if (act === 'sch-segna') await segnaInviate(dati.pronte);
-    else if (act === 'sch-copia') { try { await navigator.clipboard.writeText(testo); toast('Testo copiato: incollalo in un file .txt.'); } catch (err) { toast('Il browser non permette la copia: usa Scarica il file.'); } }
+    else if (act === 'sch-copia') toast(await copiaTesto(testo) ? 'Testo copiato: incollalo in un file .txt.' : 'Da qui non riesco a copiare: usa Scarica il file.');
     else if (S.dl) { try { await S.dl.save({ filename: 'schedine-' + ui.sch.data + '.txt', data: testo }); toast('File salvato.'); } catch (err) { if (!err || err.code !== 'declined') toast('Non riesco a salvare il file qui: usa Copia il testo.'); } }
   }
   else if (act === 'ev-add') {
@@ -3005,7 +3041,7 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
   if (vistaCorrente() !== 'impostazioni') ui.alg.bozza = {};

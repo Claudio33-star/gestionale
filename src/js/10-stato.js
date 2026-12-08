@@ -97,5 +97,33 @@ function intervallo(a, b) {
 }
 const pill = (t, k) => `<span class="pill ${k || ''}">${esc(t)}</span>`;
 const canale = c => `<span class="chan"><i class="ch-${esc(CANALI[c] ? c : 'altro')}" aria-hidden="true">${esc((CANALI[c] || 'Altro')[0])}</i>${esc(CANALI[c] || 'Altro')}</span>`;
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3800); }
+/* L'avviso breve in basso. Una finestra aperta (la scheda di una prenotazione, il foglio di un prezzo) sta sopra a tutto il resto della pagina
+   e lo coprirebbe: finché è aperta, l'avviso vive dentro la finestra. */
+function toast(t) {
+  const el = toast.el || (toast.el = $('#toast')), d = $('#dlg'), casa = d && d.open ? d : document.body;
+  if (el.parentNode !== casa) casa.appendChild(el);
+  el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3800);
+}
+/* Riempie la finestra (o la svuota, alla chiusura) senza portarsi via l'avviso che ci sta dentro. */
+function riempiDlg(html) {
+  const d = $('#dlg'), el = toast.el, dentro = !!el && el.parentNode === d;
+  d.innerHTML = html;
+  if (dentro) (d.open ? d : document.body).appendChild(el);
+}
+/* Copia un testo negli appunti e dice se è andata. Prima nel modo di oggi; dove il browser non lo permette (succede nei browser dentro
+   altre app, per esempio quello dentro Claude) nel modo di una volta: un campo che non si vede, selezionato e copiato.
+   Il campo va messo dentro la finestra aperta, perché fuori da lì non si può selezionare niente. */
+async function copiaTesto(testo) {
+  testo = String(testo ?? '');
+  try { await navigator.clipboard.writeText(testo); return true; } catch (e) { /* si prova nell'altro modo */ }
+  const d = $('#dlg'), prima = document.activeElement, t = document.createElement('textarea');
+  t.value = testo; t.readOnly = true; t.tabIndex = -1; t.setAttribute('aria-hidden', 'true');
+  t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px';
+  (d && d.open ? d : document.body).appendChild(t);
+  let ok = false;
+  try { t.focus({ preventScroll: true }); t.select(); t.setSelectionRange(0, testo.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  t.remove();
+  if (prima && prima.focus) try { prima.focus({ preventScroll: true }); } catch (e) { /* il campo di prima non c'è più */ }
+  return ok;
+}
 

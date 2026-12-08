@@ -262,7 +262,12 @@ with sync_playwright() as p:
     ok('cf-su' in cl(12) and 'cf-giu' in cl(14) and 'cf-chiusa' in cl(15) and cella('f1', 12).inner_text().split()[-1] == '50' and 'chiusa' in cella('f1', 15).inner_text() and 'cf-ignota' in cl(20), 'confronto: nel calendario ogni notte mostra il prezzo di Booking e se va alzato o abbassato', [cl(12), cl(14), cl(15)])
     cella('f1', 12).click(); w(300)
     ok('Su Booking adesso' in pg.inner_text('#dlg') and '50 €' in pg.inner_text('.pz-portale').replace('\xa0', ' ') and 'conviene alzarlo' in pg.inner_text('#dlg'), 'confronto: il foglio della notte dice quanto costa su Booking e che cosa conviene fare')
+    # L'avviso in basso: con un foglio aperto sta dentro il foglio (fuori resterebbe coperto), resta se il foglio si ridisegna, torna fuori alla chiusura
+    pg.evaluate("toast('PROVA avviso'); riempiDlg(prezzoFoglio())"); w(120)
+    r1 = pg.evaluate("[document.querySelector('#dlg').contains(document.querySelector('#toast')), document.querySelector('#toast').classList.contains('on'), document.querySelector('#toast').textContent]")
     pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(250)
+    r2 = pg.evaluate("[document.querySelector('#toast').parentNode === document.body, document.querySelectorAll('#toast').length, document.querySelector('#dlg').innerHTML]")
+    ok(r1 == [True, True, 'PROVA avviso'] and r2 == [True, 1, ''], 'avviso: con un foglio aperto sta dentro il foglio, resta se il foglio si ridisegna e torna nella pagina alla chiusura', [r1, r2])
     cella('f1', 15).click(); w(300)
     ok('Chiusa' in pg.inner_text('.pz-portale') and 'resta chiusa, non si tocca' in pg.inner_text('#dlg'), 'confronto: una notte chiusa su Booking e\' detta chiusa e non riceve proposte')
     pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(250)
@@ -328,6 +333,11 @@ with sync_playwright() as p:
     pg.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true })")
     pg.click('[data-act="risp-copia"]'); w(200)
     ok(pg.evaluate('window.__copiato') == rt() and 'Risposta copiata' in pg.inner_text('#toast'), 'risposte: il pulsante copia la risposta')
+    # Dove il browser nega la copia di oggi (succede nei browser dentro altre app) si usa quella di una volta
+    pg.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('negato'); } }, configurable: true }); window.__vecchia = null; document.addEventListener('copy', () => { const a = document.activeElement; window.__vecchia = a && typeof a.value === 'string' ? a.value.slice(a.selectionStart, a.selectionEnd) : ''; }, { once: true })")
+    pg.click('[data-act="risp-copia"]'); w(250)
+    ok(pg.evaluate('window.__vecchia') == rt() and 'Risposta copiata' in pg.inner_text('#toast') and pg.locator('textarea[aria-hidden]').count() == 0, 'risposte: se la copia di oggi è negata, la risposta si copia nel modo di una volta', str(pg.evaluate('window.__vecchia'))[:60])
+    pg.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true })")
     pg.screenshot(path=str(ESITI / 'risposte.png'))
     # Una risposta ritoccata a mano resta quella anche se la pagina si ridisegna; cambia solo quando cambiano messaggio, scelte o dati
     mia = rt().replace('Guten Tag PROVA Tre,', 'Liebe Frau PROVA Tre,')

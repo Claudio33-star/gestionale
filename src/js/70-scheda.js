@@ -12,7 +12,7 @@ function apriPren(id, preset) {
   draftBase = draft.id ? clona(draft) : null;
   ui.ck.lingua = linguaOspite(draft); ui.ck.esito = null;
   draftAperti = new Set(); ui.conferma = '';
-  $('#dlg').innerHTML = dlgHtml();
+  riempiDlg(dlgHtml());
   aggiornaCalcoli();
   if (!$('#dlg').open) $('#dlg').showModal();
   $('.dlg-b').scrollTop = 0;

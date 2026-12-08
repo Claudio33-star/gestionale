@@ -40,8 +40,8 @@ document.addEventListener('click', async e => {
     const k = rispCalcola(), suMisura = act === 'risp-claude';
     if (suMisura && !ui.risp.msg.trim()) { e.preventDefault(); toast('Incolla prima il messaggio dell\'ospite.'); return; }
     const testo = suMisura ? G.risposte.richiesta(ui.risp.msg, G.risposte.lingua(ui.risp.msg) || (ui.risp.manL ? ui.risp.lingua : ''), k.c.o) : (($('#risp-testo') || {}).value || k.testo);
-    try { await navigator.clipboard.writeText(testo); toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.'); }
-    catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
+    if (await copiaTesto(testo)) toast(suMisura ? 'Richiesta copiata: incollala in Claude.' : 'Risposta copiata: incollala nel messaggio per l\'ospite.');
+    else toast('Da qui non riesco a copiare: seleziona il testo e copialo a mano.');
     return;
   }
   if (act === 'ck-crea' || act === 'ck-rinnova') {
@@ -60,8 +60,8 @@ document.addEventListener('click', async e => {
     if (!draft || !draft.checkin) return;
     const soloLink = act === 'ck-copia-link', testo = soloLink ? linkCheckin(draft.checkin.codice) : ckMessaggio(draft);
     if (act === 'ck-condividi') { try { await navigator.share({ text: testo }); } catch (err) { /* chiusa senza condividere */ } return; }
-    try { await navigator.clipboard.writeText(testo); toast(soloLink ? 'Link copiato.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.'); }
-    catch (err) { toast('Il browser non permette la copia: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
+    if (await copiaTesto(testo)) toast(soloLink ? 'Link copiato: ora puoi incollarlo.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.');
+    else { toast('Da qui non riesco a copiare: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
     return;
   }
   if (act === 'ck-invia') {
@@ -129,7 +129,7 @@ document.addEventListener('click', async e => {
   else if (act === 'sch-scarica' || act === 'sch-copia' || act === 'sch-segna') {
     const dati = schedineDati(ui.sch.str, ui.sch.data), testo = dati.righe.join('\r\n');
     if (act === 'sch-segna') await segnaInviate(dati.pronte);
-    else if (act === 'sch-copia') { try { await navigator.clipboard.writeText(testo); toast('Testo copiato: incollalo in un file .txt.'); } catch (err) { toast('Il browser non permette la copia: usa Scarica il file.'); } }
+    else if (act === 'sch-copia') toast(await copiaTesto(testo) ? 'Testo copiato: incollalo in un file .txt.' : 'Da qui non riesco a copiare: usa Scarica il file.');
     else if (S.dl) { try { await S.dl.save({ filename: 'schedine-' + ui.sch.data + '.txt', data: testo }); toast('File salvato.'); } catch (err) { if (!err || err.code !== 'declined') toast('Non riesco a salvare il file qui: usa Copia il testo.'); } }
   }
   else if (act === 'ev-add') {
@@ -225,7 +225,7 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
   if (vistaCorrente() !== 'impostazioni') ui.alg.bozza = {};

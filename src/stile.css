@@ -546,8 +546,10 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 :root[data-solo] .rail,:root[data-solo] .tabs,:root[data-solo] .cerca,:root[data-solo] [data-act=nuova]{display:none}
 :root[data-solo] .app{grid-template-columns:minmax(0,1fr)}
 .sugg div{padding:9px 12px;font-size:13px;color:var(--muted)}
-#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:99px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-#toast.on{opacity:1;transform:translateX(-50%)}
+#toast{position:fixed;left:0;right:0;bottom:26px;margin:0 auto;width:max-content;max-width:calc(100% - 32px);text-align:center;transform:translateY(8px);background:color-mix(in srgb,var(--ink) 92%,transparent);color:var(--canvas);padding:12px 18px;border-radius:22px;font-size:14px;font-weight:600;line-height:1.4;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:var(--ombra-lg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#toast.on{opacity:1;transform:none}
+/* Con una finestra aperta l'avviso sta dentro la finestra (vedi toast): al centro, sopra ai pulsanti in fondo */
+#dlg #toast{left:calc(100% - min(660px,100%));bottom:calc(88px + env(safe-area-inset-bottom));max-width:calc(min(660px,100%) - 32px)}
 
 /* Accesso */
 #accesso{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));background:radial-gradient(70% 55% at 50% 0%,color-mix(in srgb,var(--vivo) 16%,transparent),transparent 70%),var(--canvas);overflow-y:auto}
@@ -662,6 +664,8 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .tbl th,.tbl td{padding-left:16px;padding-right:16px}
   .t-corta{display:inline}
   dialog#dlg{width:100%}
+  #toast{bottom:calc(78px + env(safe-area-inset-bottom))}
+  :root[data-solo] #toast{bottom:calc(22px + env(safe-area-inset-bottom))}
   #dlg-form,.dlg-foglio{overflow-y:auto}
   .pz-fissa .btn{flex:1 1 100%}
   .tbl td.stretta input{width:84px;min-width:0}
@@ -678,7 +682,7 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
 
 /* Check-in online, invio alla Polizia e collegamento con Alloggiati Web */
 .ck-link{display:flex;gap:8px;align-items:stretch}
-.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted)}
+.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted);cursor:pointer;text-overflow:ellipsis}
 #ck-msg{font-size:13.5px;line-height:1.5;resize:vertical;color:var(--muted);width:100%}
 .testo-link{border:0;background:none;color:var(--muted);font-weight:550;font-size:13px;cursor:pointer;padding:6px 4px;border-radius:8px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
 .testo-link:hover{color:var(--ink)}
