@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Costruisce l'app: unisce i file di src/ in una pagina sola e la mette in docs/.
+"""Costruisce l'app: unisce i file di src/ in una pagina sola e la mette in docs/, insieme alla pagina per gli ospiti (src/ospiti/).
 
 Uso:  python3 build.py            costruisce docs/
       python3 build.py --verifica  non scrive niente: dice solo se docs/ è allineata ai sorgenti
@@ -49,10 +49,30 @@ def pagina_risposte(testo):
     return testo
 
 
+def pagina_ospiti():
+    """La pagina pubblica per gli ospiti (check-in online): un file solo, con la logica del gestionale e i suoi script.
+
+    Non contiene dati: si apre con il link di una prenotazione e parla solo con la funzione "checkin" del server."""
+    conf = json.loads((RADICE / 'config.json').read_text(encoding='utf-8'))
+    url, chiave = conf['url'].rstrip('/'), conf['key']
+    assert chiave.startswith('sb_publishable_') and url.startswith('https://')
+    cartella = SRC / 'ospiti'
+    leggi = lambda p: (cartella / p).read_text(encoding='utf-8')
+    app = ''.join(leggi('js/' + m) for m in sorted(p.name for p in (cartella / 'js').glob('*.js')))
+    testo = leggi('pagina.html')
+    for segno, valore in (('{{STILE}}', leggi('stile.css')), ('{{LOGICA}}', (SRC / 'js' / '00-logica.js').read_text(encoding='utf-8')), ('{{APP}}', app)):
+        assert testo.count(segno) == 1, 'in ospiti/pagina.html il segnaposto %s deve comparire una volta sola' % segno
+        testo = testo.replace(segno, valore)
+    testo = (testo.replace('%%SUPABASE_HOST%%', url[len('https://'):])
+                  .replace('%%SUPABASE_URL%%', url).replace('%%SUPABASE_KEY%%', chiave))
+    assert '%%SUPABASE' not in testo and '{{' not in testo.split('<script id="logica">')[0]
+    return testo
+
+
 def file_previsti():
-    """Tutti i file di docs/ con il loro contenuto: la pagina più i file di contorno copiati così come sono."""
+    """Tutti i file di docs/ con il loro contenuto: le pagine più i file di contorno copiati così come sono."""
     testo = pagina()
-    previsti = {'index.html': testo.encode('utf-8'), 'risposte.html': pagina_risposte(testo).encode('utf-8')}
+    previsti = {'index.html': testo.encode('utf-8'), 'risposte.html': pagina_risposte(testo).encode('utf-8'), 'checkin.html': pagina_ospiti().encode('utf-8')}
     for f in sorted((SRC / 'statici').iterdir()):
         if f.is_file():
             previsti[f.name] = f.read_bytes()

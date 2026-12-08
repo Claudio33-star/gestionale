@@ -324,5 +324,44 @@ ok(R.componi('argomento che non esiste', 'xx', {}).startsWith('Hello,') && R.com
 tx = R.richiesta('Haben Sie ein Babybett?', 'de', conPren);
 ok(tx.includes('in tedesco') && tx.includes('«Haben Sie ein Babybett?»') && tx.includes('- Struttura: Residenza di prova') && tx.includes('- Ospite: PROVA Uno') && tx.includes('per questo soggiorno 28,00 € in tutto') && tx.includes('- Wi-Fi: Rete di prova, password prova1234') && R.richiesta('x', 'it', rispAirbnb).includes('in tutto; già pagata con la prenotazione') && R.richiesta('x', 'it', { ...conPren, info: paga }).includes('in tutto; si paga in struttura')
   && R.richiesta('x', '', {}).includes('nella stessa lingua in cui è scritto') && !R.richiesta('x', '', {}).includes('- Struttura'), 'risposte: la richiesta su misura porta messaggio, lingua e solo i dati che ci sono', tx);
+
+// schedine di una prenotazione intera, pronte per l'invio alla Polizia
+const ospCapo = { tipo: '17', cognome: 'Prova', nome: 'Uno', sesso: '1', nascita: '1980-05-17', comuneNascita: { c: '111111111', d: 'VERONA', p: 'VR' }, cittadinanza: { c: '222222222', d: 'ITALIA' }, docTipo: 'IDENT', docNumero: 'aa 123', docLuogo: { c: '111111111', d: 'VERONA', p: 'VR' } };
+const ospFam = { tipo: '19', cognome: 'Prova', nome: 'Due', sesso: '2', nascita: '2015-02-01', natoItalia: false, statoNascita: { c: '222222224', d: 'GERMANIA' }, cittadinanza: { c: '222222224', d: 'GERMANIA' } };
+let sp = G.schedinePren({ arrivo: '2026-12-10', partenza: '2026-12-12', ospiti: [ospFam, ospCapo] }, '222222222');
+ok(sp.problemi.length === 0 && sp.righe.length === 2 && sp.righe.every(x => x.length === 168) && sp.righe[0].startsWith('1710/12/202602PROVA') && sp.righe[1].startsWith('1910/12/202602PROVA'), 'schedine di una prenotazione: una riga per ospite, il capofamiglia per primo');
+sp = G.schedinePren({ arrivo: '2026-12-10', partenza: '2026-12-12', ospiti: [] }, '222222222');
+ok(sp.righe.length === 0 && sp.problemi[0] === 'nessun ospite inserito', 'schedine di una prenotazione: senza ospiti lo dice');
+sp = G.schedinePren({ arrivo: '2026-12-10', partenza: '2026-12-12', ospiti: [ospCapo, { ...ospFam, sesso: '' }] }, '222222222');
+ok(sp.righe.length === 0 && sp.problemi.length === 1 && sp.problemi[0] === 'Prova Due: manca sesso', 'schedine di una prenotazione: se a uno manca un dato non esce nessuna riga, e dice a chi manca che cosa');
+sp = G.schedinePren({ arrivo: '2026-12-10', partenza: '2026-12-12', ospiti: [ospFam] }, '222222222');
+ok(sp.righe.length === 0 && /capofamiglia/.test(sp.problemi[0]), 'schedine di una prenotazione: serve un ospite singolo, capofamiglia o capogruppo');
+
+// luoghi proposti mentre si scrive: è la stessa regola nel gestionale e nella pagina per gli ospiti
+const luoghi = [['111111111', 'VERONA', 'VR'], ['111111112', 'VERONELLA', 'VR'], ['111111113', 'PAESE VECCHIO', 'VR', '1975-12-31'], ['111111114', 'PAESE NUOVO', 'MI', '1992-03-05'], ['111111115', 'PAESE NUOVO', 'LO'], ['111111116', 'ALTAVERONA', 'XX']];
+const nomiL = (testo, campo, nascita) => G.suggerisciLuoghi(luoghi, testo, campo, nascita, '2026-12-08').map(x => x[1] + ' ' + x[2]).join(', ');
+ok(nomiL('vero', 'comuneNascita', '') === 'VERONA VR, VERONELLA VR, ALTAVERONA XX', 'luoghi: prima quelli che cominciano così, poi quelli che lo contengono');
+ok(nomiL('paese', 'comuneNascita', '1980-01-01') === 'PAESE NUOVO MI, PAESE NUOVO LO' && nomiL('paese', 'comuneNascita', '1995-01-01') === 'PAESE NUOVO LO', 'luoghi: per la nascita vale il comune valido in quella data, e quello cessato prima non compare');
+ok(nomiL('paese', 'docLuogo', '1980-01-01') === 'PAESE NUOVO LO, PAESE NUOVO MI, PAESE VECCHIO VR' && nomiL('paese', 'cittadinanza', '') === 'PAESE NUOVO LO', 'luoghi: per il documento i cessati restano in fondo, per la cittadinanza non ci sono');
+ok(G.suggerisciLuoghi(luoghi, '', 'comuneNascita', '', '2026-12-08').length === 0 && G.suggerisciLuoghi([], 'vero', 'comuneNascita', '', '2026-12-08').length === 0 && G.suggerisciLuoghi(luoghi, 'vero', 'comuneNascita', '', '2026-12-08', 1).length === 1, 'luoghi: niente testo o niente tabella, niente proposte; il numero massimo si può scegliere');
+
+// check-in online: il codice del link, i tipi di alloggiato, quando il link è aperto, a che punto è
+const CK = G.checkin, codice = 'AbCdEfGhJkLmNpQrStUvWxYz23456789';
+ok(CK.codice(codice) && !CK.codice('corto') && !CK.codice(codice + '!') && !CK.codice('') && !CK.codice(null) && CK.MAX === 12, 'check-in: il codice è lungo e fatto solo di lettere e cifre');
+ok(CK.tipi(1).join() === '16' && CK.tipi(3, 'famiglia').join() === '17,19,19' && CK.tipi(2, 'gruppo').join() === '18,20', 'check-in: da solo, in famiglia o in gruppo, il primo è sempre il capo');
+const pck = { arrivo: '2026-12-10', partenza: '2026-12-12', stato: 'confermata', checkin: { codice } };
+ok(CK.aperto(pck, '2026-12-01') === '' && CK.aperto(pck, '2026-12-12') === '' && CK.aperto(pck, '2026-12-13') === 'scaduto', 'check-in: il link vale fino al giorno della partenza');
+ok(CK.aperto({ ...pck, stato: 'cancellata' }, '2026-12-01') === 'non-valido' && CK.aperto({ ...pck, checkin: { codice: 'x' } }, '2026-12-01') === 'non-valido' && CK.aperto({ ...pck, checkin: undefined }, '2026-12-01') === 'non-valido' && CK.aperto(null, '2026-12-01') === 'non-valido', 'check-in: senza codice o con la prenotazione cancellata il link non vale');
+ok(CK.aperto({ ...pck, schedineInviate: 'x' }, '2026-12-10') === 'inviato' && CK.aperto({ ...pck, checkin: { codice, controllato: 'x' } }, '2026-12-10') === 'controllato', 'check-in: dopo il controllo dei documenti o l\'invio il link si chiude');
+ok(CK.stato({}).k === 'nessuno' && CK.stato(pck).k === 'attesa' && CK.stato({ ...pck, checkin: { codice, compilato: '2026-12-08T10:00:00Z', n: 2 } }).n === 2 && CK.stato({ ...pck, ospiti: [{}, {}, {}], checkin: { codice, compilato: 'x' } }).n === 3
+  && CK.stato({ ...pck, checkin: { codice, compilato: 'x', controllato: 'y' } }).k === 'controllato' && CK.stato({ ...pck, schedineInviate: 'z' }).k === 'inviato', 'check-in: a che punto è una prenotazione');
+// l'invito da mandare all'ospite, in cinque lingue
+const perInvito = { pren: { referente: 'PROVA Uno', arrivo: '2026-12-10', partenza: '2026-12-12', adulti: 2 }, struttura: 'Residenza di prova', info: { firma: 'Lo staff' } }, link = 'https://esempio.invalid/checkin.html#' + codice;
+const inviti = ['it', 'en', 'de', 'fr', 'es'].map(l => CK.invito(l, perInvito, link));
+ok(inviti.every(x => x.includes(link) && x.includes('PROVA Uno') && x.endsWith(',\nLo staff') && !/[{}<>]|undefined|null|  /.test(x)) && new Set(inviti).size === 5, 'check-in: l\'invito ha nome, link e firma in tutte e cinque le lingue, senza pezzi di modello');
+ok(inviti[0].includes('(dal 10 dicembre al 12 dicembre)') && inviti[2].includes('Guten Tag PROVA Uno') && CK.invito('xx', perInvito, link) === inviti[1], 'check-in: l\'invito porta le date del soggiorno; una lingua sconosciuta ripiega sull\'inglese');
+const anonimo = CK.invito('it', { pren: { referente: 'Occupata su Booking', arrivo: '2026-12-10', partenza: '2026-12-12', sync: { daCompletare: true } }, struttura: 'Residenza di prova' }, link);
+ok(anonimo.startsWith('Buongiorno,\n') && anonimo.endsWith(',\nResidenza di prova'), 'check-in: per una prenotazione ancora senza nome l\'invito non inventa il nome, e firma con la struttura');
+
 console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
 process.exit(fail ? 1 : 0);

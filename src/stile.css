@@ -675,3 +675,19 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .dlg-f .tools{flex:1;flex-wrap:nowrap;justify-content:flex-end}
   .dlg-f .btn.primary{flex:1}
 }
+
+/* Check-in online, invio alla Polizia e collegamento con Alloggiati Web */
+.ck-link{display:flex;gap:8px;align-items:stretch}
+.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted)}
+#ck-msg{font-size:13.5px;line-height:1.5;resize:vertical;color:var(--muted);width:100%}
+.testo-link{border:0;background:none;color:var(--muted);font-weight:550;font-size:13px;cursor:pointer;padding:6px 4px;border-radius:8px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.testo-link:hover{color:var(--ink)}
+.btn[disabled]{opacity:.55;pointer-events:none}
+.avviso.ok{background:var(--ok-soft)}
+.avviso.ok svg{color:var(--ok)}
+.avviso .lista{margin-top:6px}
+.alg-str{display:flex;flex-direction:column;gap:12px;padding:16px 20px;border-top:1px solid var(--line)}
+.alg-t{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.alg-t b{font-weight:650;font-size:15px}
+.alg-app{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;padding:14px;border-radius:14px;background:var(--surface-2)}
+.alg-app>b,.alg-app>.tools,.alg-app>ul,.alg-app>p{grid-column:1 / -1}

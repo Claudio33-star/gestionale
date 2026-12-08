@@ -39,7 +39,11 @@ const ICONE = {
   matita: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
   scudo: '<path d="M12 3.5l7 2.5v5.5c0 4.3-2.8 7.4-7 9-4.2-1.6-7-4.7-7-9V6z"/><path d="M9 12l2.2 2.2L15 10.3"/>',
   cerca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
-  aspetto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>'
+  aspetto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
+  invia: '<path d="M20.5 3.5L10 14M20.5 3.5l-6.3 17-4.2-6.5-6.5-4.2z"/>',
+  copia: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  condividi: '<path d="M12 15V4M8 7.5l4-4 4 4M7 11.5H5.5A1.5 1.5 0 0 0 4 13v6a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-6a1.5 1.5 0 0 0-1.5-1.5H17"/>',
+  telefono: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 17.8h3"/>'
 };
 const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
 const SCHEDE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['altro', 'Altro']];
@@ -48,18 +52,29 @@ const CHIAVE = 'gestionale-affitti-v1';
 const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, useGrouping: 'always' });
 const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
 
-const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
+const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '', alg: { stato: {}, letto: false } };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null },
+  /* Check-in online e invio alla Polizia: la lingua dell'invito, l'esito dell'ultimo invio, e per Alloggiati Web quello che si sta scrivendo (mai salvato qui). */
+  ck: { lingua: 'it', esito: null, inCorso: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
-let draft = null, draftAperti = new Set(), raf = 0, inSospeso = false, premuto = 0;
+let draft = null, draftBase = null, draftAperti = new Set(), raf = 0, inSospeso = false, premuto = 0;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clona = o => JSON.parse(JSON.stringify(o));
+/* Due valori dicono la stessa cosa? L'ordine delle voci non conta (il database le riordina) e una voce assente vale come vuota. */
+function stesso(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => stesso(x, b[i]));
+  const ka = Object.keys(a).filter(k => a[k] != null), kb = Object.keys(b).filter(k => b[k] != null);
+  return ka.length === kb.length && ka.every(k => stesso(a[k], b[k]));
+}
 const icona = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONE[k] || ''}</svg>`;
 const arr = c => Object.entries(S.d[c]).map(([id, v]) => ({ ...v, id }));
 const perNome = (a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'it');

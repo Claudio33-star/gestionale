@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<!-- Pagina pubblica per gli ospiti: può parlare solo con il database (una sola funzione del server), non carica niente da altri siti. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://cgfiwegaleixldezwbyk.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#000000">
+<title>Check-in online</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23122822'/%3E%3Cpath d='M19 33.5l9 9L46 23' fill='none' stroke='%233fd5ae' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* Pagina per gli ospiti (check-in online). Si apre quasi sempre dal telefono, dentro un messaggio: una colonna sola, campi grandi,
+   niente da scaricare da altri siti. Stessi colori del gestionale: nero, riquadri grigio scuro, verde acqua per ciò che è fatto.
+   In cima il "biglietto" del soggiorno, con le date: è la cosa che dice all'ospite che il link è proprio il suo. */
+:root{
+  color-scheme:dark;
+  --canvas:#000; --surface:#1c1c1e; --surface-2:#232326; --fill:#2a2a2d; --fill-2:#343438;
+  --ink:#f5f5f7; --muted:#a1a1a8; --faint:#77777e; --line:rgba(255,255,255,.1); --line-2:rgba(255,255,255,.2);
+  --accent:#3fd5ae; --accent-soft:#11302a; --bad:#ff6b61; --bad-soft:#3a1715; --warn:#ffb14a;
+  --btn:#f5f5f7; --btn-ink:#1d1d1f;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:20px}
+body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.5 var(--font);letter-spacing:-.011em;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+h1,h2,h3,p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.pagina{max-width:592px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:18px;min-height:100vh;min-height:100dvh}
+
+/* Riga in alto: il nome della struttura e la lingua */
+.cima{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
+.cima b{font-weight:650;font-size:15px;letter-spacing:-.014em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lingua{position:relative;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px 0 11px;border-radius:19px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;font-weight:550;flex:none}
+.lingua svg{width:17px;height:17px;color:var(--muted)}
+.lingua select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
+.lingua:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Il biglietto del soggiorno */
+.pass{position:relative;border-radius:26px;background:linear-gradient(150deg,#1f463c 0%,#122822 42%,#0b1211 100%);box-shadow:0 0 0 1px rgba(255,255,255,.1),0 24px 60px rgba(0,0,0,.55);overflow:hidden}
+.pass-su{padding:22px 22px 22px}
+.pass-cosa{font-size:14px;font-weight:550;color:rgba(255,255,255,.66)}
+.pass h1{font:700 28px/1.14 var(--font);letter-spacing:-.028em;margin-top:3px;text-wrap:balance;overflow-wrap:anywhere}
+.tratta{display:grid;grid-template-columns:auto minmax(48px,1fr) auto;align-items:center;gap:14px;margin-top:22px}
+.capo{display:flex;flex-direction:column;min-width:0}
+.capo.dx{text-align:right;align-items:flex-end}
+.capo small{font-size:13px;color:rgba(255,255,255,.62);font-weight:500}
+.capo b{font:700 46px/1 var(--font);letter-spacing:-.04em;font-variant-numeric:tabular-nums;margin-top:5px}
+.capo span{font-size:15.5px;font-weight:600;margin-top:4px;white-space:nowrap}
+.capo i{font-style:normal;font-size:13px;color:rgba(255,255,255,.62)}
+.mezzo{position:relative;display:grid;place-items:center;height:30px;align-self:center;margin-top:16px}
+.mezzo::before{content:"";position:absolute;left:0;right:0;top:50%;height:1.5px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,.42),rgba(255,255,255,.14))}
+.mezzo em{position:relative;font-style:normal;font-size:13px;font-weight:600;padding:5px 11px;border-radius:14px;background:#14302a;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);white-space:nowrap}
+.pass-giu{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 22px 16px;border-top:1.5px dashed rgba(255,255,255,.24);font-size:14.5px;font-weight:550;min-height:54px}
+.pass-giu::before,.pass-giu::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--canvas);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+.pass-giu::before{left:-11px}
+.pass-giu::after{right:-11px}
+.pass-giu span{display:inline-flex;align-items:center;gap:8px}
+.pass-giu svg{width:18px;height:18px;color:rgba(255,255,255,.66)}
+.timbro{color:var(--accent)}
+.timbro svg{color:var(--accent)}
+.fatto .timbro{animation:timbro .5s cubic-bezier(.2,1.3,.4,1) .15s both}
+@keyframes timbro{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+
+.intro{color:var(--muted);font-size:15.5px;line-height:1.5;padding:0 4px;text-wrap:pretty}
+.nota{display:flex;gap:10px;align-items:flex-start;padding:13px 14px;border-radius:16px;background:var(--accent-soft);color:#bdf3e3;font-size:14.5px;line-height:1.45}
+.nota svg{color:var(--accent);margin-top:1px}
+.nota.bad{background:var(--bad-soft);color:#ffd2ce}
+.nota.bad svg{color:var(--bad)}
+
+#modulo{display:flex;flex-direction:column;gap:18px}
+
+/* Riquadri */
+.riq{background:var(--surface);border-radius:22px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:18px 16px 18px}
+.riq-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.riq-h h2{font:650 18px/1.25 var(--font);letter-spacing:-.018em}
+.riq-s{color:var(--muted);font-size:14px;margin-bottom:14px}
+.pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:13px;font-size:12.5px;font-weight:600;background:var(--fill);color:var(--muted);white-space:nowrap;flex:none}
+.pill.ok{background:var(--accent-soft);color:var(--accent)}
+.pill.ko{background:var(--bad-soft);color:var(--bad)}
+.pill svg{width:14px;height:14px;stroke-width:2.4}
+
+.campi{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0;grid-column:1 / -1}
+.f.meta{grid-column:auto}
+.f>label,.f>.et{font-size:13.5px;font-weight:550;color:var(--muted)}
+.f input:not([type=checkbox]),.f select{width:100%;height:50px;border-radius:13px;border:0;background:var(--fill);box-shadow:inset 0 0 0 1px transparent;padding:0 14px;font-size:16.5px;min-width:0;appearance:none;-webkit-appearance:none;outline-offset:0;transition:box-shadow .12s,background .12s}
+.f input::placeholder{color:var(--faint)}
+.f input:focus,.f select:focus{outline:2px solid var(--accent);outline-offset:0;background:var(--fill-2)}
+.f select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1a8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:18px;padding-right:38px;text-overflow:ellipsis}
+.f select:invalid,.f select.vuoto{color:var(--faint)}
+.f input.ok{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233fd5ae' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:18px;padding-right:40px}
+.f.ko input:not([type=checkbox]),.f.ko select,.f.ko .seg{box-shadow:inset 0 0 0 1.5px var(--bad)}
+.err{color:var(--bad);font-size:13.5px;font-weight:500}
+.maiusc{text-transform:uppercase}
+.maiusc::placeholder{text-transform:none}
+
+.data{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.7fr) minmax(0,1fr);gap:8px}
+.data input{text-align:center;padding:0 6px!important;font-variant-numeric:tabular-nums}
+
+/* Scelta tra due voci */
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:3px;border-radius:13px;background:var(--fill)}
+.seg button{height:44px;border:0;border-radius:10.5px;background:transparent;color:var(--muted);font-size:15.5px;font-weight:550;padding:0 8px;min-width:0;transition:background .14s,color .14s}
+.seg button[aria-checked="true"]{background:#56565c;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12)}
+.seg+.scelta{margin-top:8px}
+
+/* Scrivi e scegli dall'elenco (comuni e paesi) */
+.scelta{position:relative}
+.voci{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;border-radius:16px;background:#2e2e32;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 18px 44px rgba(0,0,0,.7);max-height:268px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.voci li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-height:44px;padding:10px 11px;border-radius:11px;font-size:16px;cursor:pointer;line-height:1.3}
+.voci li small{color:var(--muted);font-size:13px;white-space:nowrap}
+.voci li[aria-selected="true"],.voci li:hover{background:rgba(255,255,255,.1)}
+.voci li.vuoto{color:var(--muted);cursor:default;background:none}
+
+.sep{grid-column:1 / -1;height:1px;background:var(--line);margin:4px 0 0}
+.sotto{grid-column:1 / -1;font:650 15.5px/1.3 var(--font);letter-spacing:-.012em;margin-bottom:-4px}
+
+.testo-b{display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:var(--muted);font-size:14.5px;font-weight:550;padding:10px 4px;margin:8px 0 -8px -4px;border-radius:10px}
+.testo-b svg{width:17px;height:17px}
+.testo-b:hover{color:var(--ink)}
+.aggiungi{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border-radius:18px;border:1.5px dashed var(--line-2);background:transparent;font-size:16px;font-weight:600;color:var(--ink)}
+.aggiungi:hover{background:rgba(255,255,255,.04)}
+
+/* Privacy e invio */
+.fine{display:flex;flex-direction:column;gap:14px}
+.fine p.breve{color:var(--muted);font-size:14.5px;line-height:1.5}
+.link{border:0;background:none;padding:0;color:var(--ink);font-weight:600;font-size:14.5px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;text-align:left}
+.spunta{display:flex;gap:12px;align-items:center;min-height:48px;padding:6px 0;font-size:15.5px;font-weight:550;cursor:pointer}
+.spunta input{appearance:none;-webkit-appearance:none;width:26px;height:26px;flex:none;margin:0;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1.5px var(--line-2);display:grid;place-items:center;cursor:pointer;transition:background .12s}
+.spunta input:checked{background:var(--accent);box-shadow:none}
+.spunta input:checked::after{content:"";width:13px;height:7px;border-left:2.6px solid #06261e;border-bottom:2.6px solid #06261e;transform:translateY(-1.5px) rotate(-45deg)}
+.spunta.ko input{box-shadow:inset 0 0 0 1.5px var(--bad)}
+.primario{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:56px;border:0;border-radius:18px;background:var(--btn);color:var(--btn-ink);font-size:17px;font-weight:650;letter-spacing:-.014em;transition:transform .08s,opacity .15s}
+.primario:active{transform:scale(.985)}
+.primario[disabled]{opacity:.6;cursor:default}
+.secondario{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:17px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:16px;font-weight:600}
+.avanz{text-align:center;color:var(--muted);font-size:14px}
+.giro{width:18px;height:18px;border-radius:50%;border:2.4px solid rgba(0,0,0,.2);border-top-color:#1d1d1f;animation:giro .7s linear infinite}
+@keyframes giro{to{transform:rotate(360deg)}}
+
+.piede{margin-top:auto;padding-top:14px;text-align:center;color:var(--faint);font-size:13.5px;line-height:1.5}
+.piede a{color:var(--muted);text-decoration:none;font-weight:550}
+
+/* Schermate di esito: fatto, già registrato, link che non va */
+.esito{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:26px 8px 6px}
+.esito .tondo{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);margin-bottom:8px}
+.esito .tondo svg{width:32px;height:32px;stroke-width:1.9;color:var(--muted)}
+.esito .tondo.ok{background:var(--accent);box-shadow:0 10px 34px rgba(63,213,174,.3)}
+.esito .tondo.ok svg{color:#06261e;stroke-width:2.6}
+.fatto .tondo.ok{animation:timbro .5s cubic-bezier(.2,1.3,.4,1) both}
+.esito h2{font:700 26px/1.18 var(--font);letter-spacing:-.026em;text-wrap:balance}
+.esito p{color:var(--muted);font-size:16px;max-width:36ch;text-wrap:pretty}
+.esito .azioni{width:100%;margin-top:14px;display:flex;flex-direction:column;gap:10px}
+
+/* Informativa */
+dialog{position:fixed;inset:0;margin:auto;height:fit-content;z-index:20;border:0;padding:0;background:var(--surface);color:var(--ink);border-radius:24px;width:min(560px,calc(100vw - 24px));max-height:min(86vh,720px);box-shadow:0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.8)}
+dialog:not([open]){display:none}
+dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.inf{display:flex;flex-direction:column;max-height:inherit}
+.inf-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--line)}
+.inf-h h2{font:650 18px/1.25 var(--font);letter-spacing:-.018em}
+.inf-h button{width:38px;height:38px;border-radius:50%;border:0;background:var(--fill);display:grid;place-items:center;flex:none}
+.inf-b{padding:16px 20px 22px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch}
+.inf-b h3{font:650 15.5px/1.3 var(--font);margin-bottom:4px}
+.inf-b p{color:var(--muted);font-size:15px;line-height:1.55}
+
+/* In attesa dei dati */
+.schel{border-radius:22px;background:linear-gradient(100deg,#151517 30%,#202023 50%,#151517 70%);background-size:300% 100%;animation:schel 1.4s ease-in-out infinite}
+@keyframes schel{from{background-position:100% 0}to{background-position:0 0}}
+
+@media (max-width:380px){
+  .pagina{padding-left:12px;padding-right:12px}
+  .pass-su{padding:20px 18px}
+  .pass-giu{padding-left:18px;padding-right:18px}
+  .capo b{font-size:40px}
+  .riq{padding:16px 13px}
+}
+@media (min-width:640px){
+  .pagina{padding-top:34px;gap:22px}
+  .pass h1{font-size:32px}
+  .pass-su{padding:28px 28px 26px}
+  .pass-giu{padding:16px 28px 17px}
+  .riq{padding:22px 22px}
+  .f.meta-l{grid-column:auto}
+  #modulo{gap:22px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="pagina" id="pagina"><div class="schel" style="height:40px;width:55%"></div><div class="schel" style="height:262px;border-radius:26px"></div><div class="schel" style="height:64px"></div><div class="schel" style="height:420px"></div></div>
+<dialog id="informativa" aria-labelledby="inf-t"></dialog>
+<noscript><p style="padding:24px;font:16px/1.5 system-ui;color:#f5f5f7">Per compilare il check-in serve JavaScript. JavaScript is needed to complete the check-in.</p></noscript>
+
+<script id="logica">
+/* ===== Logica pura: date, prezzi, tassa di soggiorno, schedine Alloggiati Web ===== */
+const G = (() => {
+  const pad2 = n => String(n).padStart(2, '0');
+  const toDate = s => new Date(s + 'T00:00:00Z');
+  const fmtISO = d => d.toISOString().slice(0, 10);
+  const addDays = (s, n) => { const d = toDate(s); d.setUTCDate(d.getUTCDate() + n); return fmtISO(d); };
+  const addMonths = (s, n) => { const d = toDate(s.slice(0, 8) + '01'); d.setUTCMonth(d.getUTCMonth() + n); return fmtISO(d); };
+  const diffDays = (a, b) => Math.round((toDate(b) - toDate(a)) / 86400000);
+  const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+  const itDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+  const dow = s => toDate(s).getUTCDay();
+
+  function conflitto(b, tutte) {
+    return tutte.find(p => p.id !== b.id && p.stato !== 'cancellata' && p.unitaId === b.unitaId &&
+      p.arrivo < b.partenza && b.arrivo < p.partenza) || null;
+  }
+
+  /* ---- Prezzi ----
+     Il prezzo di una notte parte dal prezzo base dell'unità e passa per le regole, ognuna una percentuale:
+     mese, fine settimana oppure evento (vale l'aumento più alto, non la somma), periodi scontati, date lontane,
+     ultimi giorni, altri alloggi già venduti, livello generale. Poi arrotondamento, minimo e massimo.
+     Un prezzo fissato a mano per quella notte vince su tutto. I passi servono a spiegare la cifra a chi la legge. */
+  const MESI_PREZZI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+  function prezzoDettaglio(u, data, imp, eventi, oggi, occ) {
+    imp = imp || {};
+    const base = Number(u && u.prezzoBase) || 0, fisso = Number(u && u.prezziFissi && u.prezziFissi[data]) || 0, passi = [];
+    let p = base, limite = '';
+    const passo = (t, perc) => { if (!perc) return; p *= 1 + perc / 100; passi.push({ t, perc, dopo: p }); };
+    if (base) {
+      const d = toDate(data), g = d.getUTCDay(), giorno = g === 5 ? 'Venerdì' : 'Sabato';
+      passo(MESI_PREZZI[d.getUTCMonth()], Number((imp.mesi || [])[d.getUTCMonth()]) || 0);
+      const we = g === 5 || g === 6 ? Number(imp.weekendPerc) || 0 : 0;
+      let su = 0, suNome = '', giu = 0, giuNome = '';
+      for (const e of eventi || []) {
+        if (!(e.dal <= data && data <= e.al)) continue;
+        const v = Number(e.perc) || 0;
+        if (v > su) { su = v; suNome = e.nome || 'Evento'; }
+        if (v < giu) { giu = v; giuNome = e.nome || 'Periodo scontato'; }
+      }
+      if (su > Math.max(we, 0)) passo(suNome, su); else passo(giorno, we);
+      passo(giuNome, giu);
+      const mancano = diffDays(oggi, data), ant = Number(imp.anticipoPerc) || 0, antG = Number(imp.anticipoGiorni) || 0, ult = Number(imp.ultimoSconto) || 0, ultG = Number(imp.ultimoGiorni) || 0;
+      const occP = Number(imp.occPerc) || 0, occS = Number(imp.occSoglia) || 0, quasiPieno = !!(occP && occ && occ.altre > 0 && occ.vendute > 0 && occ.vendute / occ.altre * 100 >= occS);
+      if (ant && mancano > antG) passo('Data lontana, oltre ' + antG + ' giorni', ant);
+      /* Lo sconto degli ultimi giorni serve a riempire: se gli altri alloggi sono già quasi tutti venduti non scatta. */
+      if (ult && ultG && mancano >= 0 && mancano <= ultG && !(quasiPieno && occP > 0)) passo(mancano === 0 ? 'Notte di oggi ancora libera' : 'Ultimi ' + ultG + ' giorni, ancora libera', -Math.abs(ult));
+      if (quasiPieno) passo('Altri alloggi già venduti: ' + occ.vendute + ' su ' + occ.altre, occP);
+      passo('Livello generale', Number(imp.livello) || 0);
+    }
+    const scatto = Number(imp.arrotonda) > 1 ? Number(imp.arrotonda) : 1, min = Number(u && u.prezzoMinimo) || 0, max = Number(u && u.prezzoMassimo) || 0;
+    let calcolato = Math.max(0, Math.round(p / scatto) * scatto);
+    if (base && min && calcolato < min) { calcolato = min; limite = 'min'; }
+    if (base && max && calcolato > max) { calcolato = max; limite = 'max'; }
+    return { prezzo: fisso > 0 ? Math.round(fisso) : calcolato, calcolato, base, passi, limite, fisso: fisso > 0 };
+  }
+  function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
+  /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
+  const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* ---- Confronto con i portali ----
+     Di ogni notte si conosce il prezzo consigliato e quello letto sul portale: [prezzo, 1 se la notte è aperta alla vendita].
+     Una differenza piccola non merita un cambio: conta solo se supera sia la soglia in percento sia quella in euro.
+     Una notte chiusa sul portale non si propone mai di cambiarla: resta chiusa. */
+  function confrontaPrezzo(consigliato, notte, soglie) {
+    const s = soglie || {}, sp = s.perc == null ? 5 : Number(s.perc), se = s.euro == null ? 5 : Number(s.euro);
+    if (!Array.isArray(notte)) return { stato: 'ignota', portale: 0 };
+    const p = Number(notte[0]) || 0;
+    if (!notte[1]) return { stato: 'chiusa', portale: p };
+    if (!p || !consigliato) return { stato: 'ignota', portale: p };
+    const diff = consigliato - p, perc = diff / p * 100;
+    return { stato: Math.abs(diff) < se || Math.abs(perc) < sp ? 'pari' : diff > 0 ? 'su' : 'giu', portale: p, diff, perc };
+  }
+  /* Mette insieme le notti di fila che hanno lo stesso cambio, così l'elenco resta corto: dal 12 al 14, da 90 a 100 euro. */
+  function cambiProposti(righe) {
+    const out = [];
+    for (const r of righe) {
+      const u = out[out.length - 1];
+      if (u && u.da === r.da && u.a === r.a && addDays(u.al, 1) === r.data) u.al = r.data; else out.push({ dal: r.data, al: r.data, da: r.da, a: r.a });
+    }
+    return out;
+  }
+  /* Un punto di partenza per Verona: quanto vale ogni mese rispetto a un feriale di gennaio, il fine settimana, l'anticipo.
+     Le notti degli eventi sono quelle in cui si dorme: per una fiera da domenica a mercoledì, da sabato a martedì.
+     Le feste (Natale, Capodanno, Epifania, San Valentino, Pasqua) ricalcano i prezzi che il proprietario aveva su Booking a dicembre 2026.
+     Dove due periodi si sovrappongono vale il più alto: "Capodanno" e "Epifania" fanno da base, i giorni forti hanno una riga loro. */
+  const PREZZI_VERONA = {
+    regole: { mesi: [0, 8, 20, 40, 45, 50, 50, 50, 50, 30, 5, 0], weekendPerc: 30, anticipoGiorni: 120, anticipoPerc: 15, ultimoGiorni: 7, ultimoSconto: 10, occSoglia: 60, occPerc: 10, livello: 0, arrotonda: 5 },
+    eventi: [
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-11', al: '2026-12-12', perc: 40 },
+      { nome: 'Mercatini di Natale, fine settimana', dal: '2026-12-18', al: '2026-12-19', perc: 40 },
+      { nome: 'Natale', dal: '2026-12-24', al: '2026-12-26', perc: 45 },
+      { nome: 'Tra Natale e Capodanno', dal: '2026-12-28', al: '2026-12-29', perc: 15 },
+      { nome: 'Capodanno', dal: '2026-12-30', al: '2027-01-01', perc: 35 },
+      { nome: 'Notte di San Silvestro', dal: '2026-12-31', al: '2026-12-31', perc: 100 },
+      { nome: 'Primo dell\'anno', dal: '2027-01-01', al: '2027-01-01', perc: 70 },
+      { nome: 'Epifania', dal: '2027-01-02', al: '2027-01-05', perc: 15 },
+      { nome: 'Primo sabato dell\'anno', dal: '2027-01-02', al: '2027-01-02', perc: 50 },
+      { nome: 'Epifania, lunedì del ponte', dal: '2027-01-04', al: '2027-01-04', perc: 25 },
+      { nome: 'Vigilia dell\'Epifania', dal: '2027-01-05', al: '2027-01-05', perc: 60 },
+      { nome: 'Motor Bike Expo', dal: '2027-01-21', al: '2027-01-23', perc: 40 },
+      { nome: 'San Valentino', dal: '2027-02-12', al: '2027-02-13', perc: 50 },
+      { nome: 'San Valentino, domenica', dal: '2027-02-14', al: '2027-02-14', perc: 30 },
+      { nome: 'Pasqua', dal: '2027-03-26', al: '2027-03-28', perc: 75 },
+      { nome: 'Vinitaly, vigilia', dal: '2027-04-09', al: '2027-04-09', perc: 60 },
+      { nome: 'Vinitaly', dal: '2027-04-10', al: '2027-04-13', perc: 170 },
+      { nome: 'Ferragosto', dal: '2027-08-13', al: '2027-08-15', perc: 40 },
+      { nome: 'Marmomac', dal: '2027-09-27', al: '2027-09-30', perc: 60 },
+      { nome: 'Ponte di Ognissanti', dal: '2027-10-29', al: '2027-10-31', perc: 40 },
+      { nome: 'Fieracavalli (date da confermare)', dal: '2027-11-03', al: '2027-11-06', perc: 40 },
+      { nome: 'Natale', dal: '2027-12-24', al: '2027-12-26', perc: 45 },
+      { nome: 'Capodanno', dal: '2027-12-30', al: '2028-01-01', perc: 35 },
+      { nome: 'Notte di San Silvestro', dal: '2027-12-31', al: '2027-12-31', perc: 100 },
+      { nome: 'Primo dell\'anno', dal: '2028-01-01', al: '2028-01-01', perc: 70 },
+    ],
+  };
+
+  function tassa(p, struttura, imp) {
+    const tariffa = Number(struttura && struttura.tassa) || 0;
+    const n = Math.max(0, diffDays(p.arrivo, p.partenza));
+    const max = Number(imp.tassaMaxNotti) || 0;
+    const notti = max ? Math.min(n, max) : n;
+    return Math.round(tariffa * (Number(p.adulti) || 0) * notti * 100) / 100;
+  }
+
+  const SPECIALI = { 'ß': 'SS', 'Ø': 'O', 'ø': 'O', 'Æ': 'AE', 'æ': 'AE', 'Œ': 'OE', 'œ': 'OE', 'Đ': 'D', 'đ': 'D', 'Ł': 'L', 'ł': 'L', 'Þ': 'TH', 'þ': 'TH' };
+  function normNome(s) {
+    return String(s || '').replace(/[ßØøÆæŒœĐđŁłÞþ]/g, c => SPECIALI[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase().replace(/[^A-Z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  const normDoc = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const fisso = (s, n) => String(s || '').padEnd(n, ' ').slice(0, n);
+  const CAPI = ['16', '17', '18'];
+
+  /* Una riga del file per Alloggiati Web: 168 caratteri, secondo il manuale "Invio File" della Polizia di Stato. */
+  function schedinaRiga(o, arrivo, notti, codItalia) {
+    const errori = [];
+    const tipo = String(o.tipo || '');
+    if (!['16', '17', '18', '19', '20'].includes(tipo)) errori.push('tipo di alloggiato');
+    const cognome = normNome(o.cognome), nome = normNome(o.nome);
+    if (!cognome) errori.push('cognome');
+    if (!nome) errori.push('nome');
+    if (!['1', '2'].includes(o.sesso)) errori.push('sesso');
+    if (!itDate(o.nascita)) errori.push('data di nascita');
+    let comune = ' '.repeat(9), prov = '  ', stato = '';
+    /* Un comune o uno stato cessato vale solo per chi è nato entro la sua data di fine validità. */
+    const dopoLaFine = l => /^\d{4}-\d{2}-\d{2}$/.test(l.fine || '') && /^\d{4}-\d{2}-\d{2}$/.test(o.nascita || '') && o.nascita > l.fine;
+    if (o.natoItalia !== false) {
+      const c = o.comuneNascita || {};
+      if (!/^\d{9}$/.test(c.c || '')) errori.push('comune di nascita');
+      else if (dopoLaFine(c)) errori.push('comune di nascita valido alla data di nascita');
+      else comune = c.c;
+      if (/^[A-Z]{2}$/.test(c.p || '')) prov = c.p; else errori.push('provincia di nascita');
+      if (/^\d{9}$/.test(codItalia || '')) stato = codItalia; else errori.push('tabella Stati non caricata');
+    } else {
+      const s = o.statoNascita || {};
+      if (!/^\d{9}$/.test(s.c || '')) errori.push('stato di nascita');
+      else if (dopoLaFine(s)) errori.push('stato di nascita valido alla data di nascita');
+      else stato = s.c;
+    }
+    const citt = (o.cittadinanza || {}).c || '';
+    if (!/^\d{9}$/.test(citt)) errori.push('cittadinanza');
+    let doc = ' '.repeat(34);
+    if (CAPI.includes(tipo)) {
+      const td = String(o.docTipo || '').toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(td)) errori.push('tipo di documento');
+      const nd = normDoc(o.docNumero);
+      if (!nd) errori.push('numero del documento');
+      const lr = (o.docLuogo || {}).c || '';
+      if (!/^\d{9}$/.test(lr)) errori.push('luogo di rilascio del documento');
+      doc = fisso(td, 5) + fisso(nd, 20) + fisso(lr, 9);
+    }
+    const giorni = pad2(Math.min(Math.max(Number(notti) || 1, 1), 30));
+    const riga = fisso(tipo, 2) + fisso(itDate(arrivo), 10) + giorni + fisso(cognome, 50) + fisso(nome, 30) +
+      fisso(o.sesso, 1) + fisso(itDate(o.nascita), 10) + comune + prov + fisso(stato, 9) + fisso(citt, 9) + doc;
+    return { riga, errori, ok: errori.length === 0 && riga.length === 168 };
+  }
+
+  /* Le righe per la Polizia di una sola prenotazione, con il capo per primo; se non è pronta, quello che manca. */
+  function schedinePren(p, codItalia) {
+    const n = Math.max(0, diffDays(p.arrivo, p.partenza));
+    const osp = (p.ospiti || []).slice().sort((a, b) => (CAPI.includes(a.tipo) ? 0 : 1) - (CAPI.includes(b.tipo) ? 0 : 1));
+    if (!osp.length) return { righe: [], problemi: ['nessun ospite inserito'] };
+    const res = osp.map(o => ({ o, r: schedinaRiga(o, p.arrivo, n, codItalia) })), problemi = [];
+    res.filter(x => !x.r.ok).forEach(x => problemi.push((((x.o.cognome || '') + ' ' + (x.o.nome || '')).trim() || 'ospite senza nome') + ': manca ' + x.r.errori.join(', ')));
+    if (!problemi.length && !osp.some(o => CAPI.includes(o.tipo))) problemi.push('manca un ospite singolo, capofamiglia o capogruppo');
+    return { righe: problemi.length ? [] : res.map(x => x.r.riga), problemi };
+  }
+
+  /* I luoghi da proporre mentre si scrive (comuni o stati). Comuni e stati cessati hanno una data di fine validità (quarta voce della riga):
+     per la nascita valgono solo per chi è nato entro quella data, e allora vengono prima; per la cittadinanza non valgono più;
+     per il rilascio del documento restano in fondo. */
+  function suggerisciLuoghi(tab, testo, campo, nascitaOspite, oggi, quanti) {
+    const q = normNome(testo), max = quanti || 8;
+    if (!q || !tab || !tab.length) return [];
+    const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? oggi : nascita ? (nascitaOspite || '') : '';
+    const a = [], b = [];
+    for (const r of tab) {
+      if (rif && r[3] && r[3] < rif) continue;
+      if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < max && r[1].includes(q)) b.push(r);
+    }
+    const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
+    const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
+    return a.sort(ordine).concat(b.sort(ordine)).slice(0, max);
+  }
+
+  /* ----- Check-in online: gli ospiti scrivono da soli i propri dati, da una pagina pubblica che si apre solo con il link della prenotazione -----
+     Quello che arriva da quella pagina non è fidato. Le funzioni qui sotto decidono che cosa si tiene e in che forma.
+     Il server ne ha una copia identica (supabase/functions/checkin), controllata da test/allineamento.test.js: se ne cambi una, cambia anche l'altra. */
+  const CK_MAX = 12;
+  const ckCodice = s => /^[A-Za-z0-9]{24,64}$/.test(String(s || ''));
+  /* I tipi di alloggiato per la Polizia: da solo, oppure il primo come capofamiglia o capogruppo e gli altri al seguito. */
+  function ckTipi(n, gruppo) {
+    if (n <= 1) return ['16'];
+    const g = gruppo === 'gruppo';
+    return Array.from({ length: n }, (_, i) => i === 0 ? (g ? '18' : '17') : (g ? '20' : '19'));
+  }
+  /* Il link di una prenotazione si può ancora usare? Stringa vuota se sì, altrimenti il motivo. */
+  function ckAperto(p, oggi) {
+    const giorno = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+    if (!p || !p.checkin || !ckCodice(p.checkin.codice) || p.stato === 'cancellata' || !giorno(p.arrivo) || !giorno(p.partenza)) return 'non-valido';
+    if (oggi > p.partenza) return 'scaduto';
+    if (p.schedineInviate) return 'inviato';
+    if (p.checkin.controllato) return 'controllato';
+    return '';
+  }
+  /* Ripulisce gli ospiti scritti nella pagina pubblica. tab.luogo(codice) dà la riga della tabella dei comuni o degli stati (o niente),
+     tab.documento(codice) dice se quel tipo di documento esiste, tab.italia è il codice dell'Italia.
+     Restituisce gli ospiti nella forma che usa il gestionale e, per ognuno, i dati che mancano o non tornano.
+     Nomi e descrizioni dei luoghi si prendono dalle tabelle, mai da quello che è stato scritto. */
+  function ckPulisci(grezzi, gruppo, tab, arrivo, notti) {
+    const lista = Array.isArray(grezzi) ? grezzi.slice(0, CK_MAX + 1) : [];
+    if (!lista.length) return { ospiti: [], errori: [{ i: 0, campi: ['ospiti'] }] };
+    if (lista.length > CK_MAX) return { ospiti: [], errori: [{ i: CK_MAX, campi: ['troppi ospiti'] }] };
+    const tipi = ckTipi(lista.length, gruppo), ospiti = [], errori = [];
+    const testo = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const luogo = v => {
+      const r = tab.luogo(String((v && typeof v === 'object' ? v.c : v) || ''));
+      if (!r) return null;
+      const o = { c: r[0], d: r[1], p: r[2] || '' };
+      if (r[3]) o.fine = r[3];
+      return o;
+    };
+    const dataVera = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && fmtISO(toDate(s)) === s;
+    lista.forEach((g, i) => {
+      if (!g || typeof g !== 'object') g = {};
+      const o = { tipo: tipi[i], cognome: testo(g.cognome, 50), nome: testo(g.nome, 30), sesso: String(g.sesso) === '1' ? '1' : String(g.sesso) === '2' ? '2' : '', nascita: dataVera(g.nascita) ? g.nascita : '', natoItalia: g.natoItalia !== false };
+      const nato = luogo(o.natoItalia ? g.comuneNascita : g.statoNascita);
+      if (o.natoItalia) { if (nato && nato.p) o.comuneNascita = nato; } else if (nato && !nato.p) o.statoNascita = nato;
+      const citt = luogo(g.cittadinanza);
+      if (citt && !citt.p) o.cittadinanza = citt;
+      if (CAPI.includes(o.tipo)) {
+        const td = String(g.docTipo || '').toUpperCase();
+        o.docTipo = tab.documento(td) ? td : '';
+        o.docNumero = normDoc(g.docNumero).slice(0, 20);
+        const rilascio = luogo(g.docLuogo);
+        if (rilascio) o.docLuogo = rilascio;
+      }
+      const campi = schedinaRiga(o, arrivo, notti, tab.italia).errori.slice();
+      if (o.nascita && (o.nascita > arrivo || o.nascita < '1900-01-01') && !campi.includes('data di nascita')) campi.push('data di nascita');
+      if (campi.length) errori.push({ i, campi });
+      ospiti.push(o);
+    });
+    return { ospiti, errori };
+  }
+  /* A che punto è il check-in online di una prenotazione, per l'app. */
+  function ckStato(p) {
+    const c = (p && p.checkin) || null;
+    if (!c || !ckCodice(c.codice)) return { k: 'nessuno' };
+    if (p.schedineInviate) return { k: 'inviato' };
+    if (c.controllato) return { k: 'controllato' };
+    if (c.compilato) return { k: 'compilato', n: Number(c.n) || (p.ospiti || []).length, quando: c.compilato };
+    return { k: 'attesa' };
+  }
+
+  /* Legge una tabella codici scaricata dal portale (comuni, stati, documenti), tollerando separatori e colonne diverse. */
+  function leggiTabella(nomeFile, testo) {
+    const righe = String(testo || '').split(/\r?\n/).filter(x => x.trim());
+    if (!righe.length) return null;
+    const camp = righe.slice(0, 20).join('\n');
+    const delim = [';', '\t', '|', ','].sort((a, b) => camp.split(b).length - camp.split(a).length)[0];
+    const rows = righe.map(l => l.split(delim).map(x => x.trim().replace(/^"|"$/g, '').trim()));
+    const n = String(nomeFile || '').toLowerCase();
+    let tipo = /comun/.test(n) ? 'comuni' : /stat|nazion/.test(n) ? 'stati' : /doc/.test(n) ? 'documenti' : /allogg|tipi/.test(n) ? 'tipi' : '';
+    if (!tipo) {
+      const nove = rows.filter(r => r.some(x => /^\d{9}$/.test(x)));
+      if (nove.length > rows.length * 0.6) {
+        /* Nel file ufficiale degli stati la colonna della provincia vale sempre ES: non è una provincia. */
+        const conProv = nove.filter(r => r.some(x => /^[A-Za-z]{2}$/.test(x) && x.toUpperCase() !== 'ES')).length;
+        tipo = conProv > nove.length * 0.6 ? 'comuni' : 'stati';
+      } else if (rows.filter(r => /^[A-Z0-9]{5}$/.test(r[0] || '')).length > rows.length * 0.5) tipo = 'documenti';
+    }
+    if (!tipo) return null;
+    if (tipo === 'tipi') return { tipo, righe: [] };
+    const pulisci = d => d.toUpperCase().replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+    const out = [];
+    for (const r of rows) {
+      const ci = tipo === 'documenti' ? r.findIndex(x => /^[A-Z0-9]{5}$/.test(x)) : r.findIndex(x => /^\d{9}$/.test(x));
+      if (ci < 0) continue;
+      const lett = r.map((x, j) => ({ x, j })).filter(q => q.j !== ci && /[A-Za-z]/.test(q.x));
+      if (!lett.length) continue;
+      let p = '';
+      if (tipo === 'comuni') { const pv = lett.slice(1).find(q => /^[A-Za-z]{2}$/.test(q.x)); if (pv) p = pv.x.toUpperCase(); }
+      const riga = [r[ci], pulisci(lett[0].x), p];
+      /* Comuni e stati cessati hanno la data di fine validità (gg/mm/aaaa): la conservo come quarta voce, AAAA-MM-GG. */
+      if (tipo !== 'documenti') { const f = r.map(x => /^(\d{2})\/(\d{2})\/(\d{4})(\s|$)/.exec(x)).find(Boolean); if (f) riga.push(f[3] + '-' + f[2] + '-' + f[1]); }
+      out.push(riga);
+    }
+    return out.length ? { tipo, righe: out } : null;
+  }
+
+
+  /* ----- Calendari iCal di Booking e Airbnb ----- */
+  function linkValido(url, canale) {
+    let u; try { u = new URL(String(url || '').trim()); } catch (e) { return false; }
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return canale === 'booking' ? /(^|\.)booking\.com$/.test(h) : /(^|\.)airbnb\.[a-z.]{2,8}$/.test(h);
+  }
+  function leggiIcs(testo) {
+    const t = String(testo || '');
+    if (!/BEGIN:VCALENDAR/i.test(t)) return null;
+    const righe = t.replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = [];
+    let ev = null;
+    for (const r of righe) {
+      if (/^BEGIN:VEVENT/i.test(r)) { ev = {}; continue; }
+      if (/^END:VEVENT/i.test(r)) { if (ev && ev.dal && ev.al && ev.al > ev.dal) out.push(ev); ev = null; continue; }
+      if (!ev) continue;
+      const i = r.indexOf(':'); if (i < 0) continue;
+      const nome = r.slice(0, i).split(';')[0].toUpperCase(), val = r.slice(i + 1).trim();
+      if (nome === 'DTSTART' || nome === 'DTEND') { const m = val.match(/^(\d{4})(\d{2})(\d{2})/); if (m) ev[nome === 'DTSTART' ? 'dal' : 'al'] = m[1] + '-' + m[2] + '-' + m[3]; }
+      else if (nome === 'SUMMARY') ev.titolo = val.replace(/\\,/g, ',').replace(/\\n/gi, ' ');
+      else if (nome === 'UID') ev.uid = val;
+      else if (nome === 'DESCRIPTION') ev.descr = val.replace(/\\n/gi, '\n').replace(/\\,/g, ',');
+    }
+    return out;
+  }
+  /* Decide cosa fare con gli eventi di un calendario: quali prenotazioni creare, ripristinare o annullare. Non scrive nulla.
+     Un calendario dice solo quali notti sono occupate. Booking unisce in un blocco solo le prenotazioni attaccate, ci mette anche le date
+     chiuse a mano e ogni giorno toglie le notti passate: per questo si ragiona per notti e non per blocchi. */
+  function pianoSync(unitaId, canale, eventi, tutte, oggi, ora) {
+    const mie = tutte.filter(p => p.unitaId === unitaId), attive = mie.filter(p => p.stato !== 'cancellata');
+    /* Fuori dal conto: i blocchi "non disponibile" di Airbnb e le chiusure lunghe o lontanissime (per esempio la fine del calendario prenotabile su Booking), che non sono prenotazioni. */
+    const lontano = addDays(oggi, 450);
+    const futuri = eventi.filter(e => e.al > oggi && !(canale === 'airbnb' && /not available/i.test(e.titolo || '')));
+    const validi = futuri.filter(e => e.dal <= lontano && diffDays(e.dal, e.al) <= 60);
+    const piano = { crea: [], ripristina: [], annulla: [], saltati: 0, sovrapposte: 0, avviso: '', ignorati: eventi.filter(e => e.al > oggi).length - validi.length };
+    const coperta = n => attive.some(p => p.arrivo <= n && n < p.partenza);
+    for (const e of validi) {
+      /* Le notti del blocco che nessuna prenotazione copre, a tratti: serve una scheda nuova solo per quelle. */
+      const tratti = [];
+      for (let n = e.dal; n < e.al; n = addDays(n, 1)) {
+        if (coperta(n)) continue;
+        const ultimo = tratti[tratti.length - 1];
+        if (ultimo && ultimo.al === n) ultimo.al = addDays(n, 1); else tratti.push({ dal: n, al: addDays(n, 1) });
+      }
+      if (!tratti.length) { piano.saltati++; continue; }
+      if (tratti.length > 1 || tratti[0].dal !== e.dal || tratti[0].al !== e.al) piano.sovrapposte++;
+      for (const t of tratti) {
+        const id = 'ic-' + canale + '-' + unitaId + '-' + t.dal + '-' + t.al;
+        const gia = mie.find(p => p.id === id) || mie.find(p => p.stato === 'cancellata' && p.sync && p.sync.sparita && p.sync.canale === canale && p.arrivo === t.dal && p.partenza === t.al);
+        if (gia) { if (gia.stato === 'cancellata' && gia.sync && gia.sync.sparita && !piano.ripristina.includes(gia.id)) piano.ripristina.push(gia.id); continue; }
+        if (piano.crea.some(c => c.id === id)) continue;
+        const cod = (String(e.descr || '').match(/details\/([A-Z0-9]{6,})/i) || [])[1] || '', tel = (String(e.descr || '').match(/Last 4 Digits\)?:?\s*(\d{4})/i) || [])[1] || '';
+        piano.crea.push({ id, doc: {
+          unitaId, arrivo: t.dal, partenza: t.al, stato: 'confermata', canale,
+          referente: canale === 'airbnb' ? 'Airbnb ' + (cod || 'prenotazione') : 'Occupata su Booking',
+          telefono: '', email: '', adulti: 0, bambini: 0, totale: 0, pagato: false,
+          note: 'Importata dal calendario di ' + (canale === 'airbnb' ? 'Airbnb' : 'Booking') + '.' + (tel ? ' Telefono dell\'ospite, ultime 4 cifre: ' + tel + '.' : ''),
+          ospiti: [], sync: { canale, auto: true, dal: t.dal, al: t.al, uid: e.uid || '', daCompletare: true }, creato: ora } });
+      }
+    }
+    /* Si annulla una prenotazione arrivata da questo portale solo se deve ancora arrivare, nessuno le ha cambiato le date e tutte le sue notti sono tornate libere. */
+    const occupata = n => futuri.some(e => e.dal <= n && n < e.al);
+    const tuttaLibera = p => { for (let n = p.arrivo; n < p.partenza; n = addDays(n, 1)) if (occupata(n)) return false; return true; };
+    const candidati = attive.filter(p => p.sync && p.sync.auto && p.sync.canale === canale && p.arrivo > oggi && p.arrivo === p.sync.dal && p.partenza === p.sync.al && tuttaLibera(p));
+    if (candidati.length >= 2 && validi.length === 0) piano.avviso = 'Il calendario risulta vuoto: non ho annullato nulla, controlla il link.';
+    else piano.annulla = candidati.map(p => p.id);
+    return piano;
+  }
+
+  /* ----- Risposte agli ospiti: riconosce lingua e argomento di un messaggio e compone la risposta con i dati della prenotazione e della casa -----
+     Nei modelli {chiave} mette un valore, <<chiave? frase>> tiene la frase solo se il dato c'è, <<!chiave? frase>> solo se manca. */
+  const R_LINGUE = [['it', 'Italiano'], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español']];
+  const R_ARGOMENTI = [['arrivo', 'Arrivo e check-in'], ['tardi', 'Arrivo in tarda serata'], ['anticipo', 'Arrivo anticipato e bagagli'], ['partenza', 'Check-out'], ['parcheggio', 'Parcheggio'], ['tassa', 'Tassa di soggiorno'], ['documenti', 'Documenti'], ['wifi', 'Wi-Fi'], ['colazione', 'Colazione'], ['benvenuto', 'Benvenuto'], ['grazie', 'Grazie e recensione'], ['generica', 'Risposta di cortesia']];
+  const R_TESTI = {
+    it: { ciao: `Buongiorno{nome},`, saluti: `Un caro saluto`, apri: `grazie per il messaggio.`,
+      arrivo: `<<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? Ci trovate in {indirizzo}.>><<autonomo? L'ingresso è autonomo: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<diPersona? Vi aspettiamo di persona per la consegna delle chiavi: fateci sapere a che ora pensate di arrivare.>><<ingressoIgnoto? Fateci sapere a che ora pensate di arrivare, così organizziamo al meglio il vostro arrivo.>><<telefono? Per qualsiasi cosa potete scriverci o chiamarci al {telefono}.>>`,
+      tardi: [`grazie per averci avvisato dell'orario di arrivo.`, `<<autonomo? L'ingresso è autonomo, quindi potete arrivare a qualsiasi ora: il giorno dell'arrivo vi mandiamo le istruzioni per entrare.>><<!autonomo? Diteci l'orario previsto, così ci organizziamo per accogliervi.>><<telefono? In caso di ritardo potete avvisarci al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Il check-in è previsto {orarioArrivo}.>> Se la camera è pronta prima ve la consegniamo volentieri: ve lo confermiamo la mattina dell'arrivo.<<bagagli? In ogni caso potete lasciarci i bagagli già dal mattino.>>`,
+      partenza: `<<checkoutEntro? Il check-out è entro le {checkoutEntro}.>> Se avete bisogno di più tempo scriveteci: quando la camera non è prenotata per lo stesso giorno cerchiamo di venirvi incontro.<<bagagli? Dopo il check-out potete lasciarci i bagagli fino alla partenza.>>`,
+      parcheggio: `<<ztl? La struttura è in zona a traffico limitato (ZTL): vi consigliamo di non entrare in auto nella zona.>><<parcheggio? Il parcheggio più comodo è {parcheggio}.>><<!parcheggio? Vi indichiamo volentieri il parcheggio più comodo.>>`,
+      tassa: `<<tassaRegola? La tassa di soggiorno del Comune di Verona è di {tassaRegola}; i ragazzi sotto i 15 anni non la pagano.>><<tassaTotale? Per il vostro soggiorno sono {tassaTotale} in tutto.>><<tassaInStruttura? Non è compresa nel prezzo della prenotazione e si paga in struttura.>><<tassaCompresa? L'avete già pagata insieme alla prenotazione: in struttura non c'è altro da pagare.>><<tassaDaConfermare? Vi confermiamo a breve come si paga.>><<!tassaRegola? Vi confermiamo a breve l'importo della tassa di soggiorno e come si paga.>>`,
+      documenti: ` Per legge dobbiamo registrare tutti gli ospiti presso la Questura. All'arrivo ci serve quindi un documento d'identità valido (carta d'identità o passaporto) per ogni ospite.<<documentiFoto? Se volete fare prima, potete mandarci già ora una foto dei documenti rispondendo a questo messaggio.>>`,
+      wifi: `<<wifiNome? La rete Wi-Fi si chiama «{wifiNome}».>><<wifiPassword? La password è: {wifiPassword}>><<!wifiNome? Il Wi-Fi è gratuito: all'arrivo vi diamo il nome della rete e la password.>>`,
+      colazione: `<<colazione? La colazione è compresa nel soggiorno.>><<colazioneNo? La colazione non è compresa, ma a pochi passi ci sono ottimi bar e pasticcerie: all'arrivo vi consigliamo volentieri i nostri preferiti.>><<colazioneIgnota? Vi confermiamo a breve i dettagli sulla colazione.>>`,
+      benvenuto: [`grazie per aver prenotato da noi!`, `<<periodo? Vi aspettiamo {periodo}.>><<orarioArrivo? Il check-in è possibile {orarioArrivo}.>><<indirizzo? L'indirizzo è {indirizzo}.>> Per organizzarci al meglio, ci dite a che ora pensate di arrivare?<<tassaDaPagare? Vi ricordiamo la tassa di soggiorno, {tassaDaPagare} in tutto, da pagare in struttura.>>`],
+      grazie: [`grazie per aver soggiornato da noi: speriamo che vi siate trovati bene.`, ` Se vi va di lasciare una recensione, per noi è un aiuto prezioso. Speriamo di rivedervi presto a Verona!`],
+      generica: ` Vi rispondiamo al più presto con tutte le informazioni.` },
+    en: { ciao: `Hello{nome},`, saluti: `Kind regards`, apri: `Thank you for your message.`,
+      arrivo: `<<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? You will find us at {indirizzo}.>><<autonomo? Check-in is self-service: on the day of arrival we will send you the instructions to get in.>><<diPersona? We will welcome you in person to hand over the keys, so please let us know what time you expect to arrive.>><<ingressoIgnoto? Please let us know what time you expect to arrive, so that we can organise your arrival.>><<telefono? If you need anything, you can write to us or call us on {telefono}.>>`,
+      tardi: [`Thank you for letting us know your arrival time.`, `<<autonomo? Check-in is self-service, so you can arrive at any time: on the day of arrival we will send you the instructions to get in.>><<!autonomo? Please tell us the time you expect to arrive, so that we can arrange to welcome you.>><<telefono? In case of delays you can reach us on {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Check-in is {orarioArrivo}.>> If the room is ready earlier, we will be happy to let you in: we will confirm on the morning of your arrival.<<bagagli? In any case, you are welcome to leave your luggage with us from the morning.>>`,
+      partenza: `<<checkoutEntro? Check-out is by {checkoutEntro}.>> If you need more time, just write to us: when the room is not booked for the same day, we do our best to help.<<bagagli? After check-out you can leave your luggage with us until you leave.>>`,
+      parcheggio: `<<ztl? The property is in a limited traffic zone (ZTL), so we recommend not driving into the area.>><<parcheggio? The most convenient car park is {parcheggio}.>><<!parcheggio? We will gladly send you directions to the most convenient car park.>>`,
+      tassa: `<<tassaRegola? The Verona city tax is {tassaRegola}; children under 15 do not pay.>><<tassaTotale? For your stay it comes to {tassaTotale} in total.>><<tassaInStruttura? It is not included in the booking price and is paid at the property.>><<tassaCompresa? You have already paid it with your booking, so there is nothing more to pay at the property.>><<tassaDaConfermare? We will shortly confirm how it is paid.>><<!tassaRegola? We will shortly confirm the amount of the city tax and how it is paid.>>`,
+      documenti: ` By law we must register all guests with the local police. On arrival we therefore need a valid identity document (ID card or passport) for each guest.<<documentiFoto? If you would like to save time, you can already send us a photo of the documents by replying to this message.>>`,
+      wifi: `<<wifiNome? The Wi-Fi network is "{wifiNome}".>><<wifiPassword? The password is: {wifiPassword}>><<!wifiNome? Wi-Fi is free: on arrival we will give you the network name and password.>>`,
+      colazione: `<<colazione? Breakfast is included in your stay.>><<colazioneNo? Breakfast is not included, but there are excellent cafés and pastry shops just a few steps away: on arrival we will gladly recommend our favourites.>><<colazioneIgnota? We will shortly confirm the details about breakfast.>>`,
+      benvenuto: [`Thank you for booking with us!`, `<<periodo? We look forward to welcoming you {periodo}.>><<orarioArrivo? Check-in is possible {orarioArrivo}.>><<indirizzo? The address is {indirizzo}.>> To help us organise your arrival, could you tell us what time you expect to arrive?<<tassaDaPagare? Please note the city tax, {tassaDaPagare} in total, to be paid at the property.>>`],
+      grazie: [`Thank you for staying with us: we hope you had a lovely time.`, ` If you would like to leave a review, it would be a great help to us. We hope to see you again in Verona soon!`],
+      generica: ` We will get back to you as soon as possible with all the information.` },
+    de: { ciao: `Guten Tag{nome},`, saluti: `Viele Grüße`, apri: `vielen Dank für Ihre Nachricht.`,
+      arrivo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Sie finden uns hier: {indirizzo}.>><<autonomo? Der Check-in erfolgt selbstständig: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<diPersona? Wir empfangen Sie persönlich zur Schlüsselübergabe. Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit.>><<ingressoIgnoto? Bitte teilen Sie uns Ihre voraussichtliche Ankunftszeit mit, damit wir Ihre Ankunft gut vorbereiten können.>><<telefono? Bei Fragen können Sie uns schreiben oder unter {telefono} anrufen.>>`,
+      tardi: [`vielen Dank für die Information zu Ihrer Ankunftszeit.`, `<<autonomo? Der Check-in erfolgt selbstständig, Sie können also jederzeit anreisen: Am Anreisetag senden wir Ihnen die Anleitung für den Zugang.>><<!autonomo? Bitte teilen Sie uns die voraussichtliche Uhrzeit mit, damit wir Ihren Empfang organisieren können.>><<telefono? Bei Verspätungen erreichen Sie uns unter {telefono}.>>`],
+      anticipo: `<<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>> Wenn das Zimmer früher fertig ist, lassen wir Sie gern schon früher hinein: Wir bestätigen es Ihnen am Morgen der Anreise.<<bagagli? Ihr Gepäck können Sie in jedem Fall schon am Vormittag bei uns abstellen.>>`,
+      partenza: `<<checkoutEntro? Der Check-out ist bis {checkoutEntro} Uhr.>> Wenn Sie mehr Zeit brauchen, schreiben Sie uns einfach: Wenn das Zimmer am selben Tag nicht neu belegt ist, kommen wir Ihnen gern entgegen.<<bagagli? Nach dem Check-out können Sie Ihr Gepäck bis zur Abreise bei uns lassen.>>`,
+      parcheggio: `<<ztl? Die Unterkunft liegt in einer verkehrsbeschränkten Zone (ZTL): Wir empfehlen, nicht mit dem Auto in die Zone zu fahren.>><<parcheggio? Am bequemsten parken Sie hier: {parcheggio}.>><<!parcheggio? Gern nennen wir Ihnen den am besten gelegenen Parkplatz.>>`,
+      tassa: `<<tassaRegola? Die Touristensteuer der Stadt Verona beträgt {tassaRegola}; Kinder unter 15 Jahren zahlen nichts.>><<tassaTotale? Für Ihren Aufenthalt sind das insgesamt {tassaTotale}.>><<tassaInStruttura? Sie ist nicht im Buchungspreis enthalten und wird vor Ort bezahlt.>><<tassaCompresa? Sie haben sie bereits mit Ihrer Buchung bezahlt, vor Ort fällt nichts weiter an.>><<tassaDaConfermare? Wie sie bezahlt wird, bestätigen wir Ihnen in Kürze.>><<!tassaRegola? Den Betrag der Touristensteuer und die Zahlungsweise bestätigen wir Ihnen in Kürze.>>`,
+      documenti: ` Laut Gesetz müssen wir alle Gäste bei der Polizei anmelden. Deshalb benötigen wir bei der Ankunft von jedem Gast einen gültigen Ausweis (Personalausweis oder Reisepass).<<documentiFoto? Um Zeit zu sparen, können Sie uns schon jetzt ein Foto der Ausweise als Antwort auf diese Nachricht senden.>>`,
+      wifi: `<<wifiNome? Das WLAN heißt „{wifiNome}“.>><<wifiPassword? Das Passwort lautet: {wifiPassword}>><<!wifiNome? Das WLAN ist kostenlos: Netzwerkname und Passwort erhalten Sie bei der Ankunft.>>`,
+      colazione: `<<colazione? Das Frühstück ist im Aufenthalt inbegriffen.>><<colazioneNo? Das Frühstück ist nicht inbegriffen, aber nur wenige Schritte entfernt gibt es ausgezeichnete Cafés und Konditoreien: Bei der Ankunft empfehlen wir Ihnen gern unsere Favoriten.>><<colazioneIgnota? Die Details zum Frühstück bestätigen wir Ihnen in Kürze.>>`,
+      benvenuto: [`vielen Dank für Ihre Buchung!`, `<<periodo? Wir freuen uns auf Ihren Aufenthalt {periodo}.>><<orarioArrivo? Der Check-in ist {orarioArrivo} möglich.>><<indirizzo? Die Adresse lautet: {indirizzo}.>> Damit wir Ihre Ankunft gut vorbereiten können: Um wie viel Uhr werden Sie voraussichtlich ankommen?<<tassaDaPagare? Bitte beachten Sie die Touristensteuer von insgesamt {tassaDaPagare}, die vor Ort bezahlt wird.>>`],
+      grazie: [`vielen Dank für Ihren Aufenthalt bei uns: Wir hoffen, es hat Ihnen gefallen.`, ` Wenn Sie eine Bewertung hinterlassen möchten, wäre das eine große Hilfe für uns. Wir würden uns freuen, Sie bald wieder in Verona zu begrüßen!`],
+      generica: ` Wir melden uns so schnell wie möglich mit allen Informationen bei Ihnen.` },
+    fr: { ciao: `Bonjour{nome},`, saluti: `Bien cordialement`, apri: `merci pour votre message.`,
+      arrivo: `<<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? Vous nous trouverez à cette adresse : {indirizzo}.>><<autonomo? L'arrivée est autonome : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<diPersona? Nous vous accueillerons en personne pour la remise des clés : merci de nous indiquer votre heure d'arrivée prévue.>><<ingressoIgnoto? Merci de nous indiquer votre heure d'arrivée prévue, afin que nous puissions organiser votre arrivée.>><<telefono? Pour toute question, vous pouvez nous écrire ou nous appeler au {telefono}.>>`,
+      tardi: [`merci de nous avoir prévenus de votre heure d'arrivée.`, `<<autonomo? L'arrivée est autonome, vous pouvez donc arriver à toute heure : le jour de votre arrivée, nous vous enverrons les instructions pour entrer.>><<!autonomo? Merci de nous indiquer l'heure prévue, afin que nous puissions organiser votre accueil.>><<telefono? En cas de retard, vous pouvez nous joindre au {telefono}.>>`],
+      anticipo: `<<orarioArrivo? L'arrivée est prévue {orarioArrivo}.>> Si la chambre est prête plus tôt, nous vous la remettrons volontiers : nous vous le confirmerons le matin de votre arrivée.<<bagagli? Dans tous les cas, vous pouvez déposer vos bagages chez nous dès le matin.>>`,
+      partenza: `<<checkoutEntro? Le départ se fait avant {checkoutEntro}.>> Si vous avez besoin de plus de temps, écrivez-nous : lorsque la chambre n'est pas réservée le jour même, nous faisons de notre mieux pour vous arranger.<<bagagli? Après le départ, vous pouvez laisser vos bagages chez nous jusqu'à ce que vous quittiez Vérone.>>`,
+      parcheggio: `<<ztl? L'établissement se trouve en zone à circulation limitée (ZTL) : nous vous conseillons de ne pas y entrer en voiture.>><<parcheggio? Le parking le plus pratique est {parcheggio}.>><<!parcheggio? Nous vous indiquerons volontiers le parking le plus pratique.>>`,
+      tassa: `<<tassaRegola? La taxe de séjour de Vérone est de {tassaRegola} ; les enfants de moins de 15 ans ne la paient pas.>><<tassaTotale? Pour votre séjour, cela représente {tassaTotale} au total.>><<tassaInStruttura? Elle n'est pas comprise dans le prix de la réservation et se règle sur place.>><<tassaCompresa? Vous l'avez déjà réglée avec votre réservation : il n'y a rien d'autre à payer sur place.>><<tassaDaConfermare? Nous vous confirmerons très vite son mode de règlement.>><<!tassaRegola? Nous vous confirmerons très vite le montant de la taxe de séjour et son mode de règlement.>>`,
+      documenti: ` La loi nous oblige à enregistrer tous les voyageurs auprès de la police. À l'arrivée, nous aurons donc besoin d'une pièce d'identité valide (carte d'identité ou passeport) pour chaque personne.<<documentiFoto? Pour gagner du temps, vous pouvez déjà nous envoyer une photo des documents en répondant à ce message.>>`,
+      wifi: `<<wifiNome? Le réseau Wi-Fi s'appelle « {wifiNome} ».>><<wifiPassword? Le mot de passe est : {wifiPassword}>><<!wifiNome? Le Wi-Fi est gratuit : à votre arrivée, nous vous donnerons le nom du réseau et le mot de passe.>>`,
+      colazione: `<<colazione? Le petit-déjeuner est compris dans votre séjour.>><<colazioneNo? Le petit-déjeuner n'est pas compris, mais vous trouverez d'excellents cafés et pâtisseries à deux pas : à votre arrivée, nous vous conseillerons volontiers nos adresses préférées.>><<colazioneIgnota? Nous vous confirmerons très vite les détails concernant le petit-déjeuner.>>`,
+      benvenuto: [`merci pour votre réservation !`, `<<periodo? Nous vous attendons {periodo}.>><<orarioArrivo? L'arrivée est possible {orarioArrivo}.>><<indirizzo? L'adresse est : {indirizzo}.>> Pour bien organiser votre accueil, pourriez-vous nous indiquer votre heure d'arrivée prévue ?<<tassaDaPagare? Nous vous rappelons la taxe de séjour, {tassaDaPagare} au total, à régler sur place.>>`],
+      grazie: [`merci d'avoir séjourné chez nous : nous espérons que vous avez passé un agréable séjour.`, ` Si vous souhaitez laisser un avis, cela nous aiderait beaucoup. Au plaisir de vous revoir bientôt à Vérone !`],
+      generica: ` Nous vous répondrons au plus vite avec toutes les informations.` },
+    es: { ciao: `Hola{nome}:`, saluti: `Un cordial saludo`, apri: `Gracias por su mensaje.`,
+      arrivo: `<<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? Nos encontrará en {indirizzo}.>><<autonomo? La entrada es autónoma: el día de la llegada le enviaremos las instrucciones para entrar.>><<diPersona? Le recibiremos en persona para entregarle las llaves: por favor, indíquenos a qué hora tiene previsto llegar.>><<ingressoIgnoto? Por favor, indíquenos a qué hora tiene previsto llegar para que podamos organizar su llegada.>><<telefono? Para cualquier cosa puede escribirnos o llamarnos al {telefono}.>>`,
+      tardi: [`Gracias por avisarnos de su hora de llegada.`, `<<autonomo? La entrada es autónoma, así que puede llegar a cualquier hora: el día de la llegada le enviaremos las instrucciones para entrar.>><<!autonomo? Por favor, indíquenos la hora prevista para poder organizar su recepción.>><<telefono? Si hay algún retraso puede avisarnos al {telefono}.>>`],
+      anticipo: `<<orarioArrivo? El check-in es {orarioArrivo}.>> Si la habitación está lista antes, se la entregaremos con mucho gusto: se lo confirmaremos la mañana de su llegada.<<bagagli? En cualquier caso, puede dejarnos el equipaje desde la mañana.>>`,
+      partenza: `<<checkoutEntro? El check-out es antes de las {checkoutEntro}.>> Si necesita más tiempo, escríbanos: cuando la habitación no está reservada para el mismo día, hacemos lo posible por ayudarle.<<bagagli? Después del check-out puede dejarnos el equipaje hasta su salida.>>`,
+      parcheggio: `<<ztl? El alojamiento está en zona de tráfico limitado (ZTL): le recomendamos no entrar en coche en la zona.>><<parcheggio? El aparcamiento más cómodo es {parcheggio}.>><<!parcheggio? Con mucho gusto le indicaremos el aparcamiento más cómodo.>>`,
+      tassa: `<<tassaRegola? La tasa turística de Verona es de {tassaRegola}; los menores de 15 años no la pagan.>><<tassaTotale? Para su estancia son {tassaTotale} en total.>><<tassaInStruttura? No está incluida en el precio de la reserva y se paga en el alojamiento.>><<tassaCompresa? Ya la ha pagado junto con la reserva: en el alojamiento no hay nada más que pagar.>><<tassaDaConfermare? Le confirmaremos en breve cómo se paga.>><<!tassaRegola? Le confirmaremos en breve el importe de la tasa turística y cómo se paga.>>`,
+      documenti: ` Por ley debemos registrar a todos los huéspedes ante la policía. Por eso, a la llegada necesitaremos un documento de identidad válido (DNI o pasaporte) de cada huésped.<<documentiFoto? Si quiere ahorrar tiempo, puede enviarnos ya una foto de los documentos respondiendo a este mensaje.>>`,
+      wifi: `<<wifiNome? La red Wi-Fi se llama «{wifiNome}».>><<wifiPassword? La contraseña es: {wifiPassword}>><<!wifiNome? El Wi-Fi es gratuito: a su llegada le daremos el nombre de la red y la contraseña.>>`,
+      colazione: `<<colazione? El desayuno está incluido en su estancia.>><<colazioneNo? El desayuno no está incluido, pero a pocos pasos hay excelentes cafeterías y pastelerías: a su llegada le recomendaremos con gusto nuestras favoritas.>><<colazioneIgnota? Le confirmaremos en breve los detalles sobre el desayuno.>>`,
+      benvenuto: [`¡Gracias por su reserva!`, `<<periodo? Le esperamos {periodo}.>><<orarioArrivo? El check-in es posible {orarioArrivo}.>><<indirizzo? La dirección es {indirizzo}.>> Para organizarnos mejor, ¿podría decirnos a qué hora tiene previsto llegar?<<tassaDaPagare? Le recordamos la tasa turística, {tassaDaPagare} en total, que se paga en el alojamiento.>>`],
+      grazie: [`Gracias por alojarse con nosotros: esperamos que haya disfrutado de su estancia.`, ` Si desea dejar una reseña, sería de gran ayuda para nosotros. ¡Esperamos volver a verle pronto en Verona!`],
+      generica: ` Le responderemos lo antes posible con toda la información.` },
+  };
+  const R_LOC = { it: 'it-IT', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+  /* Le piccole frasi che cambiano con la lingua: orari, parcheggio, regola della tassa. */
+  const R_FRASI = {
+    it: { periodo: (a, b) => (/^(1|8|11)\b/.test(a) ? `dall'${a}` : `dal ${a}`) + (/^(1|8|11)\b/.test(b) ? ` all'${b}` : ` al ${b}`), daA: (a, b) => `dalle ${a} alle ${b}`, da: a => `dalle ${a}`, park: (n, p) => p ? `${n} (circa ${p} € al giorno)` : n, tassa: (t, n) => `${t} a persona a notte` + (n ? `, per un massimo di ${n} notti` : '') },
+    en: { periodo: (a, b) => `from ${a} to ${b}`, daA: (a, b) => `from ${a} to ${b}`, da: a => `from ${a}`, park: (n, p) => p ? `${n} (about €${p} per day)` : n, tassa: (t, n) => `${t} per person per night` + (n ? `, for a maximum of ${n} nights` : '') },
+    de: { periodo: (a, b) => `vom ${a} bis zum ${b}`, daA: (a, b) => `von ${a} bis ${b} Uhr`, da: a => `ab ${a} Uhr`, park: (n, p) => p ? `${n} (ca. ${p} € pro Tag)` : n, tassa: (t, n) => `${t} pro Person und Nacht` + (n ? `, für höchstens ${n} Nächte` : '') },
+    fr: { periodo: (a, b) => `du ${a} au ${b}`, daA: (a, b) => `de ${a} à ${b}`, da: a => `à partir de ${a}`, park: (n, p) => p ? `${n} (environ ${p} € par jour)` : n, tassa: (t, n) => `${t} par personne et par nuit` + (n ? `, pour ${n} nuits au maximum` : '') },
+    es: { periodo: (a, b) => `del ${a} al ${b}`, daA: (a, b) => `de ${a} a ${b}`, da: a => `a partir de las ${a}`, park: (n, p) => p ? `${n} (unos ${p} € al día)` : n, tassa: (t, n) => `${t} por persona y noche` + (n ? `, con un máximo de ${n} noches` : '') },
+  };
+  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const R_PAROLE = {
+    it: 'il lo la i gli le un una uno di del della dei delle degli che e a per non con su sono siamo sara ho abbiamo avete c l d ci vi mi si ma se come quando dove quanto cosa anche piu molto buongiorno buonasera salve ciao grazie prego possibile possiamo potremmo vorrei vorremmo arriviamo arriveremo arrivo alle alla al dal dalla nel nella questo questa camera stanza appartamento macchina giorno notte sera mattina oggi domani ora ore saremo potete posso puo fare lasciare mando verso perfetto bene va buona giornata arrivederci presto tutto noi voi nostro nostra qui gia ancora allora mille',
+    en: 'the a an is are am was we you i it they and or but hello hi hey thanks thank please would could can may our your my will what where when how there have has do does did room be arrive arriving at on in to of for with from this that any some need want get if not yes perfect great see tomorrow today tonight morning evening night us me so just about around by time early late lot',
+    de: 'der die das den dem des ein eine einen einem und oder aber wir ich sie ihr ist sind nicht kein guten hallo danke bitte konnen kann mochten mochte uhr gibt wann wo wie was zimmer mit es werden ankommen um im am auf fur von zu zum zur bei bis noch auch schon haben hat unser unsere uns ob perfekt morgen heute abend nacht vielen dank gerne ja nein spat fruher moglich',
+    fr: 'le la les un une des du de au aux nous vous je il elle ils on est sont et ou mais bonjour bonsoir merci pour pas ne que qui quoi avec sans serait possible pouvons pouvez peut arriverons arrivons chambre quelle quel heure sommes notre nos votre vos ce cette ces sur dans chez tres plus faut y a t avons avez j qu n l d c en parfait demain soir matin nuit beaucoup oui non tard tot accord',
+    es: 'el la los las un una unos de del al que y o a en pero para por con sin hola gracias podemos puedo puede llegamos llegaremos habitacion buenos buenas dias tardes noches donde cuando como cual cuanto hay es son esta estamos nos nuestra nuestro nuestros su sus muy mas tiene tienen necesitan necesitamos hora si perfecto manana hoy tarde noche muchas vale bien usted ustedes tenemos queremos quisiera seria posible',
+  };
+  const R_SEGNI = [[/[¿¡ñ]/, 'es', 2], [/ß/, 'de', 2], [/[äöü]/, 'de', 1], [/[çœ]/, 'fr', 1.5], [/[êâîôûëï]/, 'fr', 1], [/[òì]/, 'it', 1.5]];
+  const R_INSIEMI = Object.fromEntries(Object.keys(R_PAROLE).map(l => [l, new Set(R_PAROLE[l].split(' '))]));
+  /* La lingua di un messaggio: conta le parole più comuni di ogni lingua (una parola che esiste in più lingue vale meno) e le lettere tipiche. Vuota se non si capisce. */
+  function linguaMessaggio(testo) {
+    const grezzo = String(testo || '').toLowerCase(), parole = senzaAccenti(grezzo).split(/[^a-z]+/).filter(Boolean), lingue = Object.keys(R_PAROLE), punti = {};
+    for (const l of lingue) punti[l] = 0;
+    for (const w of parole) { const dove = lingue.filter(l => R_INSIEMI[l].has(w)); for (const l of dove) punti[l] += 1 / dove.length; }
+    for (const [segno, l, peso] of R_SEGNI) if (segno.test(grezzo)) punti[l] += peso;
+    const ordine = lingue.slice().sort((x, y) => punti[y] - punti[x]);
+    return punti[ordine[0]] >= 1 && punti[ordine[0]] - punti[ordine[1]] >= 0.6 ? ordine[0] : '';
+  }
+  const R_CHIAVI = {
+    arrivo: /check.?in|eincheck|arriv|ankunft|ankommen|anreise|llega|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/g,
+    tardi: /tardi|\blate\b|spat|\btard\b|\btarde\b|mezzanotte|midnight|mitternacht|minuit|medianoche|ritardo|delay|verspat|retard|retraso|\b2[0-3]([:.h]\d\d|\s*(uhr|h|pm)\b)|\b(9|1[01])\s*pm\b|\b(12|0?[1-4])\s*am\b|\b(alle|le|ore|verso|circa|um|gegen|vers|las|at|around|about)\s+2[1-4]\b(?!\s*(de\s+)?(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|may|jun|jul|aug|sep|oct|dec|mai|okt|dez|janv|fevr|avr|juin|juil|aout|ene|abr))/g,
+    anticipo: /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora|bagagl|valig|luggage|baggage|\bbags?\b|suitcase|gepack|koffer|bagages?|valise|equipaje|maleta/g,
+    partenza: /check.?out|partenza|(lasciare|liberare) la (camera|stanza)|abreise|auschecken|zimmer (verlassen|raumen)|depart\b|(quitter|liberer) la chambre|salida|dejar la habitacion|leave the room|\bleave\b(?! (our|my|the|your|some) (bags?|luggage|baggage|suitcases?))/g,
+    parcheggio: /parchegg|parking|\bpark\b|parken|parkplatz|stellplatz|garage|aparca|estaciona|voiture|\bcoche\b|\bauto\b|\bcar\b|macchina|\bztl\b/g,
+    tassa: /tassa|imposta di soggiorno|\btax\b|taxe|kurtaxe|steuer|\btasa\b|impuesto/g,
+    documenti: /document|passaport|passport|reisepass|ausweis|pasaporte|identit|identidad|\bdni\b|\bid cards?\b|registra/g,
+    wifi: /wi.?fi|wlan|internet/g,
+    colazione: /colazion|breakfast|fruhstuck|petit.?dejeuner|desayuno/g,
+    grazie: /grazie di tutto|thank you for everything|thanks for everything|great stay|wonderful stay|lovely stay|ci siamo trovati|vielen dank fur alles|merci pour tout|gracias por todo/g,
+  };
+  const R_ARRIVO_CHIARO = /check.?in|eincheck|chiav|\bkeys?\b|schlussel|llaves?\b|\bcles?\b|indirizzo|address|adresse|direccion/;
+  /* Gli argomenti di un messaggio, dal più probabile. Vuoto se non se ne riconosce nessuno. */
+  function argomentiMessaggio(testo) {
+    /* "All'arrivo" e "por la tarde" sono modi di dire, non domande sull'arrivo o sul ritardo: si tolgono prima di cercare. */
+    const t = senzaAccenti(testo).replace(/\b(on|upon) arrival\b|\ball.arrivo\b|\bbei (der )?ankunft\b|\ba l.arrivee\b|\ba la llegada\b|\b(por|de) la tarde\b|\besta tarde\b/g, ' '), punti = {};
+    for (const k of Object.keys(R_CHIAVI)) { const n = (t.match(R_CHIAVI[k]) || []).length; if (n) punti[k] = n; }
+    const presto = /early|anticipat|prima del check|fruher|plus tot|temprano|antes de la hora/.test(t), mattina = /\b(0?[6-9]|1[01])\s*am\b|mattin|morgens|vormittag|\bmatin\b|(por|de) la manana|morning/.test(t);
+    if (punti.partenza && punti.tardi) { punti.partenza += 2; delete punti.tardi; }
+    /* I bagagli dopo il check-out sono già nella risposta sulla partenza. */
+    if (punti.partenza && punti.anticipo && !presto && !/check.?in/.test(t)) delete punti.anticipo;
+    if (mattina && punti.arrivo && !punti.partenza && !punti.tardi) punti.anticipo = (punti.anticipo || 0) + 1;
+    /* Arrivo tardi e arrivo anticipato dicono già quello che serve sull'arrivo; e un "arriviamo" detto di passaggio non è una domanda sull'arrivo. */
+    if (punti.arrivo && (punti.tardi || punti.anticipo || (Object.keys(punti).length > 1 && !R_ARRIVO_CHIARO.test(t)))) delete punti.arrivo;
+    return Object.keys(punti).sort((a, b) => punti[b] - punti[a]);
+  }
+  /* I dati che servono ai modelli, già scritti nella lingua giusta. "o" ha: pren (o niente), unita, struttura, tassa, tassaMaxNotti, info (le informazioni per gli ospiti). */
+  function datiRisposta(lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', f = R_FRASI[l], info = o.info || {}, p = o.pren || null;
+    const soldi = n => new Intl.NumberFormat(R_LOC[l], { style: 'currency', currency: 'EUR' }).format(n).replace(/[  ]/g, ' ');
+    const giorno = s => new Intl.DateTimeFormat(R_LOC[l], { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(toDate(s));
+    const vera = p && String(p.referente || '').trim() && !(p.sync && p.sync.daCompletare) && !/^(occupata|chiusa|doppione|airbnb )/i.test(String(p.referente).trim());
+    const tariffa = Number(o.tassa) || 0, maxN = Number(o.tassaMaxNotti) || 0, daCompletare = !!(p && p.sync && p.sync.daCompletare);
+    const totale = p && tariffa && !daCompletare ? tassa(p, { tassa: tariffa }, { tassaMaxNotti: maxN }) : 0;
+    /* Come si paga la tassa dipende dal canale: su Airbnb spesso la incassa il portale. Se non è stato detto, la risposta non lo afferma. */
+    const modoB = info.tassaPagamento || '', modoA = info.tassaAirbnb || '', modo = !tariffa ? '' : p ? (p.canale === 'airbnb' ? modoA : modoB) : (modoA === modoB ? modoB : '');
+    const inclusa = info.colazione === true || info.colazione === 'inclusa';
+    return {
+      nome: vera ? ' ' + String(p.referente).trim() : '', periodo: p ? f.periodo(giorno(p.arrivo), giorno(p.partenza)) : '',
+      unita: o.unita || '', struttura: o.struttura || '', firma: String(info.firma || o.struttura || '').trim(),
+      orarioArrivo: info.checkinDa ? (info.checkinA ? f.daA(info.checkinDa, info.checkinA) : f.da(info.checkinDa)) : '', checkoutEntro: info.checkoutEntro || '',
+      indirizzo: String(info.indirizzo || '').trim(), telefono: String(info.telefono || '').trim(),
+      autonomo: info.ingresso === 'autonomo', diPersona: info.ingresso === 'persona', ingressoIgnoto: info.ingresso !== 'autonomo' && info.ingresso !== 'persona',
+      wifiNome: String(info.wifiNome || '').trim(), wifiPassword: String(info.wifiPassword || '').trim(),
+      parcheggio: String(info.parcheggioNome || '').trim() ? f.park(String(info.parcheggioNome).trim(), Number(info.parcheggioPrezzo) || 0) : '', ztl: !!info.ztl,
+      bagagli: !!info.bagagli, documentiFoto: !!info.documentiFoto, colazione: inclusa, colazioneNo: !inclusa && info.colazione === 'no', colazioneIgnota: !inclusa && info.colazione !== 'no',
+      tassaRegola: tariffa ? f.tassa(soldi(tariffa), maxN) : '', tassaTotale: totale ? soldi(totale) : '',
+      tassaInStruttura: modo === 'struttura', tassaCompresa: modo === 'compresa', tassaDaConfermare: !!tariffa && !modo, tassaDaPagare: totale && modo === 'struttura' ? soldi(totale) : '',
+    };
+  }
+  const riempiModello = (modello, d) => String(modello)
+    .replace(/<<(!?)(\w+)\? ([\s\S]*?)>>/g, (_, no, k, t) => (no ? !d[k] : !!d[k]) ? ' ' + t : '')
+    .replace(/\{(\w+)\}/g, (_, k) => d[k] == null ? '' : String(d[k]));
+  /* La risposta pronta: saluto, un capoverso per argomento, firma. La frase di apertura è quella del primo argomento. */
+  function componiRisposta(argomenti, lingua, o) {
+    const l = R_TESTI[lingua] ? lingua : 'en', t = R_TESTI[l], d = datiRisposta(l, o || {});
+    const modelli = [].concat(argomenti || []).map(a => t[a] != null ? t[a] : t.generica);
+    if (!modelli.length) modelli.push(t.generica);
+    const frase = m => riempiModello(m, d).replace(/\s+/g, ' ').replace(/ ([.,])/g, '$1').trim();
+    const corpi = modelli.map(m => frase(Array.isArray(m) ? m[1] : m)).filter(Boolean);
+    corpi[0] = (frase(Array.isArray(modelli[0]) ? modelli[0][0] : t.apri) + ' ' + (corpi[0] || '')).trim();
+    return frase(t.ciao) + '\n' + corpi.join('\n\n') + '\n\n' + t.saluti + (d.firma ? ',\n' + d.firma : '');
+  }
+  /* La richiesta da incollare in Claude quando serve una risposta scritta su misura. */
+  function richiestaSuMisura(messaggio, lingua, o) {
+    const d = datiRisposta('it', o || {}), info = (o && o.info) || {}, p = (o && o.pren) || null, nomeLingua = { it: 'italiano', en: 'inglese', de: 'tedesco', fr: 'francese', es: 'spagnolo' }[lingua];
+    const righe = [
+      ['Struttura', d.struttura], ['Alloggio', d.unita], ['Ospite', d.nome.trim()], ['Soggiorno', p ? `${d.periodo}, ${Number(p.adulti) || 0} adulti` + (Number(p.bambini) ? ` e ${Number(p.bambini)} bambini` : '') : ''],
+      ['Indirizzo', d.indirizzo], ['Check-in', d.orarioArrivo], ['Check-out', d.checkoutEntro ? 'entro le ' + d.checkoutEntro : ''], ['Ingresso', d.autonomo ? 'autonomo, le istruzioni si mandano il giorno dell\'arrivo' : d.diPersona ? 'di persona, con consegna delle chiavi' : ''],
+      ['Telefono', d.telefono], ['Wi-Fi', d.wifiNome ? d.wifiNome + (d.wifiPassword ? ', password ' + d.wifiPassword : '') : ''], ['Parcheggio', d.parcheggio], ['Zona a traffico limitato', d.ztl ? 'sì' : ''],
+      ['Bagagli', info.bagagli ? 'si possono lasciare prima del check-in e dopo il check-out' : ''], ['Colazione', d.colazione ? 'compresa' : d.colazioneNo ? 'non compresa' : ''],
+      ['Tassa di soggiorno', d.tassaRegola + (d.tassaTotale ? `; per questo soggiorno ${d.tassaTotale} in tutto` : '') + (d.tassaInStruttura ? '; si paga in struttura' : d.tassaCompresa ? '; già pagata con la prenotazione' : '')],
+      ['Documenti', d.documentiFoto ? 'chiediamo una foto dei documenti prima dell\'arrivo' : ''], ['Altro da sapere', String(info.altro || '').trim()], ['Firma', d.firma],
+    ].filter(r => r[1]);
+    return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
+  }
+
+  /* L'invito al check-in online da mandare all'ospite: saluto, perché lo chiediamo, il link, firma. */
+  const R_CHECKIN = {
+    it: `Buongiorno{nome},\nper rendere più veloce il vostro arrivo<<periodo? ({periodo})>> vi chiediamo di registrare gli ospiti da questo link: bastano due minuti, anche dal telefono.\n\n{link}\n\nÈ la registrazione prevista dalla legge italiana per chi alloggia. All'arrivo vi chiederemo soltanto di mostrarci i documenti.\n\nGrazie`,
+    en: `Hello{nome},\nto make your arrival quicker<<periodo? ({periodo})>> please register all guests using this link: it takes two minutes, also from your phone.\n\n{link}\n\nThis is the guest registration required by Italian law. On arrival we will only ask to see your documents.\n\nThank you`,
+    de: `Guten Tag{nome},\ndamit Ihre Ankunft schneller geht<<periodo? ({periodo})>>, bitten wir Sie, alle Gäste über diesen Link anzumelden: Es dauert zwei Minuten, auch am Handy.\n\n{link}\n\nEs handelt sich um die in Italien gesetzlich vorgeschriebene Gästeanmeldung. Bei der Ankunft bitten wir Sie nur noch, uns die Ausweise zu zeigen.\n\nVielen Dank`,
+    fr: `Bonjour{nome},\npour rendre votre arrivée plus rapide<<periodo? ({periodo})>>, merci d'enregistrer tous les voyageurs à partir de ce lien : deux minutes suffisent, même depuis votre téléphone.\n\n{link}\n\nIl s'agit de l'enregistrement prévu par la loi italienne. À l'arrivée, nous vous demanderons seulement de nous montrer vos pièces d'identité.\n\nMerci`,
+    es: `Hola{nome}:\npara que su llegada sea más rápida<<periodo? ({periodo})>>, le pedimos que registre a todos los huéspedes desde este enlace: son dos minutos, también desde el móvil.\n\n{link}\n\nEs el registro que exige la ley italiana. A la llegada solo le pediremos que nos enseñe los documentos.\n\nGracias`,
+  };
+  function invitoCheckin(lingua, o, link) {
+    const l = R_CHECKIN[lingua] ? lingua : 'en', d = datiRisposta(l, o || {});
+    return riempiModello(R_CHECKIN[l], { ...d, link: String(link || '') }).replace(/[ \t]+/g, ' ') + (d.firma ? ',\n' + d.firma : '');
+  }
+
+  /* Password dimenticata: che cosa c'è nel testo che la persona incolla, cioè l'indirizzo della pagina su cui l'ha portata
+     il link dell'email (quando quella pagina non si carica) oppure il link stesso, non ancora aperto.
+     { tipo: 'sessione', accesso, rinnovo }: l'accesso è lì dentro, con le sue due chiavi.
+     { tipo: 'link', token }: è il link dell'email. { tipo: 'scaduto' }: il link era già stato usato o è scaduto. null: non è niente di questo. */
+  function linkRecupero(testo) {
+    const t = String(testo || '').replace(/\s+/g, '');
+    if (!t) return null;
+    const leggi = s => { const o = {}; for (const pezzo of s.split('&')) { const i = pezzo.indexOf('='); if (i < 1) continue; let v = pezzo.slice(i + 1); try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { /* resta com'è */ } o[pezzo.slice(0, i)] = v; } return o; };
+    const iC = t.indexOf('#'), parte = iC >= 0 ? t.slice(iC + 1) : '', prima = iC >= 0 ? t.slice(0, iC) : t, iD = prima.indexOf('?');
+    const f = leggi(parte), q = leggi(iD >= 0 ? prima.slice(iD + 1) : (iC < 0 && t.includes('=') && !/^https?:/i.test(t) ? t : ''));
+    for (const o of [f, q]) if (o.access_token && o.refresh_token) return { tipo: 'sessione', accesso: o.access_token, rinnovo: o.refresh_token };
+    if (f.error || f.error_code || q.error || q.error_code) return { tipo: 'scaduto' };
+    const token = q.token_hash || q.token;
+    if (token && (!q.type || q.type === 'recovery')) return { tipo: 'link', token };
+    return null;
+  }
+
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+    checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
+    risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
+})();
+</script>
+
+<script>
+/* ===== Pagina per gli ospiti (check-in online): i paesi =====
+   Gli stati della tabella della Polizia hanno il nome in italiano. Qui c'è il legame tra il codice internazionale a due lettere
+   e quel nome: serve a mostrare i paesi nella lingua dell'ospite e a farli cercare in qualunque lingua.
+   Gli stati cessati (per esempio la Cecoslovacchia) non sono proposti agli ospiti. */
+const PAESI_IT = { AD: 'ANDORRA', AE: 'EMIRATI ARABI UNITI', AF: 'AFGHANISTAN', AG: 'ANTIGUA E BARBUDA', AI: 'ANGUILLA (ISOLA)', AL: 'ALBANIA', AM: 'ARMENIA', AO: 'ANGOLA', AR: 'ARGENTINA', AS: 'SAMOA AMERICANE', AT: 'AUSTRIA', AU: 'AUSTRALIA', AZ: 'AZERBAIGIAN', BA: 'BOSNIA ED ERZEGOVINA', BB: 'BARBADOS', BD: 'BANGLADESH', BE: 'BELGIO', BF: 'BURKINA FASO', BG: 'BULGARIA', BH: 'BAHREIN', BI: 'BURUNDI', BJ: 'BENIN', BM: 'BERMUDE', BN: 'BRUNEI DARUSSALAM', BO: 'BOLIVIA', BR: 'BRASILE', BS: 'BAHAMAS', BT: 'BHUTAN', BW: 'BOTSWANA', BY: 'BIELORUSSIA', BZ: 'BELIZE', CA: 'CANADA', CC: 'COCOS', CD: 'REPUBBLICA DEMOCRATICA DEL CONGO', CF: 'REPUBBLICA CENTRAFRICANA', CG: 'CONGO', CH: 'SVIZZERA', CI: "COSTA D'AVORIO", CL: 'CILE', CM: 'CAMERUN', CN: 'CINA', CO: 'COLOMBIA', CR: 'COSTA RICA', CU: 'CUBA', CV: 'CAPO VERDE', CX: 'CHRISTMAS', CY: 'CIPRO', CZ: 'REPUBBLICA CECA', DE: 'GERMANIA', DJ: 'GIBUTI', DK: 'DANIMARCA', DM: 'DOMINICA', DO: 'REPUBBLICA DOMINICANA', DZ: 'ALGERIA', EC: 'ECUADOR', EE: 'ESTONIA', EG: 'EGITTO', EH: 'SAHARA SPAGNOLO', ER: 'ERITREA', ES: 'SPAGNA', ET: 'ETIOPIA', FI: 'FINLANDIA', FJ: 'FIGI', FK: 'MALVINE', FM: 'MICRONESIA STATI FEDERALI', FO: 'FAER OER', FR: 'FRANCIA', GA: 'GABON', GB: 'REGNO UNITO', GD: 'GRENADA', GE: 'GEORGIA', GF: 'GUAYANA FRANCESE', GG: 'GUERNSEY', GH: 'GHANA', GL: 'GROENLANDIA', GM: 'GAMBIA', GN: 'GUINEA', GP: 'GUADALUPA', GQ: 'GUINEA EQUATORIALE', GR: 'GRECIA', GS: 'GEORGIA SUD E ISOLE SANDWICH AUSTRALI', GT: 'GUATEMALA', GU: 'GUAM', GW: 'GUINEA BISSAU', GY: 'GUYANA', HK: 'HONG KONG', HN: 'HONDURAS', HR: 'CROAZIA', HT: 'HAITI', HU: 'UNGHERIA', ID: 'INDONESIA', IE: 'IRLANDA', IL: 'ISRAELE', IM: 'MAN', IN: 'INDIA', IQ: 'IRAQ', IR: 'IRAN', IS: 'ISLANDA', IT: 'ITALIA', JM: 'GIAMAICA', JO: 'GIORDANIA', JP: 'GIAPPONE', KE: 'KENYA', KG: 'KIRGHIZISTAN', KH: 'CAMBOGIA', KI: 'KIRIBATI', KM: 'COMORE', KN: 'S. CHRISTOPHER E NEVIS', KP: 'COREA DEL NORD', KR: 'COREA DEL SUD', KW: 'KUWAIT', KY: 'CAYMAN (ISOLE)', KZ: 'KAZAKISTAN', LA: 'LAOS', LB: 'LIBANO', LC: 'SAINT LUCIA', LI: 'LIECHTENSTEIN', LK: 'SRI LANKA (CEYLON)', LR: 'LIBERIA', LS: 'LESOTHO', LT: 'LITUANIA', LU: 'LUSSEMBURGO', LV: 'LETTONIA', LY: 'LIBIA', MA: 'MAROCCO', MC: 'MONACO', MD: 'MOLDAVIA', ME: 'MONTENEGRO', MG: 'MADAGASCAR', MH: 'MARSHALL', MK: 'MACEDONIA DEL NORD', ML: 'MALI', MM: 'MYANMAR-BIRMANIA', MN: 'MONGOLIA', MO: 'MACAO', MQ: 'MARTINICA', MR: 'MAURITANIA', MS: 'MONTSERRAT', MT: 'MALTA', MU: 'MAURIZIO', MV: 'MALDIVE', MW: 'MALAWI', MX: 'MESSICO', MY: 'MALAYSIA', MZ: 'MOZAMBICO', NA: 'NAMIBIA', NC: 'NUOVA CALEDONIA', NE: 'NIGER', NF: 'NORFOLK', NG: 'NIGERIA', NI: 'NICARAGUA', NL: 'PAESI BASSI', NO: 'NORVEGIA', NP: 'NEPAL', NR: 'NAURU', NZ: 'NUOVA ZELANDA', OM: 'OMAN', PA: 'PANAMA', PE: "PERU'", PF: 'POLINESIA', PG: 'PAPUASIA-N.GUINEA', PH: 'FILIPPINE', PK: 'PAKISTAN', PL: 'POLONIA', PM: 'SAINT PIERRE ET MIQUELON', PN: 'PITCAIRN', PR: 'PUERTO RICO', PS: 'PALESTINA', PT: 'PORTOGALLO', PW: 'PALAU REPUBBLICA', PY: 'PARAGUAY', QA: 'QATAR', RE: 'LA REUNION', RO: 'ROMANIA', RS: 'SERBIA', RU: 'FEDERAZIONE RUSSA', RW: 'RUANDA', SA: 'ARABIA SAUDITA', SB: 'SALOMONE', SC: 'SEYCHELLES', SD: 'SUDAN', SE: 'SVEZIA', SG: 'SINGAPORE', SH: 'SANT ELENA', SI: 'SLOVENIA', SK: 'REPUBBLICA SLOVACCA', SL: 'SIERRA LEONE', SM: 'SAN MARINO', SN: 'SENEGAL', SO: 'SOMALIA', SR: 'SURINAME', SS: 'SUD SUDAN', ST: "SAO TOME' E PRINCIPE", SV: 'EL SALVADOR', SY: 'SIRIA', SZ: 'SWAZILAND', TC: 'TURKS', TD: 'CIAD', TG: 'TOGO', TH: 'THAILANDIA', TJ: 'TAGIKISTAN', TK: 'TOKELAU', TL: 'TIMOR', TM: 'TURKMENISTAN', TN: 'TUNISIA', TO: 'TONGA', TR: 'TURCHIA', TT: 'TRINIDAD E TOBAGO', TV: 'TUVALU', TW: 'TAIWAN', TZ: 'TANZANIA', UA: 'UCRAINA', UG: 'UGANDA', US: "STATI UNITI D'AMERICA", UY: 'URUGUAY', UZ: 'UZBEKISTAN', VA: "STATO DELLA CITTA' DEL VATICANO", VC: 'SAINT VINCENT E GRENADINE', VE: 'VENEZUELA', VG: 'VERGINI BRITANNICHE (ISOLE)', VI: 'ISOLE VERGINI', VN: 'VIETNAM', VU: 'VANUATU', WF: 'WALLIS', WS: 'SAMOA', XK: 'KOSOVO', YE: 'YEMEN', YT: 'MAYOTTE', ZA: 'SUDAFRICA', ZM: 'ZAMBIA', ZW: 'ZIMBABWE' };
+/* I paesi proposti per primi, prima ancora di scrivere, secondo la lingua. */
+const PAESI_PRIMI = { it: ['IT'], en: ['GB', 'US', 'IE', 'AU', 'CA'], de: ['DE', 'AT', 'CH'], fr: ['FR', 'BE', 'CH'], es: ['ES', 'MX', 'AR'] };
+/* ===== Pagina per gli ospiti (check-in online): i testi, in cinque lingue =====
+   Ogni lingua ha le stesse voci. L'informativa sulla privacy è breve e dice solo cose vere per ogni struttura:
+   {titolare} è il nome scritto nelle informazioni per gli ospiti (o, se manca, il nome della struttura). */
+const LINGUE = [['it', 'Italiano'], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español']];
+const LOC = { it: 'it-IT', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+const TESTI = {
+  it: {
+    titolo: 'Check-in online', lingua: 'Lingua',
+    intro: 'Per legge dobbiamo comunicare alla Polizia di Stato i dati di chi alloggia. Scriveteli qui: bastano due minuti. All’arrivo vi chiederemo solo di mostrarci i documenti.',
+    arrivo: 'Arrivo', partenza: 'Partenza', notti: n => n === 1 ? '1 notte' : n + ' notti', ospitiN: n => n === 1 ? '1 ospite' : n + ' ospiti',
+    viaggiate: 'Viaggiate come', famiglia: 'Famiglia', gruppo: 'Gruppo', viaggiateAiuto: 'Famiglia: parenti che viaggiano insieme. Gruppo: amici o colleghi.',
+    ospite: n => 'Ospite ' + n, capoNota: 'Per questa persona serve anche un documento.', altriNota: 'Per questa persona il documento non serve.',
+    cognome: 'Cognome', nome: 'Nome', sesso: 'Sesso', maschio: 'Maschio', femmina: 'Femmina',
+    nascita: 'Data di nascita', giorno: 'Giorno', mese: 'Mese', anno: 'Anno',
+    natoDove: 'Luogo di nascita', inItalia: 'In Italia', allEstero: 'All’estero',
+    comuneNascita: 'Comune di nascita', statoNascita: 'Stato di nascita', cittadinanza: 'Cittadinanza',
+    documento: 'Documento', docTipo: 'Tipo di documento', docNumero: 'Numero del documento', docRilascio: 'Rilasciato', docComune: 'Comune che lo ha rilasciato', docStato: 'Stato che lo ha rilasciato', docAltro: 'Altri documenti',
+    IDENT: 'Carta d’identità', IDELE: 'Carta d’identità elettronica', PASOR: 'Passaporto', PATEN: 'Patente di guida',
+    scegli: 'Scegli', scriviScegli: 'Scrivi e scegli', nessuno: 'Nessun risultato', caricoComuni: 'Carico l’elenco dei comuni…',
+    aggiungi: 'Aggiungi un ospite', rimuovi: 'Rimuovi questo ospite',
+    completo: 'Completo', manca: n => n === 1 ? 'Manca 1 dato' : 'Mancano ' + n + ' dati',
+    privacyBreve: 'Usiamo questi dati solo per la comunicazione obbligatoria alla Polizia di Stato e per gli adempimenti legati al soggiorno.', privacyLeggi: 'Leggi l’informativa completa', privacyOk: 'Ho letto l’informativa sulla privacy',
+    invia: 'Invia i dati', invio: 'Invio in corso…', avanzamento: (a, b) => a + ' di ' + b + (b === 1 ? ' ospite completo' : ' ospiti completi'),
+    fattoT: 'Fatto, grazie!', fattoS: d => 'Vi aspettiamo ' + d + '.', fattoDoc: 'Portate con voi i documenti: li guardiamo insieme all’arrivo.', correggi: 'Correggi i dati',
+    giaNota: n => (n === 1 ? 'Abbiamo già ricevuto i dati di 1 ospite.' : 'Abbiamo già ricevuto i dati di ' + n + ' ospiti.') + ' Per correggerli, compilate di nuovo il modulo.',
+    chiusoT: 'È tutto a posto', chiusoS: 'I vostri dati sono già stati registrati. Non serve fare altro.',
+    nonValidoT: 'Questo link non funziona', nonValidoS: 'Chiedete alla struttura di mandarvelo di nuovo.',
+    scadutoT: 'Link scaduto', scadutoS: 'Il soggiorno è terminato e questo link non è più attivo.',
+    reteT: 'Non riesco a collegarmi', reteS: 'Controllate la connessione e riprovate.', riprova: 'Riprova', apolide: 'Apolide', finoAl: d => 'fino al ' + d, info: x => 'Per informazioni: ' + x, ricevuti: 'Dati ricevuti', chiudi: 'Chiudi', privacyT: 'Informativa sulla privacy', carico: 'Carico…', scriviPaese: 'Scrivi il paese e scegli', nonServeJs: 'Per compilare il check-in serve JavaScript.',
+    errori: { cognome: 'Scrivi il cognome', nome: 'Scrivi il nome', sesso: 'Scegli', nascita: 'Controlla la data', luogo: 'Scegli dall’elenco', cittadinanza: 'Scegli dall’elenco', docTipo: 'Scegli il tipo di documento', docNumero: 'Scrivi il numero', docLuogo: 'Scegli dall’elenco', privacy: 'Conferma di aver letto l’informativa', controlla: 'Mancano alcuni dati: li trovate evidenziati.', server: 'Non siamo riusciti a salvare. Riprovate tra poco.', troppe: 'Troppi tentativi. Riprovate più tardi.' },
+    contattoFrase: c => ' Per ogni richiesta: ' + c + '.',
+    privacy: [
+      ['Chi tratta i dati', 'Il titolare del trattamento è {titolare}.{contatto}'],
+      ['Perché li chiediamo', 'La legge italiana (art. 109 del Testo unico delle leggi di pubblica sicurezza) obbliga chi dà alloggio a comunicare alla Polizia di Stato le generalità degli ospiti entro 24 ore dall’arrivo. I dati servono a questo e agli adempimenti amministrativi e fiscali legati al soggiorno, come l’imposta di soggiorno. La base giuridica è l’adempimento di un obbligo di legge.'],
+      ['A chi vengono comunicati', 'Alla Questura, attraverso il portale Alloggiati Web della Polizia di Stato. Non li usiamo per altri scopi e non li cediamo ad altri. Sono conservati su server nell’Unione europea.'],
+      ['Per quanto tempo', 'Per il tempo necessario a questi adempimenti.'],
+      ['I vostri diritti', 'Potete chiedere di accedere ai dati, di correggerli o, quando la legge lo consente, di cancellarli, scrivendo al titolare. Potete anche presentare un reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).'],
+    ],
+  },
+  en: {
+    titolo: 'Online check-in', lingua: 'Language',
+    intro: 'By law we must report the details of everyone staying with us to the Italian State Police. Please enter them here: it takes two minutes. On arrival we will only ask to see your documents.',
+    arrivo: 'Arrival', partenza: 'Departure', notti: n => n === 1 ? '1 night' : n + ' nights', ospitiN: n => n === 1 ? '1 guest' : n + ' guests',
+    viaggiate: 'You are travelling as', famiglia: 'Family', gruppo: 'Group', viaggiateAiuto: 'Family: relatives travelling together. Group: friends or colleagues.',
+    ospite: n => 'Guest ' + n, capoNota: 'For this person we also need an identity document.', altriNota: 'No document is needed for this person.',
+    cognome: 'Surname', nome: 'First name', sesso: 'Sex', maschio: 'Male', femmina: 'Female',
+    nascita: 'Date of birth', giorno: 'Day', mese: 'Month', anno: 'Year',
+    natoDove: 'Place of birth', inItalia: 'In Italy', allEstero: 'Abroad',
+    comuneNascita: 'Italian municipality of birth', statoNascita: 'Country of birth', cittadinanza: 'Citizenship',
+    documento: 'Document', docTipo: 'Type of document', docNumero: 'Document number', docRilascio: 'Issued', docComune: 'Italian municipality that issued it', docStato: 'Country that issued it', docAltro: 'Other documents',
+    IDENT: 'Identity card', IDELE: 'Electronic identity card', PASOR: 'Passport', PATEN: 'Driving licence',
+    scegli: 'Choose', scriviScegli: 'Type and choose', nessuno: 'No results', caricoComuni: 'Loading the list of municipalities…',
+    aggiungi: 'Add a guest', rimuovi: 'Remove this guest',
+    completo: 'Complete', manca: n => n === 1 ? '1 detail missing' : n + ' details missing',
+    privacyBreve: 'We use these details only for the mandatory report to the Italian State Police and for the formalities of your stay.', privacyLeggi: 'Read the full privacy notice', privacyOk: 'I have read the privacy notice',
+    invia: 'Send details', invio: 'Sending…', avanzamento: (a, b) => a + ' of ' + b + (b === 1 ? ' guest complete' : ' guests complete'),
+    fattoT: 'All done, thank you!', fattoS: d => 'We look forward to welcoming you on ' + d + '.', fattoDoc: 'Please bring your documents with you: we will check them together on arrival.', correggi: 'Correct the details',
+    giaNota: n => (n === 1 ? 'We have already received the details of 1 guest.' : 'We have already received the details of ' + n + ' guests.') + ' To correct them, fill in the form again.',
+    chiusoT: 'Everything is in order', chiusoS: 'Your details have already been registered. There is nothing else to do.',
+    nonValidoT: 'This link does not work', nonValidoS: 'Please ask the property to send it again.',
+    scadutoT: 'Link expired', scadutoS: 'The stay has ended and this link is no longer active.',
+    reteT: 'Cannot connect', reteS: 'Please check your connection and try again.', riprova: 'Try again', apolide: 'Stateless', finoAl: d => 'until ' + d, info: x => 'For information: ' + x, ricevuti: 'Details received', chiudi: 'Close', privacyT: 'Privacy notice', carico: 'Loading…', scriviPaese: 'Type the country and choose', nonServeJs: 'JavaScript is needed to complete the check-in.',
+    errori: { cognome: 'Enter the surname', nome: 'Enter the first name', sesso: 'Choose', nascita: 'Check the date', luogo: 'Choose from the list', cittadinanza: 'Choose from the list', docTipo: 'Choose the type of document', docNumero: 'Enter the number', docLuogo: 'Choose from the list', privacy: 'Please confirm you have read the notice', controlla: 'Some details are missing: they are highlighted.', server: 'We could not save your details. Please try again shortly.', troppe: 'Too many attempts. Please try again later.' },
+    contattoFrase: c => ' For any request: ' + c + '.',
+    privacy: [
+      ['Who processes your data', 'The data controller is {titolare}.{contatto}'],
+      ['Why we ask for it', 'Italian law (art. 109 of the Consolidated Public Security Act) requires anyone providing accommodation to report guests’ identity details to the State Police within 24 hours of arrival. The data is used for this and for the administrative and tax formalities of the stay, such as the tourist tax. The legal basis is compliance with a legal obligation.'],
+      ['Who receives it', 'The local police headquarters (Questura), through the State Police “Alloggiati Web” portal. We do not use it for any other purpose or pass it on to anyone else. It is stored on servers in the European Union.'],
+      ['How long we keep it', 'For as long as these formalities require.'],
+      ['Your rights', 'You can ask to access your data, to have it corrected or, where the law allows, erased, by writing to the data controller. You can also lodge a complaint with the Italian Data Protection Authority (garanteprivacy.it).'],
+    ],
+  },
+  de: {
+    titolo: 'Online-Check-in', lingua: 'Sprache',
+    intro: 'Wir sind gesetzlich verpflichtet, der italienischen Staatspolizei die Daten aller Gäste zu melden. Bitte tragen Sie sie hier ein: Es dauert zwei Minuten. Bei der Ankunft bitten wir Sie nur noch, uns die Ausweise zu zeigen.',
+    arrivo: 'Anreise', partenza: 'Abreise', notti: n => n === 1 ? '1 Nacht' : n + ' Nächte', ospitiN: n => n === 1 ? '1 Gast' : n + ' Gäste',
+    viaggiate: 'Sie reisen als', famiglia: 'Familie', gruppo: 'Gruppe', viaggiateAiuto: 'Familie: Verwandte, die zusammen reisen. Gruppe: Freunde oder Kollegen.',
+    ospite: n => 'Gast ' + n, capoNota: 'Für diese Person benötigen wir auch ein Ausweisdokument.', altriNota: 'Für diese Person ist kein Ausweis nötig.',
+    cognome: 'Nachname', nome: 'Vorname', sesso: 'Geschlecht', maschio: 'Männlich', femmina: 'Weiblich',
+    nascita: 'Geburtsdatum', giorno: 'Tag', mese: 'Monat', anno: 'Jahr',
+    natoDove: 'Geburtsort', inItalia: 'In Italien', allEstero: 'Im Ausland',
+    comuneNascita: 'Italienische Geburtsgemeinde', statoNascita: 'Geburtsland', cittadinanza: 'Staatsangehörigkeit',
+    documento: 'Ausweis', docTipo: 'Art des Ausweises', docNumero: 'Ausweisnummer', docRilascio: 'Ausgestellt', docComune: 'Italienische Gemeinde, die ihn ausgestellt hat', docStato: 'Land, das ihn ausgestellt hat', docAltro: 'Andere Dokumente',
+    IDENT: 'Personalausweis', IDELE: 'Elektronischer Personalausweis', PASOR: 'Reisepass', PATEN: 'Führerschein',
+    scegli: 'Auswählen', scriviScegli: 'Tippen und auswählen', nessuno: 'Keine Treffer', caricoComuni: 'Die Liste der Gemeinden wird geladen…',
+    aggiungi: 'Gast hinzufügen', rimuovi: 'Diesen Gast entfernen',
+    completo: 'Vollständig', manca: n => n === 1 ? '1 Angabe fehlt' : n + ' Angaben fehlen',
+    privacyBreve: 'Wir verwenden diese Daten nur für die gesetzlich vorgeschriebene Meldung an die italienische Staatspolizei und für die Formalitäten Ihres Aufenthalts.', privacyLeggi: 'Vollständige Datenschutzhinweise lesen', privacyOk: 'Ich habe die Datenschutzhinweise gelesen',
+    invia: 'Daten senden', invio: 'Wird gesendet…', avanzamento: (a, b) => a + ' von ' + b + (b === 1 ? ' Gast vollständig' : ' Gästen vollständig'),
+    fattoT: 'Fertig, vielen Dank!', fattoS: d => 'Wir freuen uns auf Sie am ' + d + '.', fattoDoc: 'Bitte bringen Sie Ihre Ausweise mit: Wir sehen sie uns bei der Ankunft gemeinsam an.', correggi: 'Daten korrigieren',
+    giaNota: n => (n === 1 ? 'Wir haben bereits die Daten von 1 Gast erhalten.' : 'Wir haben bereits die Daten von ' + n + ' Gästen erhalten.') + ' Um sie zu korrigieren, füllen Sie das Formular einfach noch einmal aus.',
+    chiusoT: 'Alles in Ordnung', chiusoS: 'Ihre Daten wurden bereits registriert. Sie müssen nichts weiter tun.',
+    nonValidoT: 'Dieser Link funktioniert nicht', nonValidoS: 'Bitten Sie die Unterkunft, ihn erneut zu senden.',
+    scadutoT: 'Link abgelaufen', scadutoS: 'Der Aufenthalt ist beendet und dieser Link ist nicht mehr aktiv.',
+    reteT: 'Keine Verbindung', reteS: 'Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.', riprova: 'Erneut versuchen', apolide: 'Staatenlos', finoAl: d => 'bis ' + d, info: x => 'Für Auskünfte: ' + x, ricevuti: 'Daten erhalten', chiudi: 'Schließen', privacyT: 'Datenschutzhinweise', carico: 'Wird geladen…', scriviPaese: 'Land eintippen und wählen', nonServeJs: 'Für den Check-in wird JavaScript benötigt.',
+    errori: { cognome: 'Nachnamen eingeben', nome: 'Vornamen eingeben', sesso: 'Auswählen', nascita: 'Datum prüfen', luogo: 'Aus der Liste wählen', cittadinanza: 'Aus der Liste wählen', docTipo: 'Art des Ausweises wählen', docNumero: 'Nummer eingeben', docLuogo: 'Aus der Liste wählen', privacy: 'Bitte bestätigen Sie, dass Sie die Hinweise gelesen haben', controlla: 'Einige Angaben fehlen: Sie sind markiert.', server: 'Die Daten konnten nicht gespeichert werden. Bitte versuchen Sie es gleich noch einmal.', troppe: 'Zu viele Versuche. Bitte versuchen Sie es später erneut.' },
+    contattoFrase: c => ' Für alle Anfragen: ' + c + '.',
+    privacy: [
+      ['Wer Ihre Daten verarbeitet', 'Verantwortlicher ist {titolare}.{contatto}'],
+      ['Warum wir sie erheben', 'Das italienische Gesetz (Art. 109 des Einheitstextes der Gesetze über die öffentliche Sicherheit) verpflichtet jeden Beherbergungsbetrieb, die Personalien der Gäste innerhalb von 24 Stunden nach der Ankunft der Staatspolizei zu melden. Die Daten dienen diesem Zweck sowie den verwaltungs- und steuerrechtlichen Formalitäten des Aufenthalts, etwa der Ortstaxe. Rechtsgrundlage ist die Erfüllung einer gesetzlichen Pflicht.'],
+      ['Wer sie erhält', 'Das Polizeipräsidium (Questura) über das Portal „Alloggiati Web“ der Staatspolizei. Wir verwenden die Daten nicht für andere Zwecke und geben sie nicht an Dritte weiter. Sie werden auf Servern in der Europäischen Union gespeichert.'],
+      ['Wie lange wir sie aufbewahren', 'So lange, wie es für diese Formalitäten erforderlich ist.'],
+      ['Ihre Rechte', 'Sie können Auskunft über Ihre Daten, deren Berichtigung oder, soweit gesetzlich zulässig, deren Löschung verlangen, indem Sie sich an den Verantwortlichen wenden. Außerdem können Sie Beschwerde bei der italienischen Datenschutzbehörde (garanteprivacy.it) einlegen.'],
+    ],
+  },
+  fr: {
+    titolo: 'Enregistrement en ligne', lingua: 'Langue',
+    intro: 'La loi nous oblige à communiquer à la Police d’État italienne les données des personnes hébergées. Merci de les saisir ici : deux minutes suffisent. À l’arrivée, nous vous demanderons seulement de nous montrer vos pièces d’identité.',
+    arrivo: 'Arrivée', partenza: 'Départ', notti: n => n === 1 ? '1 nuit' : n + ' nuits', ospitiN: n => n === 1 ? '1 voyageur' : n + ' voyageurs',
+    viaggiate: 'Vous voyagez', famiglia: 'En famille', gruppo: 'En groupe', viaggiateAiuto: 'En famille : des parents qui voyagent ensemble. En groupe : des amis ou des collègues.',
+    ospite: n => 'Voyageur ' + n, capoNota: 'Pour cette personne, il nous faut aussi une pièce d’identité.', altriNota: 'Aucune pièce d’identité n’est nécessaire pour cette personne.',
+    cognome: 'Nom', nome: 'Prénom', sesso: 'Sexe', maschio: 'Homme', femmina: 'Femme',
+    nascita: 'Date de naissance', giorno: 'Jour', mese: 'Mois', anno: 'Année',
+    natoDove: 'Lieu de naissance', inItalia: 'En Italie', allEstero: 'À l’étranger',
+    comuneNascita: 'Commune italienne de naissance', statoNascita: 'Pays de naissance', cittadinanza: 'Nationalité',
+    documento: 'Pièce d’identité', docTipo: 'Type de document', docNumero: 'Numéro du document', docRilascio: 'Délivré', docComune: 'Commune italienne qui l’a délivré', docStato: 'Pays qui l’a délivré', docAltro: 'Autres documents',
+    IDENT: 'Carte d’identité', IDELE: 'Carte d’identité électronique', PASOR: 'Passeport', PATEN: 'Permis de conduire',
+    scegli: 'Choisir', scriviScegli: 'Écrivez et choisissez', nessuno: 'Aucun résultat', caricoComuni: 'Chargement de la liste des communes…',
+    aggiungi: 'Ajouter un voyageur', rimuovi: 'Retirer ce voyageur',
+    completo: 'Complet', manca: n => n === 1 ? '1 information manquante' : n + ' informations manquantes',
+    privacyBreve: 'Nous utilisons ces données uniquement pour la déclaration obligatoire à la Police d’État italienne et pour les formalités de votre séjour.', privacyLeggi: 'Lire la notice complète', privacyOk: 'J’ai lu la notice sur la protection des données',
+    invia: 'Envoyer les données', invio: 'Envoi en cours…', avanzamento: (a, b) => a + ' sur ' + b + (b === 1 ? ' voyageur complet' : ' voyageurs complets'),
+    fattoT: 'C’est fait, merci !', fattoS: d => 'Nous vous attendons le ' + d + '.', fattoDoc: 'Pensez à apporter vos pièces d’identité : nous les regarderons ensemble à l’arrivée.', correggi: 'Corriger les données',
+    giaNota: n => (n === 1 ? 'Nous avons déjà reçu les données de 1 voyageur.' : 'Nous avons déjà reçu les données de ' + n + ' voyageurs.') + ' Pour les corriger, remplissez de nouveau le formulaire.',
+    chiusoT: 'Tout est en ordre', chiusoS: 'Vos données ont déjà été enregistrées. Vous n’avez rien d’autre à faire.',
+    nonValidoT: 'Ce lien ne fonctionne pas', nonValidoS: 'Demandez à l’établissement de vous le renvoyer.',
+    scadutoT: 'Lien expiré', scadutoS: 'Le séjour est terminé et ce lien n’est plus actif.',
+    reteT: 'Connexion impossible', reteS: 'Vérifiez votre connexion et réessayez.', riprova: 'Réessayer', apolide: 'Apatride', finoAl: d => 'jusqu’au ' + d, info: x => 'Pour toute information : ' + x, ricevuti: 'Données reçues', chiudi: 'Fermer', privacyT: 'Protection des données', carico: 'Chargement…', scriviPaese: 'Écrivez le pays et choisissez', nonServeJs: 'JavaScript est nécessaire pour l’enregistrement.',
+    errori: { cognome: 'Indiquez le nom', nome: 'Indiquez le prénom', sesso: 'Choisissez', nascita: 'Vérifiez la date', luogo: 'Choisissez dans la liste', cittadinanza: 'Choisissez dans la liste', docTipo: 'Choisissez le type de document', docNumero: 'Indiquez le numéro', docLuogo: 'Choisissez dans la liste', privacy: 'Merci de confirmer que vous avez lu la notice', controlla: 'Il manque des informations : elles sont signalées.', server: 'Nous n’avons pas pu enregistrer les données. Réessayez dans un instant.', troppe: 'Trop de tentatives. Réessayez plus tard.' },
+    contattoFrase: c => ' Pour toute demande : ' + c + '.',
+    privacy: [
+      ['Qui traite vos données', 'Le responsable du traitement est {titolare}.{contatto}'],
+      ['Pourquoi nous les demandons', 'La loi italienne (art. 109 du texte unique des lois sur la sécurité publique) oblige toute personne qui héberge des voyageurs à communiquer leur identité à la Police d’État dans les 24 heures suivant l’arrivée. Les données servent à cela et aux formalités administratives et fiscales liées au séjour, comme la taxe de séjour. La base juridique est le respect d’une obligation légale.'],
+      ['À qui elles sont communiquées', 'À la préfecture de police (Questura), par le portail « Alloggiati Web » de la Police d’État. Nous ne les utilisons pas à d’autres fins et ne les cédons à personne. Elles sont conservées sur des serveurs situés dans l’Union européenne.'],
+      ['Combien de temps', 'Pendant la durée nécessaire à ces formalités.'],
+      ['Vos droits', 'Vous pouvez demander l’accès à vos données, leur rectification ou, lorsque la loi le permet, leur effacement, en écrivant au responsable du traitement. Vous pouvez aussi introduire une réclamation auprès de l’autorité italienne de protection des données (garanteprivacy.it).'],
+    ],
+  },
+  es: {
+    titolo: 'Check-in online', lingua: 'Idioma',
+    intro: 'La ley nos obliga a comunicar a la Policía del Estado italiana los datos de quienes se alojan. Escríbalos aquí: son dos minutos. A la llegada solo le pediremos que nos enseñe los documentos.',
+    arrivo: 'Llegada', partenza: 'Salida', notti: n => n === 1 ? '1 noche' : n + ' noches', ospitiN: n => n === 1 ? '1 huésped' : n + ' huéspedes',
+    viaggiate: 'Viajan como', famiglia: 'Familia', gruppo: 'Grupo', viaggiateAiuto: 'Familia: parientes que viajan juntos. Grupo: amigos o compañeros.',
+    ospite: n => 'Huésped ' + n, capoNota: 'De esta persona necesitamos también un documento de identidad.', altriNota: 'Para esta persona no hace falta documento.',
+    cognome: 'Apellidos', nome: 'Nombre', sesso: 'Sexo', maschio: 'Hombre', femmina: 'Mujer',
+    nascita: 'Fecha de nacimiento', giorno: 'Día', mese: 'Mes', anno: 'Año',
+    natoDove: 'Lugar de nacimiento', inItalia: 'En Italia', allEstero: 'En el extranjero',
+    comuneNascita: 'Municipio italiano de nacimiento', statoNascita: 'País de nacimiento', cittadinanza: 'Nacionalidad',
+    documento: 'Documento', docTipo: 'Tipo de documento', docNumero: 'Número del documento', docRilascio: 'Expedido', docComune: 'Municipio italiano que lo expidió', docStato: 'País que lo expidió', docAltro: 'Otros documentos',
+    IDENT: 'Documento de identidad', IDELE: 'Documento de identidad electrónico', PASOR: 'Pasaporte', PATEN: 'Permiso de conducir',
+    scegli: 'Elegir', scriviScegli: 'Escriba y elija', nessuno: 'Sin resultados', caricoComuni: 'Cargando la lista de municipios…',
+    aggiungi: 'Añadir un huésped', rimuovi: 'Quitar este huésped',
+    completo: 'Completo', manca: n => n === 1 ? 'Falta 1 dato' : 'Faltan ' + n + ' datos',
+    privacyBreve: 'Usamos estos datos solo para la comunicación obligatoria a la Policía del Estado italiana y para los trámites de su estancia.', privacyLeggi: 'Leer la información completa', privacyOk: 'He leído la información sobre privacidad',
+    invia: 'Enviar los datos', invio: 'Enviando…', avanzamento: (a, b) => a + ' de ' + b + (b === 1 ? ' huésped completo' : ' huéspedes completos'),
+    fattoT: '¡Hecho, gracias!', fattoS: d => 'Le esperamos el ' + d + '.', fattoDoc: 'Traiga consigo los documentos: los veremos juntos a la llegada.', correggi: 'Corregir los datos',
+    giaNota: n => (n === 1 ? 'Ya hemos recibido los datos de 1 huésped.' : 'Ya hemos recibido los datos de ' + n + ' huéspedes.') + ' Para corregirlos, rellene de nuevo el formulario.',
+    chiusoT: 'Todo está en orden', chiusoS: 'Sus datos ya han sido registrados. No tiene que hacer nada más.',
+    nonValidoT: 'Este enlace no funciona', nonValidoS: 'Pida al alojamiento que se lo envíe de nuevo.',
+    scadutoT: 'Enlace caducado', scadutoS: 'La estancia ha terminado y este enlace ya no está activo.',
+    reteT: 'No hay conexión', reteS: 'Compruebe la conexión e inténtelo de nuevo.', riprova: 'Reintentar', apolide: 'Apátrida', finoAl: d => 'hasta el ' + d, info: x => 'Para más información: ' + x, ricevuti: 'Datos recibidos', chiudi: 'Cerrar', privacyT: 'Información sobre privacidad', carico: 'Cargando…', scriviPaese: 'Escriba el país y elija', nonServeJs: 'Para el check-in hace falta JavaScript.',
+    errori: { cognome: 'Escriba los apellidos', nome: 'Escriba el nombre', sesso: 'Elija', nascita: 'Revise la fecha', luogo: 'Elija de la lista', cittadinanza: 'Elija de la lista', docTipo: 'Elija el tipo de documento', docNumero: 'Escriba el número', docLuogo: 'Elija de la lista', privacy: 'Confirme que ha leído la información', controlla: 'Faltan algunos datos: están señalados.', server: 'No hemos podido guardar los datos. Inténtelo de nuevo en un momento.', troppe: 'Demasiados intentos. Inténtelo más tarde.' },
+    contattoFrase: c => ' Para cualquier solicitud: ' + c + '.',
+    privacy: [
+      ['Quién trata sus datos', 'El responsable del tratamiento es {titolare}.{contatto}'],
+      ['Por qué los pedimos', 'La ley italiana (art. 109 del texto único de las leyes de seguridad pública) obliga a quien da alojamiento a comunicar a la Policía del Estado la identidad de los huéspedes en las 24 horas siguientes a la llegada. Los datos sirven para ello y para los trámites administrativos y fiscales de la estancia, como la tasa turística. La base jurídica es el cumplimiento de una obligación legal.'],
+      ['A quién se comunican', 'A la jefatura de policía (Questura), a través del portal «Alloggiati Web» de la Policía del Estado. No los usamos para otros fines ni los cedemos a terceros. Se conservan en servidores situados en la Unión Europea.'],
+      ['Durante cuánto tiempo', 'Durante el tiempo necesario para estos trámites.'],
+      ['Sus derechos', 'Puede solicitar el acceso a sus datos, su rectificación o, cuando la ley lo permita, su supresión, escribiendo al responsable del tratamiento. También puede presentar una reclamación ante la autoridad italiana de protección de datos (garanteprivacy.it).'],
+    ],
+  },
+};
+/* ===== Pagina per gli ospiti (check-in online) =====
+   L'ospite la apre dal link che riceve. Il codice della prenotazione sta dopo il # dell'indirizzo, quindi non arriva mai a chi ospita la pagina.
+   Parla con una sola funzione del server ("checkin"): le chiede di che soggiorno si tratta, le tabelle dei codici, e le consegna gli ospiti.
+   Il server non restituisce mai i dati già scritti: chi ha il link può mandarli, non rileggerli.
+   I controlli sono gli stessi del server (G.checkin.pulisci): qui servono a dire subito che cosa manca, là a decidere che cosa si tiene. */
+const CONF = window.__CHECKIN_CONFIG || { url: 'https://cgfiwegaleixldezwbyk.supabase.co', key: 'sb_publishable_Du0IFsIRiwAh21E9f0f-9g_yOhfLtLA' };
+const CODICE = (/[A-Za-z0-9]{24,64}/.exec(location.hash) || [''])[0];
+const MEMORIA = 'checkin-' + CODICE.slice(0, 12);
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICO = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  globo: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17"/>',
+  utenti: '<circle cx="9" cy="8" r="3.3"/><path d="M2.8 19.5c.7-3.4 3.1-5 6.2-5s5.5 1.6 6.2 5M16 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.8c1.9.7 3.1 2.2 3.6 4.7"/>',
+  piu: '<path d="M12 5v14M5 12h14"/>',
+  meno: '<path d="M5 12h14"/>',
+  chiudi: '<path d="M6 6l12 12M18 6L6 18"/>',
+  allerta: '<path d="M12 4.5l8.5 15h-17zM12 10v4.5M12 17.2h.01"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8h.01"/>',
+  orologio: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  link: '<path d="M10 13.5a4 4 0 0 0 5.7.3l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10.5a4 4 0 0 0-5.7-.3l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
+  rete: '<path d="M4.5 9.5a11 11 0 0 1 15 0M7.5 13a6.5 6.5 0 0 1 9 0M12 17.2h.01M4 4l16 16"/>',
+};
+const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICO[k] || ''}</svg>`;
+const tocco = () => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
+
+/* Lo stato della pagina. "fase": carico, modulo, invio, fatto, chiuso (già controllati o inviati), nonValido, scaduto, rete, troppe. */
+const S = { fase: 'carico', lingua: 'en', info: null, gruppo: 'famiglia', ospiti: [], privacy: false, provato: false, avviso: '', dalServer: {} };
+const T = { stati: [], documenti: [], comuni: null, inArrivo: null };
+let PAESI = [], APERTA = null, daRicordare = 0, daConfermare = -1;
+const t = () => TESTI[S.lingua] || TESTI.en;
+
+/* ----- Parlare con il server ----- */
+async function chiedi(corpo) {
+  let r;
+  try {
+    r = await fetch(CONF.url + '/functions/v1/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONF.key }, body: JSON.stringify({ ...corpo, c: CODICE }),
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined });
+  } catch (e) { return { stato: 0, corpo: { ok: false, motivo: 'rete' } }; }
+  let dati = null;
+  try { dati = await r.json(); } catch (e) { /* risposta non leggibile: vale come errore */ }
+  return { stato: r.status, corpo: dati && typeof dati === 'object' ? dati : { ok: false, motivo: 'errore' } };
+}
+/* I comuni sono tanti (più di undicimila): si scaricano solo quando servono, una volta sola. */
+function caricaComuni() {
+  if (T.comuni) return Promise.resolve(true);
+  if (!T.inArrivo) T.inArrivo = chiedi({ a: 'tabelle', t: 'comuni' }).then(r => {
+    T.inArrivo = null;
+    if (!r.corpo.ok || !Array.isArray(r.corpo.righe)) return false;
+    T.comuni = r.corpo.righe.map(x => String(x).split('|'));
+    return true;
+  });
+  return T.inArrivo;
+}
+
+/* ----- Nomi e date nella lingua dell'ospite ----- */
+const MINUSCOLE = /^(di|del|dello|della|dei|degli|delle|da|dal|in|nel|nella|sul|sulla|sui|al|alla|allo|ai|a|e|ed|con|per|la|le|lo|il|i|gli|de|sopra|sotto)$/;
+/* I nomi delle tabelle sono tutti in maiuscolo: qui diventano "Sant'Ambrogio di Valpolicella". */
+function titolo(s) {
+  return String(s || '').toLowerCase().split(' ').map((w, i) => i && MINUSCOLE.test(w) ? w : w.replace(/(^|[-'\/(])([a-zà-ÿ])/g, (_, a, b) => a + b.toUpperCase())).join(' ')
+    .replace(/ (D|Dell|Nell|Sull|All|Dall)'/g, m => m.toLowerCase());
+}
+const chiave = s => G.normNome(s).replace(/[-'\/]/g, ' ').replace(/\s+/g, ' ').trim();
+const ALTRI_NOMI = { US: ['USA', 'US', 'AMERICA', 'EEUU', 'UNITED STATES OF AMERICA'], GB: ['UK', 'GREAT BRITAIN', 'ENGLAND', 'SCOTLAND', 'WALES', 'GRAN BRETAGNA', 'INGHILTERRA', 'ANGLETERRE', 'INGLATERRA', 'GROSSBRITANNIEN', 'ENGLAND'], NL: ['HOLLAND', 'OLANDA', 'HOLLANDE', 'HOLANDA'], AE: ['UAE', 'EMIRATES'], KR: ['SOUTH KOREA', 'COREA', 'KOREA'], CZ: ['CZECH REPUBLIC', 'REPUBBLICA CECA', 'TSCHECHIEN'], RU: ['RUSSIA'], CH: ['SUISSE', 'SVIZZERA', 'SCHWEIZ'] };
+/* L'elenco dei paesi: codice della Polizia, nome nella lingua scelta, e tutti i modi in cui si può cercare (le cinque lingue più il nome della tabella). */
+function preparaPaesi() {
+  const perNome = new Map(T.stati.filter(r => !r[3]).map(r => [r[1], r[0]]));
+  const nomi = {};
+  for (const [l] of LINGUE) { try { nomi[l] = new Intl.DisplayNames([LOC[l]], { type: 'region' }); } catch (e) { nomi[l] = null; } }
+  const nome = (l, iso) => { try { const n = nomi[l] ? nomi[l].of(iso) : ''; return n && n !== iso ? n : ''; } catch (e) { return ''; } };
+  const out = [];
+  for (const iso of Object.keys(PAESI_IT)) {
+    const c = perNome.get(PAESI_IT[iso]);
+    if (!c) continue;
+    const chiavi = new Set([chiave(PAESI_IT[iso])].concat(LINGUE.map(([l]) => chiave(nome(l, iso))), (ALTRI_NOMI[iso] || []).map(chiave)).filter(Boolean));
+    out.push({ iso, c, nome: nome(S.lingua, iso) || titolo(PAESI_IT[iso]), chiavi: Array.from(chiavi) });
+  }
+  const apolide = perNome.get('APOLIDE');
+  if (apolide) out.push({ iso: 'apolide', c: apolide, nome: t().apolide, chiavi: Array.from(new Set(LINGUE.map(([l]) => chiave(TESTI[l].apolide)).concat(['STATELESS']))), soloCittadinanza: true });
+  let confronta = (a, b) => a.nome < b.nome ? -1 : a.nome > b.nome ? 1 : 0;
+  try { const c = new Intl.Collator(LOC[S.lingua]); confronta = (a, b) => c.compare(a.nome, b.nome); } catch (e) { /* ordine semplice */ }
+  PAESI = out.sort(confronta);
+}
+const paese = iso => PAESI.find(p => p.iso === iso) || null;
+const codicePaese = iso => (paese(iso) || {}).c || '';
+/* tp: "paese" e "docPaese" (l'Italia non c'è: per quella si sceglie "In Italia"), "citt" (c'è anche Apolide). */
+function cercaPaesi(testo, tp, o) {
+  const q = chiave(testo), ammesso = p => tp === 'citt' ? true : !p.soloCittadinanza && p.iso !== 'IT';
+  if (!q) {
+    const primi = (tp === 'citt' ? [o.natoItalia ? 'IT' : o.paese] : []).concat(PAESI_PRIMI[S.lingua] || []);
+    return Array.from(new Set(primi.filter(Boolean))).map(paese).filter(p => p && ammesso(p)).slice(0, 6);
+  }
+  const a = [], b = [];
+  for (const p of PAESI) { if (!ammesso(p)) continue; if (p.chiavi.some(k => k.startsWith(q))) a.push(p); else if (p.chiavi.some(k => k.includes(q))) b.push(p); }
+  return a.concat(b).slice(0, 8);
+}
+const fmt = (s, o) => new Intl.DateTimeFormat(LOC[S.lingua], { ...o, timeZone: 'UTC' }).format(G.toDate(s));
+const nomeComune = l => titolo(l.d) + (l.p ? ' (' + l.p + ')' : '');
+
+/* ----- Gli ospiti come li scrive chi compila ----- */
+const nuovoOspite = () => ({ cognome: '', nome: '', sesso: '', gg: '', mm: '', aaaa: '', natoItalia: S.lingua === 'it', comune: null, comuneT: '', paese: '', paeseT: '', citt: '', cittT: '', cittMia: false,
+  docTipo: '', docNumero: '', docItalia: S.lingua === 'it', docComune: null, docComuneT: '', docPaese: '', docPaeseT: '', docMio: false });
+function dataISO(o) {
+  const a = Number(o.aaaa), m = Number(o.mm), g = Number(o.gg);
+  if (!/^\d{4}$/.test(o.aaaa) || !(m >= 1 && m <= 12) || !(g >= 1 && g <= 31)) return '';
+  const s = o.aaaa + '-' + G.pad2(m) + '-' + G.pad2(g);
+  return G.fmtISO(G.toDate(s)) === s && a >= 1900 ? s : '';
+}
+/* L'ospite nella forma che il server si aspetta: solo i codici, mai i nomi dei luoghi. */
+function grezzo(o, i) {
+  const g = { cognome: o.cognome, nome: o.nome, sesso: o.sesso, nascita: dataISO(o), natoItalia: !!o.natoItalia, cittadinanza: codicePaese(o.citt) };
+  if (o.natoItalia) g.comuneNascita = o.comune ? o.comune.c : ''; else g.statoNascita = codicePaese(o.paese);
+  if (i === 0) { g.docTipo = o.docTipo; g.docNumero = o.docNumero; g.docLuogo = o.docItalia ? (o.docComune ? o.docComune.c : '') : codicePaese(o.docPaese); }
+  return g;
+}
+/* Le tabelle per il controllo fatto qui: gli stati, più i comuni già scelti (la tabella intera può non essere ancora arrivata). */
+function tabLocale() {
+  const m = new Map(T.stati.map(r => [r[0], r])), doc = new Set(T.documenti.map(r => r[0]));
+  for (const o of S.ospiti) for (const l of [o.comune, o.docComune]) if (l && l.c) m.set(l.c, [l.c, l.d, l.p, l.fine || '']);
+  return { luogo: c => m.get(c) || null, documento: c => doc.has(c), italia: (T.stati.find(r => r[1] === 'ITALIA') || [])[0] || '' };
+}
+const CAMPI = [[/^cognome$/, 'cognome'], [/^nome$/, 'nome'], [/^sesso$/, 'sesso'], [/^data di nascita$/, 'nascita'], [/(comune|provincia|stato) di nascita|tabella Stati/, 'luogo'], [/^cittadinanza$/, 'cittadinanza'],
+  [/^tipo di documento$/, 'docTipo'], [/^numero del documento$/, 'docNumero'], [/^luogo di rilascio/, 'docLuogo']];
+const campoDi = errore => (CAMPI.find(x => x[0].test(errore)) || [])[1] || '';
+/* Che cosa manca a ogni ospite (i nomi dei campi), quanti sono completi. */
+function controlla() {
+  const esito = G.checkin.pulisci(S.ospiti.map(grezzo), S.gruppo, tabLocale(), S.info.dal, Math.max(1, G.diffDays(S.info.dal, S.info.al)));
+  const campi = S.ospiti.map(() => new Set());
+  for (const e of esito.errori) if (campi[e.i]) for (const c of e.campi) { const k = campoDi(c); if (k) campi[e.i].add(k); }
+  for (const i of Object.keys(S.dalServer)) if (campi[i]) S.dalServer[i].forEach(k => campi[i].add(k));
+  const completi = campi.filter(s => !s.size).length;
+  return { campi, completi, tutto: completi === S.ospiti.length && S.ospiti.length > 0 };
+}
+
+/* ----- Quello che si è scritto resta finché la scheda del browser è aperta, così un ricaricamento non lo cancella ----- */
+function ricorda() {
+  clearTimeout(daRicordare);
+  daRicordare = setTimeout(() => { try { sessionStorage.setItem(MEMORIA, JSON.stringify({ v: 1, gruppo: S.gruppo, ospiti: S.ospiti, privacy: S.privacy })); } catch (e) { /* senza memoria si va avanti lo stesso */ } }, 350);
+}
+function dimentica() { clearTimeout(daRicordare); try { sessionStorage.removeItem(MEMORIA); } catch (e) { /* niente da togliere */ } }
+function ripresa() {
+  try {
+    const b = JSON.parse(sessionStorage.getItem(MEMORIA) || 'null');
+    if (!b || b.v !== 1 || !Array.isArray(b.ospiti) || !b.ospiti.length) return null;
+    const testo = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', luogo = l => l && typeof l === 'object' && /^\d{9}$/.test(l.c || '') ? { c: l.c, d: testo(l.d, 80), p: testo(l.p, 2), fine: testo(l.fine, 10) } : null;
+    return { gruppo: b.gruppo === 'gruppo' ? 'gruppo' : 'famiglia', privacy: b.privacy === true,
+      ospiti: b.ospiti.slice(0, G.checkin.MAX).map(x => { x = x && typeof x === 'object' ? x : {}; return { ...nuovoOspite(), cognome: testo(x.cognome, 50), nome: testo(x.nome, 30), sesso: x.sesso === '1' || x.sesso === '2' ? x.sesso : '',
+        gg: testo(x.gg, 2).replace(/\D/g, ''), mm: testo(x.mm, 2).replace(/\D/g, ''), aaaa: testo(x.aaaa, 4).replace(/\D/g, ''), natoItalia: x.natoItalia === true, comune: luogo(x.comune), comuneT: testo(x.comuneT, 60), paese: testo(x.paese, 8), paeseT: testo(x.paeseT, 60),
+        citt: testo(x.citt, 8), cittT: testo(x.cittT, 60), cittMia: x.cittMia === true, docTipo: testo(x.docTipo, 5), docNumero: testo(x.docNumero, 24), docItalia: x.docItalia === true, docComune: luogo(x.docComune), docComuneT: testo(x.docComuneT, 60),
+        docPaese: testo(x.docPaese, 8), docPaeseT: testo(x.docPaeseT, 60), docMio: x.docMio === true }; }) };
+  } catch (e) { return null; }
+}
+
+/* ----- Disegno ----- */
+const cimaHtml = () => `<header class="cima"><b>${esc(t().titolo)}</b><label class="lingua">${ic('globo')}<span>${esc((LINGUE.find(x => x[0] === S.lingua) || LINGUE[1])[1])}</span><select id="lingua" aria-label="${esc(t().lingua)}">${LINGUE.map(([k, n]) => `<option value="${k}"${k === S.lingua ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></header>`;
+function passHtml(timbro) {
+  const i = S.info, tt = t(), n = Math.max(1, G.diffDays(i.dal, i.al)), questAnno = new Date().getFullYear();
+  const parti = s => { const d = G.toDate(s); return { g: d.getUTCDate(), m: fmt(s, { month: 'long' }) + (d.getUTCFullYear() !== questAnno ? ' ' + d.getUTCFullYear() : ''), s: fmt(s, { weekday: 'long' }) }; };
+  const a = parti(i.dal), b = parti(i.al);
+  return `<section class="pass" aria-label="${esc((i.struttura ? i.struttura + ': ' : '') + tt.arrivo + ' ' + fmt(i.dal, { day: 'numeric', month: 'long' }) + ', ' + tt.partenza + ' ' + fmt(i.al, { day: 'numeric', month: 'long' }))}">
+    <div class="pass-su"><h1>${esc(i.struttura || tt.titolo)}</h1>
+      <div class="tratta"><div class="capo"><small>${esc(tt.arrivo)}</small><b>${a.g}</b><span>${esc(a.m)}</span><i>${esc(a.s)}</i></div>
+        <div class="mezzo"><em>${esc(tt.notti(n))}</em></div>
+        <div class="capo dx"><small>${esc(tt.partenza)}</small><b>${b.g}</b><span>${esc(b.m)}</span><i>${esc(b.s)}</i></div></div></div>
+    <div class="pass-giu"><span>${ic('utenti')}<span id="pass-n">${esc(tt.ospitiN(S.ospiti.length || i.attesi || 1))}</span></span>${timbro ? `<span class="timbro">${ic('check')}${esc(tt.ricevuti)}</span>` : ''}</div></section>`;
+}
+const piedeHtml = () => { const i = S.info || {}, nome = i.firma || i.struttura || ''; return `<footer class="piede">${esc(nome)}${i.telefono ? `${nome ? '<br>' : ''}${esc(t().info('')).trim()} <a href="tel:${esc(String(i.telefono).replace(/[^\d+]/g, ''))}">${esc(i.telefono)}</a>` : ''}</footer>`; };
+const pillHtml = (i, n) => `<span class="pill ${n ? (S.provato ? 'ko' : '') : 'ok'}" id="osp-${i}-p">${n ? esc(t().manca(n)) : ic('check') + esc(t().completo)}</span>`;
+const segHtml = (nome, i, voci, valore, etichetta) => `<div class="seg" role="radiogroup" aria-label="${esc(etichetta)}">${voci.map(([v, l], n) => `<button type="button" role="radio" id="o${i}-${nome}-${v}" aria-checked="${valore === v}" tabindex="${valore === v || (!voci.some(x => x[0] === valore) && n === 0) ? 0 : -1}" data-seg="${nome}" data-i="${i}" data-v="${v}">${esc(l)}</button>`).join('')}</div>`;
+const errHtml = id => `<p class="err" id="${id}-e" hidden></p>`;
+/* Il campo "scrivi e scegli dall'elenco": tp dice che cosa si sceglie (comune, paese, citt, docComune, docPaese). */
+function tendinaHtml(o, i, tp, etichetta) {
+  const id = 'o' + i + '-' + tp, comune = tp === 'comune' || tp === 'docComune', v = o[tp], scelto = comune ? !!v : !!paese(v);
+  const testo = scelto ? (comune ? nomeComune(v) : paese(v).nome) : o[tp + 'T'];
+  return `<label for="${id}">${esc(etichetta)}</label><div class="scelta"><input id="${id}" class="${scelto ? 'ok' : ''}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-l" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="60" data-i="${i}" data-t="${tp}" value="${esc(testo)}" placeholder="${esc(comune ? t().scriviScegli : t().scriviPaese)}"><ul class="voci" id="${id}-l" role="listbox" aria-label="${esc(etichetta)}" hidden></ul></div>`;
+}
+function ospiteHtml(o, i) {
+  const tt = t(), capo = i === 0, id = f => 'o' + i + '-' + f, auto = v => capo ? v : 'off';
+  const mesi = Array.from({ length: 12 }, (_, m) => new Intl.DateTimeFormat(LOC[S.lingua], { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, m, 1))));
+  const comuni = T.documenti.filter(r => ['IDENT', 'IDELE', 'PASOR', 'PATEN'].includes(r[0])).map(r => r[0]), ordine = (S.lingua === 'it' ? ['IDENT', 'IDELE', 'PASOR', 'PATEN'] : ['PASOR', 'IDENT', 'IDELE', 'PATEN']).filter(c => comuni.includes(c));
+  const altri = T.documenti.filter(r => !comuni.includes(r[0])), opz = (c, n) => `<option value="${esc(c)}"${o.docTipo === c ? ' selected' : ''}>${esc(n)}</option>`;
+  return `<section class="riq" id="osp-${i}" aria-labelledby="${id('t')}">
+    <div class="riq-h"><h2 id="${id('t')}">${esc(tt.ospite(i + 1))}</h2>${pillHtml(i, 0)}</div>
+    <p class="riq-s">${esc(capo ? tt.capoNota : tt.altriNota)}</p>
+    <div class="campi">
+      <div class="f meta-l" data-campo="cognome"><label for="${id('cognome')}">${esc(tt.cognome)}</label><input id="${id('cognome')}" data-c="cognome" data-i="${i}" value="${esc(o.cognome)}" maxlength="50" autocomplete="${auto('family-name')}" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="next">${errHtml(id('cognome'))}</div>
+      <div class="f meta-l" data-campo="nome"><label for="${id('nome')}">${esc(tt.nome)}</label><input id="${id('nome')}" data-c="nome" data-i="${i}" value="${esc(o.nome)}" maxlength="30" autocomplete="${auto('given-name')}" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="next">${errHtml(id('nome'))}</div>
+      <div class="f" data-campo="sesso"><span class="et">${esc(tt.sesso)}</span>${segHtml('sesso', i, [['1', tt.maschio], ['2', tt.femmina]], o.sesso, tt.sesso)}${errHtml(id('sesso'))}</div>
+      <div class="f" data-campo="nascita" role="group" aria-labelledby="${id('nascita-et')}"><span class="et" id="${id('nascita-et')}">${esc(tt.nascita)}</span><div class="data">
+        <input id="${id('gg')}" data-c="gg" data-i="${i}" value="${esc(o.gg)}" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="${auto('bday-day')}" aria-label="${esc(tt.giorno)}" placeholder="${esc(tt.giorno)}" enterkeyhint="next">
+        <select id="${id('mm')}" data-c="mm" data-i="${i}" autocomplete="${auto('bday-month')}" aria-label="${esc(tt.mese)}" class="${o.mm ? '' : 'vuoto'}"><option value="">${esc(tt.mese)}</option>${mesi.map((m, n) => `<option value="${n + 1}"${Number(o.mm) === n + 1 ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
+        <input id="${id('aaaa')}" data-c="aaaa" data-i="${i}" value="${esc(o.aaaa)}" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="${auto('bday-year')}" aria-label="${esc(tt.anno)}" placeholder="${esc(tt.anno)}" enterkeyhint="next"></div>${errHtml(id('nascita'))}</div>
+      <div class="f"><span class="et">${esc(tt.natoDove)}</span>${segHtml('nato', i, [['it', tt.inItalia], ['estero', tt.allEstero]], o.natoItalia ? 'it' : 'estero', tt.natoDove)}</div>
+      <div class="f" data-campo="luogo">${o.natoItalia ? tendinaHtml(o, i, 'comune', tt.comuneNascita) : tendinaHtml(o, i, 'paese', tt.statoNascita)}${errHtml(id('luogo'))}</div>
+      <div class="f" data-campo="cittadinanza">${tendinaHtml(o, i, 'citt', tt.cittadinanza)}${errHtml(id('cittadinanza'))}</div>
+      ${capo ? `<div class="sep"></div><h3 class="sotto">${esc(tt.documento)}</h3>
+      <div class="f meta-l" data-campo="docTipo"><label for="${id('docTipo')}">${esc(tt.docTipo)}</label><select id="${id('docTipo')}" data-c="docTipo" data-i="${i}" class="${o.docTipo ? '' : 'vuoto'}"><option value="">${esc(tt.scegli)}</option>${ordine.map(c => opz(c, tt[c])).join('')}${altri.length ? `<optgroup label="${esc(tt.docAltro)}">${altri.map(r => opz(r[0], titolo(r[1]))).join('')}</optgroup>` : ''}</select>${errHtml(id('docTipo'))}</div>
+      <div class="f meta-l" data-campo="docNumero"><label for="${id('docNumero')}">${esc(tt.docNumero)}</label><input id="${id('docNumero')}" class="maiusc" data-c="docNumero" data-i="${i}" value="${esc(o.docNumero)}" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next">${errHtml(id('docNumero'))}</div>
+      <div class="f"><span class="et">${esc(tt.docRilascio)}</span>${segHtml('doc', i, [['it', tt.inItalia], ['estero', tt.allEstero]], o.docItalia ? 'it' : 'estero', tt.docRilascio)}</div>
+      <div class="f" data-campo="docLuogo">${o.docItalia ? tendinaHtml(o, i, 'docComune', tt.docComune) : tendinaHtml(o, i, 'docPaese', tt.docStato)}${errHtml(id('docLuogo'))}</div>` : ''}
+    </div>
+    ${i > 0 ? `<button type="button" class="testo-b" data-az="rimuovi" data-i="${i}">${ic('meno')}<span>${esc(daConfermare === i ? tt.rimuovi + '?' : tt.rimuovi)}</span></button>` : ''}
+  </section>`;
+}
+function moduloHtml() {
+  const tt = t(), i = S.info, invio = S.fase === 'invio';
+  return cimaHtml() + passHtml(false) + `<p class="intro">${esc(tt.intro)}</p>`
+    + (i.compilati > 0 ? `<div class="nota">${ic('info')}<span>${esc(tt.giaNota(i.compilati))}</span></div>` : '')
+    + `<form id="modulo" novalidate>`
+    + (S.ospiti.length > 1 ? `<section class="riq"><div class="riq-h"><h2 id="gruppo-t">${esc(tt.viaggiate)}</h2></div><p class="riq-s">${esc(tt.viaggiateAiuto)}</p>${segHtml('gruppo', 'g', [['famiglia', tt.famiglia], ['gruppo', tt.gruppo]], S.gruppo, tt.viaggiate)}</section>` : '')
+    + S.ospiti.map(ospiteHtml).join('')
+    + (S.ospiti.length < G.checkin.MAX ? `<button type="button" class="aggiungi" data-az="aggiungi">${ic('piu')}${esc(tt.aggiungi)}</button>` : '')
+    + `<section class="riq fine"><p class="breve">${esc(tt.privacyBreve)} <button type="button" class="link" data-az="informativa">${esc(tt.privacyLeggi)}</button></p>
+      <label class="spunta" id="privacy-riga"><input type="checkbox" id="privacy-ok"${S.privacy ? ' checked' : ''}><span>${esc(tt.privacyOk)}</span></label><p class="err" id="privacy-e" hidden></p>
+      <div class="nota bad" id="avviso" role="alert"${S.avviso ? '' : ' hidden'}>${ic('allerta')}<span>${esc(S.avviso)}</span></div>
+      <button type="button" class="primario" id="invia" data-az="invia"${invio ? ' disabled' : ''}>${invio ? '<span class="giro"></span>' + esc(tt.invio) : esc(tt.invia)}</button>
+      <p class="avanz" id="avanz"></p></section></form>` + piedeHtml();
+}
+function fattoHtml() {
+  const tt = t(), i = S.info, giorno = fmt(i.dal, { weekday: 'long', day: 'numeric', month: 'long' });
+  return cimaHtml() + passHtml(true) + `<section class="esito"><span class="tondo ok">${ic('check')}</span><h2>${esc(tt.fattoT)}</h2><p>${i.dal >= G.todayStr() ? esc(tt.fattoS(giorno)) + ' ' : ''}${esc(tt.fattoDoc)}</p>
+    <div class="azioni"><button type="button" class="secondario" data-az="correggi">${esc(tt.correggi)}</button></div></section>` + piedeHtml();
+}
+const esitoHtml = (icona, titoloE, testo, ok, riprova) => cimaHtml() + (ok && S.info ? passHtml(true) : '') + `<section class="esito"><span class="tondo${ok ? ' ok' : ''}">${ic(icona)}</span><h2>${esc(titoloE)}</h2><p>${esc(testo)}</p>${riprova ? `<div class="azioni"><button type="button" class="secondario" data-az="riprova">${esc(t().riprova)}</button></div>` : ''}</section>` + (ok ? piedeHtml() : '');
+function ridisegna() {
+  const tt = t(), el = $('#pagina');
+  document.documentElement.lang = S.lingua;
+  document.title = tt.titolo + (S.info && S.info.struttura ? ', ' + S.info.struttura : '');
+  if (S.fase === 'carico') { el.className = 'pagina'; el.innerHTML = '<div class="schel" style="height:40px;width:55%"></div><div class="schel" style="height:262px;border-radius:26px"></div><div class="schel" style="height:64px"></div><div class="schel" style="height:420px"></div>'; return; }
+  APERTA = null;
+  el.className = 'pagina' + (S.fase === 'fatto' || S.fase === 'chiuso' ? ' fatto' : '');
+  el.innerHTML = S.fase === 'modulo' || S.fase === 'invio' ? moduloHtml() : S.fase === 'fatto' ? fattoHtml()
+    : S.fase === 'chiuso' ? esitoHtml('check', tt.chiusoT, tt.chiusoS, true) : S.fase === 'scaduto' ? esitoHtml('orologio', tt.scadutoT, tt.scadutoS)
+    : S.fase === 'rete' ? esitoHtml('rete', tt.reteT, tt.reteS, false, true) : S.fase === 'troppe' ? esitoHtml('orologio', tt.reteT, tt.errori.troppe, false, true) : esitoHtml('link', tt.nonValidoT, tt.nonValidoS);
+  if (S.fase === 'modulo' || S.fase === 'invio') aggiornaStato();
+}
+/* Dopo una scelta che cambia i campi di un ospite (nato in Italia o all'estero, un paese scelto) si ridisegna solo il suo riquadro. */
+function ridisegnaOspite(i, fuoco) {
+  const el = $('#osp-' + i);
+  if (!el) return;
+  APERTA = null;
+  el.outerHTML = ospiteHtml(S.ospiti[i], i);
+  aggiornaStato();
+  const f = fuoco && document.getElementById(fuoco);
+  if (f) f.focus({ preventScroll: true });
+}
+/* Aggiorna quello che dipende dai dati senza ridisegnare: così chi sta scrivendo non perde il cursore. */
+function aggiornaStato() {
+  const k = controlla(), tt = t();
+  S.ospiti.forEach((o, i) => {
+    const card = $('#osp-' + i), pill = $('#osp-' + i + '-p');
+    if (!card) return;
+    if (pill) pill.outerHTML = pillHtml(i, k.campi[i].size);
+    card.querySelectorAll('.f[data-campo]').forEach(f => {
+      const ko = S.provato && k.campi[i].has(f.dataset.campo), err = f.querySelector('.err');
+      f.classList.toggle('ko', ko);
+      if (err) { err.hidden = !ko; err.textContent = ko ? tt.errori[f.dataset.campo] || '' : ''; }
+      f.querySelectorAll('input,select').forEach(x => { if (ko) { x.setAttribute('aria-invalid', 'true'); if (err) x.setAttribute('aria-describedby', err.id); } else { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); } });
+    });
+  });
+  const av = $('#avanz'), riga = $('#privacy-riga'), pe = $('#privacy-e'), n = $('#pass-n'), senza = S.provato && !S.privacy;
+  if (av) av.textContent = tt.avanzamento(k.completi, S.ospiti.length);
+  if (n) n.textContent = tt.ospitiN(S.ospiti.length);
+  if (riga) riga.classList.toggle('ko', senza);
+  if (pe) { pe.hidden = !senza; pe.textContent = senza ? tt.errori.privacy : ''; }
+  return k;
+}
+function mostraAvviso(testo) { S.avviso = testo || ''; const a = $('#avviso'); if (a) { a.hidden = !S.avviso; a.querySelector('span').textContent = S.avviso; } }
+function dopoModifica() { S.dalServer = {}; if (S.avviso) mostraAvviso(''); aggiornaStato(); ricorda(); }
+
+/* ----- L'elenco che compare mentre si scrive un comune o un paese ----- */
+function vociPer(el) {
+  const i = Number(el.dataset.i), o = S.ospiti[i], tp = el.dataset.t, tt = t();
+  if (tp === 'comune' || tp === 'docComune') {
+    if (!G.normNome(el.value)) return { voci: [] };
+    if (!T.comuni) { caricaComuni().then(si => { if (el.isConnected && document.activeElement === el) apriVoci(el, !si); }); return { voci: [], attesa: true }; }
+    return { voci: G.suggerisciLuoghi(T.comuni, el.value, tp === 'comune' ? 'comuneNascita' : 'docLuogo', dataISO(o), G.todayStr(), 8)
+      .map(r => ({ nome: titolo(r[1]) + (r[2] ? ' (' + r[2] + ')' : ''), nota: r[3] ? tt.finoAl(G.itDate(r[3])) : '', uguale: G.normNome(r[1]), dato: { c: r[0], d: r[1], p: r[2] || '', fine: r[3] || '' } })) };
+  }
+  return { voci: cercaPaesi(el.value, tp, o).map(p => ({ nome: p.nome, nota: '', chiavi: p.chiavi, dato: p.iso })) };
+}
+function apriVoci(el, guasto) {
+  const lista = el.parentElement.querySelector('.voci'), r = vociPer(el), tt = t();
+  if (!lista) return;
+  if (APERTA && APERTA.el !== el) chiudiVoci();
+  const vuoto = !r.voci.length && (r.attesa || guasto || !!G.normNome(el.value));
+  if (!r.voci.length && !vuoto) { chiudiVoci(); return; }
+  lista.innerHTML = r.voci.length ? r.voci.map((v, n) => `<li role="option" id="${el.id}-v${n}" data-n="${n}" aria-selected="false"><span>${esc(v.nome)}</span>${v.nota ? `<small>${esc(v.nota)}</small>` : ''}</li>`).join('')
+    : `<li class="vuoto" role="presentation">${esc(r.attesa && !guasto ? tt.caricoComuni : tt.nessuno)}</li>`;
+  lista.hidden = false; lista.scrollTop = 0;
+  el.setAttribute('aria-expanded', 'true'); el.removeAttribute('aria-activedescendant');
+  APERTA = { el, lista, voci: r.voci, attiva: -1 };
+}
+function chiudiVoci() {
+  if (!APERTA) return;
+  APERTA.lista.hidden = true; APERTA.lista.innerHTML = '';
+  APERTA.el.setAttribute('aria-expanded', 'false'); APERTA.el.removeAttribute('aria-activedescendant');
+  APERTA = null;
+}
+function attiva(n) {
+  const a = APERTA; if (!a || !a.voci.length) return;
+  a.attiva = (n + a.voci.length) % a.voci.length;
+  a.lista.querySelectorAll('li').forEach((li, k) => { li.setAttribute('aria-selected', String(k === a.attiva)); if (k === a.attiva) { a.el.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
+}
+/* Chi ha la cittadinanza di un paese di solito ha anche il documento di quel paese: lo si propone, finché l'ospite non sceglie altro. */
+function proponiDoc(o) { if (o.docMio) return; const it = o.citt === 'IT'; o.docItalia = it; o.docPaese = !it && o.citt && o.citt !== 'apolide' ? o.citt : ''; o.docPaeseT = ''; }
+function mettiScelta(o, tp, dato) {
+  o[tp] = dato; o[tp + 'T'] = '';
+  if (tp === 'comune' || tp === 'paese') { if (!o.cittMia) { o.citt = tp === 'comune' ? 'IT' : dato; o.cittT = ''; proponiDoc(o); } }
+  else if (tp === 'citt') { o.cittMia = true; proponiDoc(o); }
+  else o.docMio = true;
+}
+function scegliVoce(n, conDito) {
+  const a = APERTA; if (!a || !a.voci[n]) return;
+  const el = a.el, i = Number(el.dataset.i), o = S.ospiti[i];
+  chiudiVoci();
+  if (!o) return;
+  mettiScelta(o, el.dataset.t, a.voci[n].dato);
+  /* Sul telefono, scelta la voce, la tastiera si chiude e si vede il campo dopo. */
+  if (conDito) el.blur();
+  ridisegnaOspite(i, conDito ? '' : el.id);
+  dopoModifica();
+}
+/* Chi ha scritto il nome per intero senza toccare l'elenco ha scelto lo stesso, se quel nome è uno solo. */
+function sceltaScritta(el) {
+  const a = APERTA; if (!a || a.el !== el) return;
+  const q = chiave(el.value), uguali = q ? a.voci.map((v, n) => ({ v, n })).filter(x => x.v.chiavi ? x.v.chiavi.includes(q) : chiave(x.v.uguale) === q) : [];
+  if (uguali.length === 1) scegliVoce(uguali[0].n, false); else chiudiVoci();
+}
+
+/* ----- Invio ----- */
+function primoErrore() {
+  const f = document.querySelector('#modulo .f.ko, #modulo .spunta.ko');
+  if (!f) return;
+  f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const c = f.querySelector('input, select, button[role=radio][tabindex="0"]');
+  if (c && !tocco()) c.focus({ preventScroll: true });
+}
+async function invia() {
+  if (S.fase !== 'modulo') return;
+  chiudiVoci();
+  S.provato = true;
+  const k = aggiornaStato(), tt = t();
+  if (!k.tutto || !S.privacy) { mostraAvviso(k.tutto ? tt.errori.privacy : tt.errori.controlla); primoErrore(); return; }
+  S.fase = 'invio'; S.avviso = ''; ridisegna();
+  const r = await chiedi({ a: 'salva', ospiti: S.ospiti.map(grezzo), gruppo: S.gruppo, lingua: S.lingua }), m = r.corpo.motivo;
+  if (r.corpo.ok) { S.fase = 'fatto'; S.info.compilati = Number(r.corpo.n) || S.ospiti.length; dimentica(); ridisegna(); window.scrollTo(0, 0); return; }
+  S.fase = 'modulo';
+  if (m === 'controllato' || m === 'inviato') { S.fase = 'chiuso'; dimentica(); }
+  else if (m === 'non-valido') S.fase = 'nonValido';
+  else if (m === 'scaduto') S.fase = 'scaduto';
+  else if (m === 'dati' && Array.isArray(r.corpo.errori)) {
+    /* Il server ha trovato qualcosa che qui non si vedeva: lo si mostra sugli stessi campi. */
+    S.dalServer = {};
+    for (const e of r.corpo.errori) if (e && Array.isArray(e.campi)) S.dalServer[e.i] = e.campi.map(campoDi).filter(Boolean);
+    S.avviso = tt.errori.controlla;
+  } else S.avviso = m === 'troppe' ? tt.errori.troppe : tt.errori.server;
+  ridisegna();
+  if (S.fase === 'modulo') { if (document.querySelector('#modulo .f.ko')) primoErrore(); else { const a = $('#avviso'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+  else window.scrollTo(0, 0);
+}
+function apriInformativa() {
+  const tt = t(), i = S.info || {}, contatto = i.email || i.telefono || '', d = $('#informativa');
+  d.innerHTML = `<div class="inf"><div class="inf-h"><h2 id="inf-t">${esc(tt.privacyT)}</h2><button type="button" data-az="chiudi-inf" aria-label="${esc(tt.chiudi)}">${ic('chiudi')}</button></div><div class="inf-b">${tt.privacy.map(([h, p]) => `<div><h3>${esc(h)}</h3><p>${esc(p.replace('{titolare}', i.titolare || i.struttura || '').replace('{contatto}', contatto ? tt.contattoFrase(contatto) : ''))}</p></div>`).join('')}</div></div>`;
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+function chiudiInformativa() { const d = $('#informativa'); if (d.close) d.close(); else d.removeAttribute('open'); }
+
+/* ----- Gesti ----- */
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.tagName === 'SELECT' || !el.dataset) return;
+  if (el.id === 'privacy-ok') { S.privacy = el.checked; dopoModifica(); return; }
+  const o = S.ospiti[Number(el.dataset.i)];
+  if (!o) return;
+  if (el.dataset.c) {
+    if (el.dataset.c === 'gg' || el.dataset.c === 'aaaa') { const soloCifre = el.value.replace(/\D/g, ''); if (soloCifre !== el.value) el.value = soloCifre; }
+    o[el.dataset.c] = el.value; dopoModifica();
+  } else if (el.dataset.t) {
+    const tp = el.dataset.t;
+    o[tp] = tp === 'comune' || tp === 'docComune' ? null : ''; o[tp + 'T'] = el.value;
+    if (tp === 'citt') o.cittMia = true; else if (tp === 'docComune' || tp === 'docPaese') o.docMio = true;
+    el.classList.remove('ok');
+    apriVoci(el); dopoModifica();
+  }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'lingua') {
+    S.lingua = TESTI[el.value] ? el.value : 'en';
+    /* La lingua scelta a mano resta anche se la pagina si ricarica, finché la scheda del browser è aperta. */
+    try { sessionStorage.setItem('checkin-lingua', S.lingua); } catch (e) { /* senza memoria vale fino al ricaricamento */ }
+    preparaPaesi(); ridisegna(); if (S.fase === 'modulo') ricorda(); return;
+  }
+  if (el.tagName !== 'SELECT' || !el.dataset.c) return;
+  const o = S.ospiti[Number(el.dataset.i)];
+  if (!o) return;
+  o[el.dataset.c] = el.value; el.classList.toggle('vuoto', !el.value); dopoModifica();
+});
+document.addEventListener('click', e => {
+  const voce = e.target.closest && e.target.closest('.voci li[data-n]');
+  if (voce) { scegliVoce(Number(voce.dataset.n), e.pointerType === 'touch' || (e.pointerType !== 'mouse' && tocco())); return; }
+  if (e.target.id === 'informativa') { chiudiInformativa(); return; }
+  const seg = e.target.closest && e.target.closest('[data-seg]');
+  if (seg) {
+    const nome = seg.dataset.seg, v = seg.dataset.v, i = Number(seg.dataset.i), o = S.ospiti[i];
+    if (nome === 'gruppo') S.gruppo = v === 'gruppo' ? 'gruppo' : 'famiglia';
+    else if (!o) return;
+    else if (nome === 'sesso') o.sesso = v;
+    else if (nome === 'nato') { if (o.natoItalia === (v === 'it')) return; o.natoItalia = v === 'it'; if (o.natoItalia) caricaComuni(); ridisegnaOspite(i, seg.id); dopoModifica(); return; }
+    else if (nome === 'doc') { if (o.docItalia === (v === 'it') && o.docMio) return; o.docItalia = v === 'it'; o.docMio = true; if (o.docItalia) caricaComuni(); ridisegnaOspite(i, seg.id); dopoModifica(); return; }
+    seg.parentElement.querySelectorAll('[role=radio]').forEach(b => { const si = b === seg; b.setAttribute('aria-checked', String(si)); b.tabIndex = si ? 0 : -1; });
+    dopoModifica(); return;
+  }
+  const b = e.target.closest && e.target.closest('[data-az]');
+  if (!b) return;
+  const az = b.dataset.az;
+  if (az === 'invia') invia();
+  else if (az === 'informativa') apriInformativa();
+  else if (az === 'chiudi-inf') chiudiInformativa();
+  else if (az === 'correggi') { S.fase = 'modulo'; S.provato = false; ridisegna(); window.scrollTo(0, 0); }
+  else if (az === 'riprova') { S.fase = 'carico'; ridisegna(); parti(); }
+  else if (az === 'aggiungi') {
+    if (S.ospiti.length >= G.checkin.MAX) return;
+    S.ospiti.push(nuovoOspite()); daConfermare = -1; ridisegna(); ricorda();
+    const n = S.ospiti.length - 1, card = $('#osp-' + n), primo = $('#o' + n + '-cognome');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (primo && !tocco()) primo.focus({ preventScroll: true });
+  } else if (az === 'rimuovi') {
+    const i = Number(b.dataset.i), o = S.ospiti[i];
+    if (!o || i === 0) return;
+    /* Un riquadro già scritto si toglie solo al secondo tocco. */
+    const scritto = o.cognome || o.nome || o.gg || o.aaaa || o.comune || o.paese;
+    if (scritto && daConfermare !== i) { daConfermare = i; b.querySelector('span').textContent = t().rimuovi + '?'; setTimeout(() => { if (daConfermare === i) { daConfermare = -1; if (b.isConnected) b.querySelector('span').textContent = t().rimuovi; } }, 4000); return; }
+    daConfermare = -1; S.ospiti.splice(i, 1); S.dalServer = {}; ridisegna(); ricorda();
+  }
+});
+/* Sul computer un clic sull'elenco toglierebbe il cursore dal campo prima della scelta: lo si impedisce. */
+document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.voci')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  const el = e.target;
+  if (el.getAttribute && el.getAttribute('role') === 'radio' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const tutti = Array.from(el.parentElement.querySelectorAll('[role=radio]')), altro = tutti[(tutti.indexOf(el) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : tutti.length - 1)) % tutti.length];
+    e.preventDefault(); altro.click();
+    const dopo = document.getElementById(altro.id); if (dopo) dopo.focus();
+    return;
+  }
+  if (!el.dataset || !el.dataset.t) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!APERTA || APERTA.el !== el) apriVoci(el); if (APERTA) { e.preventDefault(); attiva(APERTA.attiva < 0 ? (e.key === 'ArrowDown' ? 0 : -1) : APERTA.attiva + (e.key === 'ArrowDown' ? 1 : -1)); } }
+  else if (e.key === 'Enter') { e.preventDefault(); if (APERTA && APERTA.el === el && APERTA.voci.length) scegliVoce(APERTA.attiva < 0 ? 0 : APERTA.attiva, false); }
+  else if (e.key === 'Escape' && APERTA) { e.preventDefault(); chiudiVoci(); }
+});
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.t) return;
+  const tp = el.dataset.t, o = S.ospiti[Number(el.dataset.i)], comune = tp === 'comune' || tp === 'docComune';
+  if (!o) return;
+  if (comune) caricaComuni();
+  if (!(comune ? o[tp] : paese(o[tp]))) apriVoci(el);
+  /* Sul telefono la tastiera coprirebbe l'elenco: il campo sale in cima allo schermo. */
+  if (tocco()) setTimeout(() => { if (document.activeElement === el) el.closest('.f').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 280);
+});
+document.addEventListener('focusout', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.t) return;
+  setTimeout(() => { if (el.isConnected && document.activeElement !== el) sceltaScritta(el); }, 180);
+});
+document.addEventListener('submit', e => e.preventDefault());
+
+/* ----- Partenza ----- */
+async function parti() {
+  if (!G.checkin.codice(CODICE)) { S.fase = 'nonValido'; ridisegna(); return; }
+  const [a, st, doc] = await Promise.all([chiedi({ a: 'apri' }), chiedi({ a: 'tabelle', t: 'stati' }), chiedi({ a: 'tabelle', t: 'documenti' })]);
+  const m = a.corpo.motivo;
+  if (!a.corpo.ok) { S.fase = m === 'non-valido' ? 'nonValido' : m === 'scaduto' ? 'scaduto' : m === 'troppe' ? 'troppe' : 'rete'; ridisegna(); return; }
+  S.info = { struttura: String(a.corpo.struttura || ''), firma: String(a.corpo.firma || ''), telefono: String(a.corpo.telefono || ''), titolare: String(a.corpo.titolare || ''), email: String(a.corpo.email || ''),
+    dal: String(a.corpo.dal || ''), al: String(a.corpo.al || ''), attesi: Math.min(G.checkin.MAX, Math.max(1, Number(a.corpo.attesi) || 1)), compilati: Number(a.corpo.compilati) || 0 };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(S.info.dal) || !/^\d{4}-\d{2}-\d{2}$/.test(S.info.al)) { S.fase = 'rete'; ridisegna(); return; }
+  if (a.corpo.chiuso) { S.fase = 'chiuso'; dimentica(); ridisegna(); return; }
+  if (!st.corpo.ok || !doc.corpo.ok || !Array.isArray(st.corpo.righe) || !Array.isArray(doc.corpo.righe)) { S.fase = st.corpo.motivo === 'troppe' || doc.corpo.motivo === 'troppe' ? 'troppe' : 'rete'; ridisegna(); return; }
+  T.stati = st.corpo.righe.map(x => String(x).split('|'));
+  T.documenti = doc.corpo.righe.map(x => String(x).split('|'));
+  const b = ripresa();
+  preparaPaesi();
+  if (b) { S.gruppo = b.gruppo; S.privacy = b.privacy; S.ospiti = b.ospiti; }
+  else S.ospiti = Array.from({ length: S.info.attesi }, nuovoOspite);
+  S.fase = 'modulo'; ridisegna();
+  if (S.lingua === 'it' || S.ospiti.some(o => o.natoItalia)) caricaComuni();
+}
+/* La lingua: quella scelta a mano in questa scheda del browser, altrimenti la prima del telefono tra le cinque, altrimenti l'inglese. */
+S.lingua = (navigator.languages && navigator.languages.length ? Array.from(navigator.languages) : [navigator.language || 'en']).map(x => String(x).slice(0, 2).toLowerCase()).find(x => TESTI[x]) || 'en';
+try { const scelta = sessionStorage.getItem('checkin-lingua'); if (TESTI[scelta]) S.lingua = scelta; } catch (e) { /* resta quella del telefono */ }
+document.documentElement.lang = S.lingua;
+parti();
+</script>
+</body>
+</html>

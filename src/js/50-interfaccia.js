@@ -70,7 +70,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 11';
+const VERSIONE = 'Versione 12';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -99,9 +99,10 @@ function render() {
 
 function statoSch(p) {
   if (p.schedineInviate) return { k: 'ok', t: 'Schedine inviate' };
-  const osp = p.ospiti || [], att = persone(p) || 1, cod = codItalia();
+  const osp = p.ospiti || [], att = persone(p) || 1, cod = codItalia(), ck = G.checkin.stato(p).k;
   const tutteOk = osp.length > 0 && osp.every(o => G.schedinaRiga(o, p.arrivo, notti(p), cod).ok);
-  if (osp.length >= att && tutteOk) return { k: 'warn', t: 'Schedine pronte, da inviare' };
+  if (osp.length >= att && tutteOk) return { k: 'warn', t: ck === 'compilato' || ck === 'controllato' ? 'Compilate dagli ospiti, da inviare' : 'Schedine pronte, da inviare' };
+  if (ck === 'attesa' && !osp.length) return { k: 'bad', t: 'In attesa del check-in online' };
   return { k: 'bad', t: 'Schedine: ' + osp.length + ' di ' + att + ' ospiti' + (osp.length && !tutteOk ? ', dati incompleti' : '') };
 }
 function rigaPren(p, extra) {

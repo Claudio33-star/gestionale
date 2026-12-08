@@ -60,8 +60,8 @@ function graficoOcc(giorni, valori, tot) {
     <div class="graf-x">${etich}</div></div>`;
 }
 function rigaArrivo(p, oggi) {
-  const tra = G.diffDays(oggi, p.arrivo), dc = p.sync && p.sync.daCompletare;
-  return `<button class="arr" data-act="apri" data-id="${esc(p.id)}">${avatar(p)}<span class="arr-chi"><b>${esc(nomeP(p))}</b><small>${dc ? '<span class="da-c">Da completare</span>, ' : ''}${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}</small></span><span class="arr-q"><b>${esc(dataBreve(p.arrivo))}</b><small>${tra === 1 ? 'domani' : 'tra ' + tra + ' giorni'}</small></span></button>`;
+  const tra = G.diffDays(oggi, p.arrivo), dc = p.sync && p.sync.daCompletare, ck = { compilato: ', check-in compilato', attesa: ', check-in in attesa' }[G.checkin.stato(p).k] || '';
+  return `<button class="arr" data-act="apri" data-id="${esc(p.id)}">${avatar(p)}<span class="arr-chi"><b>${esc(nomeP(p))}</b><small>${dc ? '<span class="da-c">Da completare</span>, ' : ''}${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}${ck}</small></span><span class="arr-q"><b>${esc(dataBreve(p.arrivo))}</b><small>${tra === 1 ? 'domani' : 'tra ' + tra + ' giorni'}</small></span></button>`;
 }
 function vOggi() {
   nSfum = 0;

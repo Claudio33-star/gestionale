@@ -697,6 +697,22 @@ dialog#dlg[open]{animation:entra-dx .28s cubic-bezier(.2,.85,.2,1)}
   .dlg-f .tools{flex:1;flex-wrap:nowrap;justify-content:flex-end}
   .dlg-f .btn.primary{flex:1}
 }
+
+/* Check-in online, invio alla Polizia e collegamento con Alloggiati Web */
+.ck-link{display:flex;gap:8px;align-items:stretch}
+.ck-link input{flex:1;min-width:0;font-family:var(--font-mono);font-size:12.5px;color:var(--muted)}
+#ck-msg{font-size:13.5px;line-height:1.5;resize:vertical;color:var(--muted);width:100%}
+.testo-link{border:0;background:none;color:var(--muted);font-weight:550;font-size:13px;cursor:pointer;padding:6px 4px;border-radius:8px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.testo-link:hover{color:var(--ink)}
+.btn[disabled]{opacity:.55;pointer-events:none}
+.avviso.ok{background:var(--ok-soft)}
+.avviso.ok svg{color:var(--ok)}
+.avviso .lista{margin-top:6px}
+.alg-str{display:flex;flex-direction:column;gap:12px;padding:16px 20px;border-top:1px solid var(--line)}
+.alg-t{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.alg-t b{font-weight:650;font-size:15px}
+.alg-app{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;padding:14px;border-radius:14px;background:var(--surface-2)}
+.alg-app>b,.alg-app>.tools,.alg-app>ul,.alg-app>p{grid-column:1 / -1}
 </style>
 </head>
 <body>
@@ -865,7 +881,7 @@ const G = (() => {
 
   const SPECIALI = { 'ß': 'SS', 'Ø': 'O', 'ø': 'O', 'Æ': 'AE', 'æ': 'AE', 'Œ': 'OE', 'œ': 'OE', 'Đ': 'D', 'đ': 'D', 'Ł': 'L', 'ł': 'L', 'Þ': 'TH', 'þ': 'TH' };
   function normNome(s) {
-    return String(s || '').replace(/[ßØøÆæŒœĐđŁłÞþ]/g, c => SPECIALI[c]).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    return String(s || '').replace(/[ßØøÆæŒœĐđŁłÞþ]/g, c => SPECIALI[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toUpperCase().replace(/[^A-Z0-9 '\-\/]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   const normDoc = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -914,6 +930,103 @@ const G = (() => {
     const riga = fisso(tipo, 2) + fisso(itDate(arrivo), 10) + giorni + fisso(cognome, 50) + fisso(nome, 30) +
       fisso(o.sesso, 1) + fisso(itDate(o.nascita), 10) + comune + prov + fisso(stato, 9) + fisso(citt, 9) + doc;
     return { riga, errori, ok: errori.length === 0 && riga.length === 168 };
+  }
+
+  /* Le righe per la Polizia di una sola prenotazione, con il capo per primo; se non è pronta, quello che manca. */
+  function schedinePren(p, codItalia) {
+    const n = Math.max(0, diffDays(p.arrivo, p.partenza));
+    const osp = (p.ospiti || []).slice().sort((a, b) => (CAPI.includes(a.tipo) ? 0 : 1) - (CAPI.includes(b.tipo) ? 0 : 1));
+    if (!osp.length) return { righe: [], problemi: ['nessun ospite inserito'] };
+    const res = osp.map(o => ({ o, r: schedinaRiga(o, p.arrivo, n, codItalia) })), problemi = [];
+    res.filter(x => !x.r.ok).forEach(x => problemi.push((((x.o.cognome || '') + ' ' + (x.o.nome || '')).trim() || 'ospite senza nome') + ': manca ' + x.r.errori.join(', ')));
+    if (!problemi.length && !osp.some(o => CAPI.includes(o.tipo))) problemi.push('manca un ospite singolo, capofamiglia o capogruppo');
+    return { righe: problemi.length ? [] : res.map(x => x.r.riga), problemi };
+  }
+
+  /* I luoghi da proporre mentre si scrive (comuni o stati). Comuni e stati cessati hanno una data di fine validità (quarta voce della riga):
+     per la nascita valgono solo per chi è nato entro quella data, e allora vengono prima; per la cittadinanza non valgono più;
+     per il rilascio del documento restano in fondo. */
+  function suggerisciLuoghi(tab, testo, campo, nascitaOspite, oggi, quanti) {
+    const q = normNome(testo), max = quanti || 8;
+    if (!q || !tab || !tab.length) return [];
+    const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? oggi : nascita ? (nascitaOspite || '') : '';
+    const a = [], b = [];
+    for (const r of tab) {
+      if (rif && r[3] && r[3] < rif) continue;
+      if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < max && r[1].includes(q)) b.push(r);
+    }
+    const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
+    const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
+    return a.sort(ordine).concat(b.sort(ordine)).slice(0, max);
+  }
+
+  /* ----- Check-in online: gli ospiti scrivono da soli i propri dati, da una pagina pubblica che si apre solo con il link della prenotazione -----
+     Quello che arriva da quella pagina non è fidato. Le funzioni qui sotto decidono che cosa si tiene e in che forma.
+     Il server ne ha una copia identica (supabase/functions/checkin), controllata da test/allineamento.test.js: se ne cambi una, cambia anche l'altra. */
+  const CK_MAX = 12;
+  const ckCodice = s => /^[A-Za-z0-9]{24,64}$/.test(String(s || ''));
+  /* I tipi di alloggiato per la Polizia: da solo, oppure il primo come capofamiglia o capogruppo e gli altri al seguito. */
+  function ckTipi(n, gruppo) {
+    if (n <= 1) return ['16'];
+    const g = gruppo === 'gruppo';
+    return Array.from({ length: n }, (_, i) => i === 0 ? (g ? '18' : '17') : (g ? '20' : '19'));
+  }
+  /* Il link di una prenotazione si può ancora usare? Stringa vuota se sì, altrimenti il motivo. */
+  function ckAperto(p, oggi) {
+    const giorno = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+    if (!p || !p.checkin || !ckCodice(p.checkin.codice) || p.stato === 'cancellata' || !giorno(p.arrivo) || !giorno(p.partenza)) return 'non-valido';
+    if (oggi > p.partenza) return 'scaduto';
+    if (p.schedineInviate) return 'inviato';
+    if (p.checkin.controllato) return 'controllato';
+    return '';
+  }
+  /* Ripulisce gli ospiti scritti nella pagina pubblica. tab.luogo(codice) dà la riga della tabella dei comuni o degli stati (o niente),
+     tab.documento(codice) dice se quel tipo di documento esiste, tab.italia è il codice dell'Italia.
+     Restituisce gli ospiti nella forma che usa il gestionale e, per ognuno, i dati che mancano o non tornano.
+     Nomi e descrizioni dei luoghi si prendono dalle tabelle, mai da quello che è stato scritto. */
+  function ckPulisci(grezzi, gruppo, tab, arrivo, notti) {
+    const lista = Array.isArray(grezzi) ? grezzi.slice(0, CK_MAX + 1) : [];
+    if (!lista.length) return { ospiti: [], errori: [{ i: 0, campi: ['ospiti'] }] };
+    if (lista.length > CK_MAX) return { ospiti: [], errori: [{ i: CK_MAX, campi: ['troppi ospiti'] }] };
+    const tipi = ckTipi(lista.length, gruppo), ospiti = [], errori = [];
+    const testo = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const luogo = v => {
+      const r = tab.luogo(String((v && typeof v === 'object' ? v.c : v) || ''));
+      if (!r) return null;
+      const o = { c: r[0], d: r[1], p: r[2] || '' };
+      if (r[3]) o.fine = r[3];
+      return o;
+    };
+    const dataVera = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && fmtISO(toDate(s)) === s;
+    lista.forEach((g, i) => {
+      if (!g || typeof g !== 'object') g = {};
+      const o = { tipo: tipi[i], cognome: testo(g.cognome, 50), nome: testo(g.nome, 30), sesso: String(g.sesso) === '1' ? '1' : String(g.sesso) === '2' ? '2' : '', nascita: dataVera(g.nascita) ? g.nascita : '', natoItalia: g.natoItalia !== false };
+      const nato = luogo(o.natoItalia ? g.comuneNascita : g.statoNascita);
+      if (o.natoItalia) { if (nato && nato.p) o.comuneNascita = nato; } else if (nato && !nato.p) o.statoNascita = nato;
+      const citt = luogo(g.cittadinanza);
+      if (citt && !citt.p) o.cittadinanza = citt;
+      if (CAPI.includes(o.tipo)) {
+        const td = String(g.docTipo || '').toUpperCase();
+        o.docTipo = tab.documento(td) ? td : '';
+        o.docNumero = normDoc(g.docNumero).slice(0, 20);
+        const rilascio = luogo(g.docLuogo);
+        if (rilascio) o.docLuogo = rilascio;
+      }
+      const campi = schedinaRiga(o, arrivo, notti, tab.italia).errori.slice();
+      if (o.nascita && (o.nascita > arrivo || o.nascita < '1900-01-01') && !campi.includes('data di nascita')) campi.push('data di nascita');
+      if (campi.length) errori.push({ i, campi });
+      ospiti.push(o);
+    });
+    return { ospiti, errori };
+  }
+  /* A che punto è il check-in online di una prenotazione, per l'app. */
+  function ckStato(p) {
+    const c = (p && p.checkin) || null;
+    if (!c || !ckCodice(c.codice)) return { k: 'nessuno' };
+    if (p.schedineInviate) return { k: 'inviato' };
+    if (c.controllato) return { k: 'controllato' };
+    if (c.compilato) return { k: 'compilato', n: Number(c.n) || (p.ospiti || []).length, quando: c.compilato };
+    return { k: 'attesa' };
   }
 
   /* Legge una tabella codici scaricata dal portale (comuni, stati, documenti), tollerando separatori e colonne diverse. */
@@ -1102,7 +1215,7 @@ const G = (() => {
     fr: { periodo: (a, b) => `du ${a} au ${b}`, daA: (a, b) => `de ${a} à ${b}`, da: a => `à partir de ${a}`, park: (n, p) => p ? `${n} (environ ${p} € par jour)` : n, tassa: (t, n) => `${t} par personne et par nuit` + (n ? `, pour ${n} nuits au maximum` : '') },
     es: { periodo: (a, b) => `del ${a} al ${b}`, daA: (a, b) => `de ${a} a ${b}`, da: a => `a partir de las ${a}`, park: (n, p) => p ? `${n} (unos ${p} € al día)` : n, tassa: (t, n) => `${t} por persona y noche` + (n ? `, con un máximo de ${n} noches` : '') },
   };
-  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const senzaAccenti = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const R_PAROLE = {
     it: 'il lo la i gli le un una uno di del della dei delle degli che e a per non con su sono siamo sara ho abbiamo avete c l d ci vi mi si ma se come quando dove quanto cosa anche piu molto buongiorno buonasera salve ciao grazie prego possibile possiamo potremmo vorrei vorremmo arriviamo arriveremo arrivo alle alla al dal dalla nel nella questo questa camera stanza appartamento macchina giorno notte sera mattina oggi domani ora ore saremo potete posso puo fare lasciare mando verso perfetto bene va buona giornata arrivederci presto tutto noi voi nostro nostra qui gia ancora allora mille',
     en: 'the a an is are am was we you i it they and or but hello hi hey thanks thank please would could can may our your my will what where when how there have has do does did room be arrive arriving at on in to of for with from this that any some need want get if not yes perfect great see tomorrow today tonight morning evening night us me so just about around by time early late lot',
@@ -1199,6 +1312,19 @@ const G = (() => {
     return `Sei l'assistente di una struttura ricettiva di Verona. Scrivi la risposta al messaggio di un ospite${nomeLingua ? ', in ' + nomeLingua + ' (la lingua dell\'ospite)' : ', nella stessa lingua in cui è scritto'}. Tono cordiale e professionale, poche righe, senza inventare informazioni: se un dato manca, di' che lo confermeremo a breve. Dammi solo il testo da inviare.\n\nMessaggio dell'ospite:\n«${String(messaggio || '').trim()}»\n\nQuello che sappiamo:\n` + righe.map(r => '- ' + r[0] + ': ' + r[1]).join('\n');
   }
 
+  /* L'invito al check-in online da mandare all'ospite: saluto, perché lo chiediamo, il link, firma. */
+  const R_CHECKIN = {
+    it: `Buongiorno{nome},\nper rendere più veloce il vostro arrivo<<periodo? ({periodo})>> vi chiediamo di registrare gli ospiti da questo link: bastano due minuti, anche dal telefono.\n\n{link}\n\nÈ la registrazione prevista dalla legge italiana per chi alloggia. All'arrivo vi chiederemo soltanto di mostrarci i documenti.\n\nGrazie`,
+    en: `Hello{nome},\nto make your arrival quicker<<periodo? ({periodo})>> please register all guests using this link: it takes two minutes, also from your phone.\n\n{link}\n\nThis is the guest registration required by Italian law. On arrival we will only ask to see your documents.\n\nThank you`,
+    de: `Guten Tag{nome},\ndamit Ihre Ankunft schneller geht<<periodo? ({periodo})>>, bitten wir Sie, alle Gäste über diesen Link anzumelden: Es dauert zwei Minuten, auch am Handy.\n\n{link}\n\nEs handelt sich um die in Italien gesetzlich vorgeschriebene Gästeanmeldung. Bei der Ankunft bitten wir Sie nur noch, uns die Ausweise zu zeigen.\n\nVielen Dank`,
+    fr: `Bonjour{nome},\npour rendre votre arrivée plus rapide<<periodo? ({periodo})>>, merci d'enregistrer tous les voyageurs à partir de ce lien : deux minutes suffisent, même depuis votre téléphone.\n\n{link}\n\nIl s'agit de l'enregistrement prévu par la loi italienne. À l'arrivée, nous vous demanderons seulement de nous montrer vos pièces d'identité.\n\nMerci`,
+    es: `Hola{nome}:\npara que su llegada sea más rápida<<periodo? ({periodo})>>, le pedimos que registre a todos los huéspedes desde este enlace: son dos minutos, también desde el móvil.\n\n{link}\n\nEs el registro que exige la ley italiana. A la llegada solo le pediremos que nos enseñe los documentos.\n\nGracias`,
+  };
+  function invitoCheckin(lingua, o, link) {
+    const l = R_CHECKIN[lingua] ? lingua : 'en', d = datiRisposta(l, o || {});
+    return riempiModello(R_CHECKIN[l], { ...d, link: String(link || '') }).replace(/[ \t]+/g, ' ') + (d.firma ? ',\n' + d.firma : '');
+  }
+
   /* Password dimenticata: che cosa c'è nel testo che la persona incolla, cioè l'indirizzo della pagina su cui l'ha portata
      il link dell'email (quando quella pagina non si carica) oppure il link stesso, non ancora aperto.
      { tipo: 'sessione', accesso, rinnovo }: l'accesso è lì dentro, con le sue due chiavi.
@@ -1216,7 +1342,8 @@ const G = (() => {
     return null;
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+    checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura } };
 })();
 </script>
@@ -1263,7 +1390,11 @@ const ICONE = {
   matita: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
   scudo: '<path d="M12 3.5l7 2.5v5.5c0 4.3-2.8 7.4-7 9-4.2-1.6-7-4.7-7-9V6z"/><path d="M9 12l2.2 2.2L15 10.3"/>',
   cerca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
-  aspetto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>'
+  aspetto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
+  invia: '<path d="M20.5 3.5L10 14M20.5 3.5l-6.3 17-4.2-6.5-6.5-4.2z"/>',
+  copia: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  condividi: '<path d="M12 15V4M8 7.5l4-4 4 4M7 11.5H5.5A1.5 1.5 0 0 0 4 13v6a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-6a1.5 1.5 0 0 0-1.5-1.5H17"/>',
+  telefono: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 17.8h3"/>'
 };
 const VISTE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['risposte', 'Risposte'], ['schedine', 'Schedine'], ['prezzi', 'Prezzi'], ['impostazioni', 'Impostazioni']];
 const SCHEDE = [['oggi', 'Oggi'], ['planning', 'Planning'], ['prenotazioni', 'Prenotazioni'], ['pulizie', 'Pulizie'], ['altro', 'Altro']];
@@ -1272,18 +1403,29 @@ const CHIAVE = 'gestionale-affitti-v1';
 const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, useGrouping: 'always' });
 const EUR2 = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
 
-const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '' };
+const S = { mode: 'avvio', dl: null, desk: null, install: 'unavailable', utente: '', d: { stato: {} }, pronto: {}, lento: false, errore: '', alg: { stato: {}, letto: false } };
 COLL.forEach(c => { S.d[c] = {}; });
 let T = { comuni: [], stati: [], documenti: [], luoghi: [] };
-const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null } };
+const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: null, anima: true, tema: (() => { try { const t = localStorage.getItem('gestionale-tema'); return t === 'light' || t === 'auto' ? t : 'dark'; } catch (e) { return 'dark'; } })(), filtro: 'prossime', cerca: '', sch: { str: '', data: G.todayStr() }, conferma: '', prezzi: { giorni: 30, aperto: null, vista: 'consigliati' }, risp: { pren: '', str: '', msg: '', lingua: 'it', arg: ['benvenuto'], manL: false, manA: false, ritocco: null },
+  /* Check-in online e invio alla Polizia: la lingua dell'invito, l'esito dell'ultimo invio, e per Alloggiati Web quello che si sta scrivendo (mai salvato qui). */
+  ck: { lingua: 'it', esito: null, inCorso: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
-let draft = null, draftAperti = new Set(), raf = 0, inSospeso = false, premuto = 0;
+let draft = null, draftBase = null, draftAperti = new Set(), raf = 0, inSospeso = false, premuto = 0;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clona = o => JSON.parse(JSON.stringify(o));
+/* Due valori dicono la stessa cosa? L'ordine delle voci non conta (il database le riordina) e una voce assente vale come vuota. */
+function stesso(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => stesso(x, b[i]));
+  const ka = Object.keys(a).filter(k => a[k] != null), kb = Object.keys(b).filter(k => b[k] != null);
+  return ka.length === kb.length && ka.every(k => stesso(a[k], b[k]));
+}
 const icona = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONE[k] || ''}</svg>`;
 const arr = c => Object.entries(S.d[c]).map(([id, v]) => ({ ...v, id }));
 const perNome = (a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'it');
@@ -1330,6 +1472,8 @@ function applica(c, id, v) {
   if (v == null) delete o[id]; else o[id] = v;
   S.d[c] = o;
   if (c === 'tabelle') ricostruisciT();
+  /* Se è la prenotazione aperta nella scheda, la scheda si allinea (vedi allineaDraft). */
+  if (c === 'prenotazioni' && v != null && draft && draft.id === id) allineaDraft(v);
 }
 /* Legge l'archivio. Le tabelle dei codici pesano e non cambiano quasi mai: si scaricano solo all'apertura.
    Il database consegna al massimo un certo numero di righe per volta: si legge a pagine finché ci sono tutte. */
@@ -1360,6 +1504,7 @@ function caricaTutto(conTabelle) {
       righe.forEach(r => { (d[r.coll] = d[r.coll] || {})[r.id] = r.data; });
       S.d = d; COLL.forEach(c => { S.pronto[c] = true; }); S.errore = ''; S.lento = false;
       ricostruisciT(); chiediRender();
+      if (draft && draft.id && S.d.prenotazioni[draft.id]) allineaDraft(S.d.prenotazioni[draft.id]);
       return true;
     } finally {
       caricamento = null;
@@ -1385,6 +1530,15 @@ function ascolta() {
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); } });
   window.addEventListener('online', () => { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); });
+}
+/* Rilegge una sola scheda dal database. Serve subito prima di salvare una prenotazione aperta da un po':
+   se nel frattempo è cambiata (per esempio gli ospiti hanno compilato il check-in online), non le si scrive sopra. */
+async function rileggi(c, id) {
+  if (S.mode !== 'cloud') return;
+  try {
+    const { data, error } = await sb.from('docs').select('coll,id,data').eq('coll', c).eq('id', id).limit(1);
+    if (!error && data && data[0] && !stesso(data[0].data, (S.d[c] || {})[id])) { applica(c, id, data[0].data); chiediRender(); }
+  } catch (e) { /* senza rete il salvataggio che segue lo dirà */ }
 }
 function nuovoId() { return 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function erroreScrittura() { return 'Non sono riuscito a salvare. Controlla la connessione e riprova.'; }
@@ -1455,6 +1609,7 @@ async function entra() {
     S.mode = 'cloud'; ui.accesso = 'entra'; $('#accesso').hidden = true;
     await caricaTutto(true); ascolta();
     render();
+    leggiAlloggiati();
   } finally { entrando = false; }
 }
 let reteInAscolto = false;
@@ -1510,7 +1665,7 @@ async function suAccesso(azione) {
     $('#acc-pass').value = ''; ui.accesso = 'entra'; toast('Password cambiata.'); entra();
   }
 }
-async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
+async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
 
 /* ----- Booking e Airbnb: i calendari li legge il server ogni 15 minuti, anche con tutti i dispositivi spenti ----- */
 const SYNC = { inCorso: false };
@@ -1570,7 +1725,7 @@ async function avvia() {
   sb.auth.onAuthStateChange((ev, sess) => {
     if (ev === 'PASSWORD_RECOVERY') { if (sess && sess.user) S.utente = sess.user.email; if (S.mode !== 'cloud') mostraAccesso('', 'nuova'); else { ui.accesso = 'nuova'; S.mode = 'accesso'; mostraAccesso('', 'nuova'); } return; }
     if (ev === 'SIGNED_IN' && sess && S.mode === 'accesso' && ui.accesso !== 'nuova' && !ui.recupero) { S.utente = sess.user.email; setTimeout(entra, 0); }
-    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); render(); }
+    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); render(); }
   });
   const { data } = await sb.auth.getSession();
   if (data && data.session) { S.utente = data.session.user.email; if (recupero) mostraAccesso('', 'nuova'); else entra(); }
@@ -1649,7 +1804,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 11';
+const VERSIONE = 'Versione 12';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -1678,9 +1833,10 @@ function render() {
 
 function statoSch(p) {
   if (p.schedineInviate) return { k: 'ok', t: 'Schedine inviate' };
-  const osp = p.ospiti || [], att = persone(p) || 1, cod = codItalia();
+  const osp = p.ospiti || [], att = persone(p) || 1, cod = codItalia(), ck = G.checkin.stato(p).k;
   const tutteOk = osp.length > 0 && osp.every(o => G.schedinaRiga(o, p.arrivo, notti(p), cod).ok);
-  if (osp.length >= att && tutteOk) return { k: 'warn', t: 'Schedine pronte, da inviare' };
+  if (osp.length >= att && tutteOk) return { k: 'warn', t: ck === 'compilato' || ck === 'controllato' ? 'Compilate dagli ospiti, da inviare' : 'Schedine pronte, da inviare' };
+  if (ck === 'attesa' && !osp.length) return { k: 'bad', t: 'In attesa del check-in online' };
   return { k: 'bad', t: 'Schedine: ' + osp.length + ' di ' + att + ' ospiti' + (osp.length && !tutteOk ? ', dati incompleti' : '') };
 }
 function rigaPren(p, extra) {
@@ -1761,8 +1917,8 @@ function graficoOcc(giorni, valori, tot) {
     <div class="graf-x">${etich}</div></div>`;
 }
 function rigaArrivo(p, oggi) {
-  const tra = G.diffDays(oggi, p.arrivo), dc = p.sync && p.sync.daCompletare;
-  return `<button class="arr" data-act="apri" data-id="${esc(p.id)}">${avatar(p)}<span class="arr-chi"><b>${esc(nomeP(p))}</b><small>${dc ? '<span class="da-c">Da completare</span>, ' : ''}${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}</small></span><span class="arr-q"><b>${esc(dataBreve(p.arrivo))}</b><small>${tra === 1 ? 'domani' : 'tra ' + tra + ' giorni'}</small></span></button>`;
+  const tra = G.diffDays(oggi, p.arrivo), dc = p.sync && p.sync.daCompletare, ck = { compilato: ', check-in compilato', attesa: ', check-in in attesa' }[G.checkin.stato(p).k] || '';
+  return `<button class="arr" data-act="apri" data-id="${esc(p.id)}">${avatar(p)}<span class="arr-chi"><b>${esc(nomeP(p))}</b><small>${dc ? '<span class="da-c">Da completare</span>, ' : ''}${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}${ck}</small></span><span class="arr-q"><b>${esc(dataBreve(p.arrivo))}</b><small>${tra === 1 ? 'domani' : 'tra ' + tra + ' giorni'}</small></span></button>`;
 }
 function vOggi() {
   nSfum = 0;
@@ -1943,38 +2099,46 @@ function schedineDati(strId, data) {
   return { pren, righe, problemi, pronte };
 }
 function vSchedine() {
-  const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), strutture = struttureOrd(), im = imp();
+  const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), strutture = struttureOrd(), im = imp(), cod = codItalia(), nube = S.mode === 'cloud';
   if (!S.d.strutture[ui.sch.str] && strutture.length) ui.sch.str = strutture[0].id;
   const sospese = prenAttive().filter(p => !p.schedineInviate && p.arrivo <= oggi && p.arrivo >= G.addDays(oggi, -7)).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
   const dati = ui.sch.str ? schedineDati(ui.sch.str, ui.sch.data) : { pren: [], righe: [], problemi: [], pronte: [] };
   const righello = Array.from({ length: 168 }, (_, i) => (i + 1) % 10 === 0 ? String(((i + 1) / 10) % 10) : '·').join('');
   const scad = p => p.arrivo === oggi ? pill('Entro domani') : p.arrivo === ieri ? pill('Scade oggi', 'warn') : pill('In ritardo', 'bad');
-  const tabOk = T.comuni.length && T.stati.length && T.documenti.length, pronte = sospese.filter(p => statoSch(p).k === 'warn').length;
+  const tabOk = T.comuni.length && T.stati.length && T.documenti.length;
+  const pronta = p => !G.schedinePren(p, cod).problemi.length, pronte = sospese.filter(pronta).length;
+  const collegato = nube && Object.keys(S.alg.stato).length > 0;
+  /* Gli arrivi dei prossimi giorni: a quanti è già stato preparato il link per il check-in online. */
+  const prossimi = prenAttive().filter(p => !p.schedineInviate && p.arrivo >= oggi && p.arrivo <= G.addDays(oggi, 7) && !G.chiusura(p)), conLink = prossimi.filter(p => G.checkin.stato(p).k !== 'nessuno').length;
   const passi = [
-    { t: 'Carica le tabelle dei codici', s: tabOk ? 'Fatto, vale per sempre' : 'Dal portale Alloggiati Web', ok: !!tabOk },
-    { t: 'Inserisci gli ospiti', s: sospese.length ? `${pronte} di ${sospese.length} prenotazioni pronte` : 'Nessun arrivo in attesa', ok: sospese.length > 0 && pronte === sospese.length },
-    { t: 'Scarica il file', s: 'Lo prepara il gestionale', ok: false },
-    { t: 'Caricalo sul portale', s: 'Nella sezione Invio File', ok: false }
-  ], ora = !tabOk ? 0 : !sospese.length ? -1 : pronte < sospese.length ? 1 : 2;
+    { t: 'Collega Alloggiati Web', s: collegato ? 'Fatto, vale per sempre' : 'Una volta sola, nelle Impostazioni', ok: collegato },
+    { t: 'Manda il link agli ospiti', s: prossimi.length ? `${conLink} di ${prossimi.length} arrivi dei prossimi 7 giorni` : 'Scrivono loro i dati, dal telefono', ok: prossimi.length > 0 && conLink === prossimi.length },
+    { t: 'All\'arrivo guarda i documenti', s: sospese.length ? `${pronte} di ${sospese.length} prenotazioni pronte` : 'Nessun arrivo in attesa', ok: sospese.length > 0 && pronte === sospese.length },
+    { t: 'Invia alla Polizia', s: 'Con un tocco, entro 24 ore dall\'arrivo', ok: false }
+  ], ora = !collegato ? 0 : prossimi.length && conLink < prossimi.length ? 1 : !sospese.length ? -1 : pronte < sospese.length ? 2 : 3;
+  const azione = p => { const inCorso = ui.ck.inCorso === p.id; return pronta(p) && nube ? `<button class="btn sm primary" data-act="alg-invia" data-id="${esc(p.id)}"${inCorso ? ' disabled' : ''}>${inCorso ? 'Invio in corso…' : 'Invia alla Polizia'}</button>` : `<button class="btn sm" data-act="apri" data-id="${esc(p.id)}">${pronta(p) ? 'Apri' : 'Completa'}</button>`; };
+  const e = ui.ck.esito, nomeE = e && S.d.prenotazioni[e.id] ? nomeP(S.d.prenotazioni[e.id]) + ': ' : '';
   return { t: 'Schedine', s: 'Alloggiati Web: ' + (sospese.length ? plur(sospese.length, 'arrivo ancora da comunicare', 'arrivi ancora da comunicare') : 'nessun arrivo da comunicare'),
     h: `<div class="passi">${passi.map((p, i) => `<div class="passo${p.ok ? ' fatto' : ''}${i === ora ? ' ora' : ''}"><span class="n">${p.ok ? icona('check') : i + 1}</span><span><b>${p.t}</b><small>${p.s}</small></span></div>`).join('')}</div>
+  ${tabOk ? '' : `<div class="avviso">${icona('allerta')}<span>Mancano le tabelle dei codici della Polizia: senza, le schedine non si possono preparare. Caricale dal riquadro in fondo a questa pagina.</span></div>`}
   ${card({ ico: 'schedine', tono: sospese.length ? 'bad' : 'ok', t: 'Da inviare', s: 'Entro 24 ore dall\'arrivo. Qui trovi gli arrivi degli ultimi 7 giorni', flush: true,
-    h: sospese.length ? `<div class="righe">${sospese.map(p => rigaPren(p, pill(statoSch(p).t, statoSch(p).k) + scad(p) + `<span class="muted small num">${G.itDate(p.arrivo)}</span><button class="btn sm" data-act="sch-inviata" data-id="${esc(p.id)}">Segna inviata</button>`)).join('')}</div>` : vuotoG('check', 'Nessuna schedina in sospeso', 'Quando arriva un ospite, la sua prenotazione compare qui.') })}
-  ${card({ ico: 'download', t: 'Prepara il file da caricare sul portale', s: 'Un file per struttura e per giorno di arrivo', h: `
+    h: (e ? `<div class="card-b">${esitoInvioHtml({ ...e, testo: nomeE + e.testo })}</div>` : '')
+      + (sospese.length ? `<div class="righe">${sospese.map(p => rigaPren(p, pill(statoSch(p).t, statoSch(p).k) + scad(p) + `<span class="muted small num">${G.itDate(p.arrivo)}</span>` + azione(p) + `<button class="btn sm" data-act="sch-inviata" data-id="${esc(p.id)}">Segna inviata</button>`)).join('')}</div>` : vuotoG('check', 'Nessuna schedina in sospeso', 'Quando arriva un ospite, la sua prenotazione compare qui.')),
+    f: 'Invia alla Polizia manda le schedine ad Alloggiati Web senza entrare nel portale: premilo dopo aver visto i documenti. Segna inviata serve solo se le hai già caricate tu sul portale.' })}
+  ${card({ ico: 'download', tono: 'neutro', t: 'Oppure prepara il file da caricare a mano', s: 'Se preferisci entrare tu nel portale: un file per struttura e per giorno di arrivo', h: `
     <div class="grid" style="max-width:540px"><div class="f"><label for="sch-str">Struttura</label><select id="sch-str">${strutture.map(s => `<option value="${esc(s.id)}"${s.id === ui.sch.str ? ' selected' : ''}>${esc(s.nome)}</option>`).join('')}</select></div>
     <div class="f"><label for="sch-data">Data di arrivo</label><input id="sch-data" type="date" value="${esc(ui.sch.data)}"></div></div>
     <p class="small">${dati.pren.length === 1 ? '1 prenotazione arriva' : dati.pren.length + ' prenotazioni arrivano'} in questa data. Pronte per il file: <b>${dati.pronte.length}</b>, per un totale di <b>${plur(dati.righe.length, 'riga', 'righe')}</b>.
       ${ui.sch.data < ieri ? '<br><span class="muted">Il portale accetta solo arrivi di oggi o di ieri: per questa data il file verrà rifiutato.</span>' : ''}</p>
     ${dati.problemi.length ? `<div><b class="small">Da completare prima dell'invio</b><ul class="lista">${dati.problemi.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${dati.righe.length ? `<pre class="sch-pre" aria-label="Anteprima del file, 168 caratteri per riga"><span class="righello">${righello}</span>\n${esc(dati.righe.join('\n'))}</pre>
-    <div class="tools">${S.dl ? `<button class="btn primary" data-act="sch-scarica">${icona('download')}Scarica il file .txt</button>` : ''}<button class="btn" data-act="sch-copia">Copia il testo</button><button class="btn" data-act="sch-segna">Segna come inviate (${dati.pronte.length})</button></div>
-    <label class="check small"><input type="checkbox" data-edit="impostazioni:generale:cancellaDoc" ${im.cancellaDoc ? 'checked' : ''}> Dopo l'invio cancella i numeri dei documenti dal gestionale</label>` : ''}`,
-    f: 'Il gestionale prepara il file. L\'invio lo fai tu sul portale Alloggiati Web, nella sezione Invio File: il portale controlla il file e mostra gli errori prima di confermare.' })}
-  ${card({ ico: 'scudo', tono: tabOk ? 'ok' : 'warn', t: 'Tabelle dei codici', s: tabOk ? 'Caricate' : 'Servono per creare il file, si caricano una volta sola', az: `<div class="tools">${pill('Comuni ' + T.comuni.length, T.comuni.length ? 'ok' : 'bad')}${pill('Stati ' + T.stati.length, T.stati.length ? 'ok' : 'bad')}${pill('Documenti ' + T.documenti.length, T.documenti.length ? 'ok' : 'bad')}</div>`, h: `
+    <div class="tools">${S.dl ? `<button class="btn primary" data-act="sch-scarica">${icona('download')}Scarica il file .txt</button>` : ''}<button class="btn" data-act="sch-copia">Copia il testo</button><button class="btn" data-act="sch-segna">Segna come inviate (${dati.pronte.length})</button></div>` : ''}
+    <label class="check small"><input type="checkbox" data-edit="impostazioni:generale:cancellaDoc" ${im.cancellaDoc ? 'checked' : ''}> Dopo l'invio cancella i numeri dei documenti dal gestionale</label>`,
+    f: 'Il file si carica sul portale Alloggiati Web, nella sezione Invio File: il portale lo controlla e mostra gli errori prima di confermare.' })}
+  ${card({ ico: 'scudo', tono: tabOk ? 'ok' : 'warn', t: 'Tabelle dei codici', s: tabOk ? 'Caricate' : 'Servono per preparare le schedine, si caricano una volta sola', az: `<div class="tools">${pill('Comuni ' + T.comuni.length, T.comuni.length ? 'ok' : 'bad')}${pill('Stati ' + T.stati.length, T.stati.length ? 'ok' : 'bad')}${pill('Documenti ' + T.documenti.length, T.documenti.length ? 'ok' : 'bad')}</div>`, h: `
     <p class="muted small">Sul portale ogni comune, stato e tipo di documento ha un codice. Scarica le tre tabelle dal portale, nell'area di supporto tecnico, e caricale qui anche tutte insieme.</p>
     <div class="f" style="max-width:420px"><label for="tab-file">File delle tabelle, .csv o .txt</label><input id="tab-file" type="file" multiple accept=".csv,.txt,text/csv,text/plain"></div>` })}` };
 }
-
 /* ----- Prezzi ----- */
 const PZ_GIORNI = [14, 30, 60, 90];
 const prezziSenzaRegole = im => !(im.mesi || []).some(Number) && !['weekendPerc', 'anticipoPerc', 'ultimoSconto', 'occPerc', 'livello'].some(k => Number(im[k]));
@@ -2124,6 +2288,7 @@ function vImpostazioni() {
   const strutture = struttureOrd(), unita = unitaOrd(), im = imp(), P = arr('prenotazioni');
   return { t: 'Impostazioni', s: 'Portali, strutture, camere, tassa di soggiorno',
     h: `${syncHtml()}
+  ${alloggiatiHtml()}
   ${card({ ico: 'casa', t: 'Strutture', s: 'Ogni struttura ha la sua tassa di soggiorno', flush: true, h: `<div class="scroll-x"><table class="tbl"><thead><tr><th>Nome</th><th class="r">Tassa di soggiorno, € a persona a notte</th><th></th></tr></thead><tbody>
     ${strutture.map(s => `<tr><td><input class="largo" aria-label="Nome struttura" data-edit="strutture:${esc(s.id)}:nome" value="${esc(s.nome)}"></td><td class="r stretta"><input type="number" min="0" step="0.1" inputmode="decimal" aria-label="Tassa di soggiorno ${esc(s.nome)}" data-edit="strutture:${esc(s.id)}:tassa" data-type="num" value="${Number(s.tassa) || ''}" placeholder="0"></td>
       <td class="r">${unita.some(u => u.strutturaId === s.id) ? '<span class="muted small">ha unità</span>' : `<button class="btn sm danger" data-act="elimina" data-coll="strutture" data-id="${esc(s.id)}">Elimina</button>`}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna struttura.</td></tr>'}</tbody></table></div>
@@ -2224,9 +2389,201 @@ function vRisposte() {
       ${scelta('colazione', 'Colazione', [['inclusa', 'Compresa'], ['no', 'Non compresa']])}
       ${scelta('tassaPagamento', 'Tassa: Booking e dirette', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
       ${scelta('tassaAirbnb', 'Tassa: Airbnb', [['struttura', 'In struttura'], ['compresa', 'Già compresa']])}
+      <div class="f doppia"><label for="ri-privacyTitolare">Chi tratta i dati degli ospiti (per la privacy del check-in online)</label><input id="ri-privacyTitolare" ${ed('privacyTitolare')} placeholder="Nome e cognome o ragione sociale" value="${esc(info.privacyTitolare || '')}"></div>
+      ${campo('privacyEmail', 'Email per le richieste sulla privacy', 'type="email" inputmode="email" autocapitalize="none" placeholder="nome@esempio.it"')}
     </div>
     <div class="spunte">${spunta('bagagli', 'Teniamo i bagagli prima del check-in e dopo il check-out')}${spunta('ztl', 'Siamo in zona a traffico limitato')}${spunta('documentiFoto', 'Chiediamo una foto dei documenti prima dell\'arrivo')}</div>
     <div class="f"><label for="ri-altro">Altro da sapere</label><textarea id="ri-altro" rows="3" ${ed('altro')} placeholder="Per esempio piano, ascensore, culla, animali. Serve alla risposta su misura.">${esc(info.altro || '')}</textarea></div>` })}` };
+}
+/* ----- Check-in online e invio alla Polizia -----
+   Gli ospiti scrivono da soli i propri dati da una pagina pubblica (checkin.html), che si apre solo con il link della prenotazione.
+   All'arrivo chi accoglie guarda i documenti e con un tocco invia le schedine ad Alloggiati Web, attraverso la funzione "alloggiati" del server.
+   Utente, password e chiave del portale si scrivono nelle Impostazioni e finiscono cifrati nel database: da lì l'app non li rilegge mai,
+   li usa solo il server al momento dell'invio. */
+
+/* Il codice del link: 32 caratteri a caso, senza quelli che si confondono (0 e O, 1 e l). Chi non lo ha non può indovinarlo. */
+function nuovoCodice() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', out = [];
+  while (out.length < 32) { const b = new Uint8Array(48); crypto.getRandomValues(b); for (const x of b) if (x < 228 && out.length < 32) out.push(abc[x % 57]); }
+  return out.join('');
+}
+const linkCheckin = codice => new URL('checkin.html', location.href).href.split('#')[0] + '#' + codice;
+/* La lingua in cui scrivere all'ospite: quella in cui ha compilato, altrimenti la si indovina dal prefisso del telefono. */
+function linguaOspite(p) {
+  const gia = p.checkin && p.checkin.lingua;
+  if (gia && G.risposte.LINGUE.some(x => x[0] === gia)) return gia;
+  const tel = String(p.telefono || '').replace(/[\s().\-]/g, '').replace(/^00/, '+');
+  if (!tel.startsWith('+')) return 'it';
+  const pref = [['+39', 'it'], ['+49', 'de'], ['+43', 'de'], ['+41', 'de'], ['+33', 'fr'], ['+32', 'fr'], ['+34', 'es'], ['+52', 'es'], ['+54', 'es'], ['+57', 'es']].find(x => tel.startsWith(x[0]));
+  return pref ? pref[1] : 'en';
+}
+function ckMessaggio(p) {
+  const u = S.d.unita[p.unitaId] || {}, s = S.d.strutture[u.strutturaId] || {};
+  return G.checkin.invito(ui.ck.lingua, { pren: p, unita: u.nome || '', struttura: s.nome || '', tassa: s.tassa, tassaMaxNotti: imp().tassaMaxNotti, info: infoOspiti(u.strutturaId || '') }, linkCheckin(p.checkin.codice));
+}
+const quandoBreve = v => { const d = new Date(v); return v && !isNaN(d) ? oraBreve(v) : ''; };
+
+/* Nella scheda della prenotazione: il link da mandare agli ospiti e a che punto sono. */
+function checkinHtml() {
+  const b = draft, st = G.checkin.stato(b);
+  if (b.stato === 'cancellata') return '<p class="muted small">La prenotazione è cancellata: il check-in online non serve.</p>';
+  if (G.chiusura(b)) return '<p class="muted small">È una data chiusa, non una prenotazione: il check-in online non serve.</p>';
+  if (!b.id) return '<p class="muted small">Salva la prenotazione: poi qui trovi il link da mandare agli ospiti, che scrivono da soli i propri dati dal telefono.</p>';
+  if (st.k === 'nessuno') return `<p class="small">Gli ospiti scrivono da soli i propri dati, dal telefono, prima di arrivare. All'arrivo tu guardi i documenti e invii alla Polizia con un tocco.</p>
+    <div class="tools"><button type="button" class="btn" data-act="ck-crea">${icona('link')}Crea il link per gli ospiti</button></div>`;
+  if (st.k === 'inviato' || st.k === 'controllato') return `<div class="tools">${pill(st.k === 'inviato' ? 'Schedine inviate' : 'Documenti controllati', 'ok')}<span class="muted small">Il link è chiuso: gli ospiti non possono più cambiare i dati.</span></div>`;
+  const quando = st.k === 'compilato' ? quandoBreve(st.quando) : '';
+  return `<div class="tools">${st.k === 'compilato' ? pill('Compilato: ' + plur(st.n, 'ospite', 'ospiti'), 'ok') : pill('In attesa degli ospiti', 'warn')}${quando ? `<span class="muted small">${esc(quando)}</span>` : ''}</div>
+    <div class="f"><label for="ck-link">Link da mandare agli ospiti</label><div class="ck-link"><input id="ck-link" readonly value="${esc(linkCheckin(b.checkin.codice))}"><button type="button" class="btn" data-act="ck-copia-link">${icona('copia')}Copia</button></div></div>
+    <div class="f"><label id="ck-l-et">Messaggio già pronto, nella lingua dell'ospite</label><div class="chips" role="group" aria-labelledby="ck-l-et">${G.risposte.LINGUE.map(([v, l]) => `<button type="button" class="chip" data-act="ck-lingua" data-v="${v}" aria-pressed="${v === ui.ck.lingua}">${esc(l)}</button>`).join('')}</div>
+      <textarea id="ck-msg" rows="7" readonly aria-label="Messaggio di invito al check-in online">${esc(ckMessaggio(b))}</textarea></div>
+    <div class="tools"><button type="button" class="btn primary" data-act="ck-copia-msg">${icona('copia')}Copia il messaggio</button>${navigator.share ? `<button type="button" class="btn" data-act="ck-condividi">${icona('condividi')}Condividi</button>` : ''}<span class="spazio"></span><button type="button" class="testo-link" data-act="ck-rinnova">Crea un link nuovo</button></div>
+    <p class="muted small">Incollalo nella chat di Booking o di Airbnb, in un'email o su WhatsApp. ${st.k === 'compilato' ? 'Se gli ospiti compilano di nuovo, i dati nuovi prendono il posto dei vecchi.' : 'Quando gli ospiti compilano, i loro dati compaiono qui sotto da soli.'}</p>`;
+}
+const esitoInvioHtml = e => `<div class="avviso ${e.ok ? 'ok' : 'bad'}">${icona(e.ok ? 'check' : 'allerta')}<span>${esc(e.testo)}${e.dettaglio && e.dettaglio.length ? `<ul class="lista">${e.dettaglio.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</span></div>`;
+/* Nella scheda della prenotazione: le schedine sono pronte? Il pulsante che le manda alla Polizia. */
+function invioHtml() {
+  const b = draft, oggi = G.todayStr(), ieri = G.addDays(oggi, -1), a = b.alloggiati;
+  if (b.stato === 'cancellata') return '<p class="muted small">Prenotazione cancellata: non c\'è niente da inviare.</p>';
+  if (G.chiusura(b) && !(b.ospiti || []).length) return '<p class="muted small">È una data chiusa: non c\'è niente da inviare.</p>';
+  if (b.schedineInviate) return `<div class="tools">${pill('Inviate alla Polizia', 'ok')}<span class="muted small">${a && a.esito === 'ok' ? 'Con Alloggiati Web' + (quandoBreve(a.inviato) ? ', ' + esc(quandoBreve(a.inviato)) : '') + ', ' + plur(Number(a.righe) || 0, 'schedina', 'schedine') : 'Segnate a mano' + (quandoBreve(b.schedineInviate) ? ', ' + esc(quandoBreve(b.schedineInviate)) : '')}</span></div>`;
+  const s = G.schedinePren(b, codItalia()), e = ui.ck.esito && ui.ck.esito.id === b.id ? ui.ck.esito : null, sid = (S.d.unita[b.unitaId] || {}).strutturaId || '', inCorso = ui.ck.inCorso === b.id;
+  let h = '';
+  if (a && a.esito === 'parziale') h += `<div class="avviso bad">${icona('allerta')}<span>Il portale ha registrato solo ${Number(a.valide) || 0} schedine su ${Number(a.righe) || 0}. Guarda sul portale Alloggiati Web quali mancano prima di inviare di nuovo.</span></div>`;
+  if (e) h += esitoInvioHtml(e);
+  h += s.problemi.length ? `<div><b class="small">Da completare prima dell'invio</b><ul class="lista">${s.problemi.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`
+    : `<div class="tools">${pill(plur(s.righe.length, 'schedina pronta', 'schedine pronte'), 'ok')}</div>`;
+  if (!b.id) return h + '<p class="muted small">Salva la prenotazione per poter inviare.</p>';
+  if (S.mode !== 'cloud') return h + '<p class="muted small">L\'invio alla Polizia da qui funziona dopo l\'accesso.</p>';
+  if (S.alg.letto && !S.alg.stato[sid]) return h + `<p class="small">Per inviare da qui con un tocco, collega una volta Alloggiati Web.</p><div class="tools"><button type="button" class="btn" data-act="vai-alloggiati">${icona('chiave')}Collega Alloggiati Web</button></div>`;
+  if (b.arrivo > oggi) return h + `<p class="muted small">Si inviano dal giorno dell'arrivo (${esc(dataBreve(b.arrivo))}), dopo aver visto i documenti dal vivo: lo chiede la legge, e il portale accetta solo gli arrivi di oggi e di ieri.</p>`;
+  return h + (b.arrivo < ieri ? '<p class="small">L\'arrivo è di più di un giorno fa: di solito il portale non lo accetta più. Puoi provare: se lo rifiuta non viene registrato niente.</p>' : '')
+    + `<div class="tools"><button type="button" class="btn primary" data-act="ck-invia"${s.problemi.length || inCorso ? ' disabled' : ''}>${icona('invia')}${inCorso ? 'Invio in corso…' : 'Documenti visti: invia alla Polizia'}</button></div>
+    <p class="muted small">Premi dopo aver guardato i documenti degli ospiti. Il portale controlla tutto prima di registrare: se trova un errore non registra niente e te lo dico qui.</p>`;
+}
+function aggiornaInvio() { const el = $('#dlg-invio'); if (el && draft) el.innerHTML = invioHtml(); }
+function aggiornaBlocchi() { const el = $('#dlg-checkin'); if (el && draft) el.innerHTML = checkinHtml(); aggiornaInvio(); }
+
+/* Che cosa ha risposto il server, in parole semplici. n è il numero di schedine mandate. */
+function testoAlloggiati(r, n) {
+  const t = r && r.testo ? ': ' + String(r.testo).replace(/[.\s]+$/, '') : '';
+  switch (r && r.motivo) {
+    case 'non-collegata': return 'Alloggiati Web non è ancora collegato per questa struttura: collegalo nelle Impostazioni.';
+    case 'accesso': return 'Alloggiati Web non ha accettato l\'accesso' + t + '. Controlla utente, password e chiave nelle Impostazioni.';
+    case 'righe': return 'Il portale ha trovato degli errori e non ha registrato niente. Correggi i dati e riprova.';
+    case 'servizio': return r.daVerificare ? 'L\'invio è partito ma il portale non ha confermato' + t + '. Prima di riprovare guarda sul portale Alloggiati Web se le schedine ci sono già.'
+      : 'Il portale della Polizia ha risposto con un errore' + t + '. Non è stato registrato niente: riprova tra poco.';
+    case 'rete': return 'Il portale della Polizia non risponde. Non è stato registrato niente: riprova tra poco.';
+    case 'parziale': return 'Il portale ha registrato solo ' + (Number(r.valide) || 0) + ' schedine su ' + n + '. Guarda sul portale Alloggiati Web quali mancano.';
+    case 'gia-inviata': return 'Queste schedine risultano già inviate.';
+    case 'cancellata': return 'La prenotazione è cancellata: non c\'è niente da inviare.';
+    case 'prenotazione': return 'Non trovo più questa prenotazione.';
+    case 'appartamento': return 'Per questa unità manca il numero dell\'appartamento su Alloggiati Web: scrivilo nelle Impostazioni.';
+    case 'righe-non-valide': return 'I dati degli ospiti non sono completi.';
+    case 'struttura': return 'Questa unità non è assegnata a una struttura.';
+    case 'non-autorizzato': return 'L\'accesso al gestionale è scaduto: esci e rientra.';
+    default: return 'Non riesco a raggiungere il server. Controlla la connessione e riprova.';
+  }
+}
+/* Chiama la funzione del server. Risponde sempre con un oggetto che ha ok vero o falso. */
+async function chiamaAlloggiati(corpo) {
+  try {
+    /* La funzione gira a Francoforte, accanto al database: da lì il portale della Polizia risponde. */
+    const { data, error } = await sb.functions.invoke('alloggiati', { body: corpo, region: 'eu-central-1' });
+    if (!error) return data && typeof data === 'object' ? data : { ok: false, motivo: 'server' };
+    /* Quando il server rifiuta, il motivo sta nella risposta. */
+    try { const j = await error.context.json(); if (j && typeof j === 'object') return { motivo: 'server', ...j, ok: false }; } catch (e) { /* risposta non leggibile */ }
+  } catch (e) { /* rete assente */ }
+  return { ok: false, motivo: 'server' };
+}
+/* Invia alla Polizia le schedine di una prenotazione già salvata. Chi preme dichiara di aver visto i documenti:
+   da quel momento il link degli ospiti si chiude. Il server prima fa controllare tutto al portale, poi invia, poi segna la prenotazione. */
+async function inviaPolizia(id) {
+  const p = S.d.prenotazioni[id], esito = (ok, testo, dettaglio) => ({ id, ok, testo, dettaglio: dettaglio || [] });
+  if (!p) return esito(false, 'Non trovo più questa prenotazione.');
+  if (p.schedineInviate) return esito(false, 'Queste schedine risultano già inviate.');
+  if (S.mode !== 'cloud') return esito(false, 'L\'invio alla Polizia funziona dopo l\'accesso.');
+  const u = S.d.unita[p.unitaId] || {}, s = G.schedinePren(p, codItalia());
+  if (s.problemi.length) return esito(false, 'Mancano dei dati.', s.problemi);
+  if (p.checkin && G.checkin.codice(p.checkin.codice) && !p.checkin.controllato && !await salva('prenotazioni', id, { ...p, checkin: { ...p.checkin, controllato: new Date().toISOString() } })) return esito(false, 'Non sono riuscito a salvare. Controlla la connessione e riprova.');
+  const corpo = { a: 'invia', struttura: u.strutturaId || '', righe: s.righe, prenotazione: id };
+  if (Number(u.alloggiatiId) > 0) corpo.idAppartamento = Number(u.alloggiatiId);
+  const r = await chiamaAlloggiati(corpo);
+  await caricaTutto(false);
+  if (r.ok) return esito(true, plur(s.righe.length, 'schedina inviata', 'schedine inviate') + ' alla Polizia.');
+  /* Gli errori del portale arrivano riga per riga, nello stesso ordine: il nome si legge dalla riga (cognome e nome hanno posto fisso). */
+  const righe = Array.isArray(r.dettaglio) ? r.dettaglio.map((d, i) => d && !d.ok && s.righe[i] ? (s.righe[i].slice(14, 64).trim() + ' ' + s.righe[i].slice(64, 94).trim()).trim() + ': ' + (d.testo || 'riga non accettata') : '').filter(Boolean) : [];
+  return esito(false, testoAlloggiati(r, s.righe.length), righe);
+}
+
+/* ----- Impostazioni: collegare Alloggiati Web, una struttura alla volta ----- */
+async function leggiAlloggiati() {
+  if (S.mode !== 'cloud') return;
+  try { const { data, error } = await sb.rpc('alloggiati_stato'); if (!error && data && typeof data === 'object') { S.alg.stato = data; S.alg.letto = true; } } catch (e) { /* si riprova alla prossima apertura */ }
+  chiediRender();
+}
+function alloggiatiHtml() {
+  const strutture = struttureOrd(), unita = unitaOrd(), collegate = strutture.filter(s => S.alg.stato[s.id]).length;
+  if (S.mode !== 'cloud') return `<div id="alloggiati">${card({ ico: 'scudo', tono: 'neutro', t: 'Alloggiati Web', s: 'Per inviare le schedine alla Polizia con un tocco', h: '<p class="muted small">Il collegamento con Alloggiati Web si imposta dopo l\'accesso.</p>' })}</div>`;
+  const blocco = s => {
+    const id = esc(s.id), st = S.alg.stato[s.id], bz = ui.alg.bozza[s.id] || {}, es = ui.alg.esito[s.id], tipo = bz.tipo || (st && st.tipo) || 'struttura', aperto = !st || ui.alg.aperto[s.id], inCorso = ui.alg.inCorso === s.id;
+    const us = unita.filter(u => u.strutturaId === s.id), app = ui.alg.app[s.id];
+    const campo = (k, etichetta, attr) => `<div class="f"><label for="alg-${k}-${id}">${etichetta}</label><input id="alg-${k}-${id}" data-alg="${k}" data-sid="${id}" value="${esc(bz[k] || '')}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${attr || ''}></div>`;
+    const modulo = `<div class="grid due">${campo('utente', 'Utente di Alloggiati Web')}${campo('password', 'Password di Alloggiati Web', 'type="password" readonly')}${campo('wskey', 'Chiave Web Service (WSKEY)', 'type="password" readonly')}
+        <div class="f"><label for="alg-tipo-${id}">Tipo di utenza</label><select id="alg-tipo-${id}" data-alg="tipo" data-sid="${id}"><option value="struttura"${tipo === 'struttura' ? ' selected' : ''}>Struttura: albergo, B&amp;B, affittacamere</option><option value="appartamenti"${tipo === 'appartamenti' ? ' selected' : ''}>Appartamenti: più alloggi con un solo accesso</option></select></div></div>
+      <div class="tools"><button class="btn primary" data-act="alg-salva" data-sid="${id}"${inCorso ? ' disabled' : ''}>${icona('scudo')}${inCorso ? 'Verifica in corso…' : 'Salva e verifica'}</button>${st ? `<button class="btn" data-act="alg-annulla" data-sid="${id}">Annulla</button>` : ''}</div>`;
+    const collegata = st ? `<p class="small">Collegata con l'utente <b>${esc(st.utente)}</b>${quandoBreve(st.salvato) ? ', dal ' + esc(quandoBreve(st.salvato)) : ''}.</p>
+      ${aperto ? '' : `<div class="tools"><button class="btn" data-act="alg-prova" data-sid="${id}"${inCorso ? ' disabled' : ''}>${icona('sync')}${inCorso ? 'Verifica in corso…' : 'Verifica il collegamento'}</button><button class="btn" data-act="alg-cambia" data-sid="${id}">Cambia credenziali</button><button class="btn danger" data-act="alg-togli" data-sid="${id}">Scollega</button></div>`}` : '';
+    const appartamenti = st && st.tipo === 'appartamenti' ? `<div class="alg-app"><b class="small">Numero di ogni alloggio sul portale</b>
+        ${us.map(u => `<div class="f"><label for="alg-n-${esc(u.id)}">${esc(u.nome)}</label><input id="alg-n-${esc(u.id)}" type="number" min="1" step="1" inputmode="numeric" data-edit="unita:${esc(u.id)}:alloggiatiId" data-type="num" value="${Number(u.alloggiatiId) || ''}" placeholder="Numero"></div>`).join('')}
+        <div class="tools"><button class="btn sm" data-act="alg-app" data-sid="${id}"${inCorso ? ' disabled' : ''}>Mostra gli alloggi registrati sul portale</button></div>
+        ${app ? (app.length ? `<ul class="lista">${app.map(x => `<li><b class="num">${x.id}</b> ${esc(x.nome)}</li>`).join('')}</ul>` : '<p class="muted small">Il portale non ha restituito nessun alloggio.</p>') : ''}</div>` : '';
+    return `<div class="alg-str"><div class="alg-t"><b>${esc(s.nome)}</b>${st ? pill('Collegata', 'ok') : pill('Da collegare', 'warn')}</div>${collegata}${es ? esitoInvioHtml(es) : ''}${aperto ? modulo : ''}${appartamenti}</div>`;
+  };
+  return `<div id="alloggiati">${card({ ico: 'scudo', tono: collegate ? 'ok' : 'warn', t: 'Alloggiati Web', s: 'Per inviare le schedine alla Polizia con un tocco, senza entrare nel portale', az: collegate ? pill(collegate === strutture.length ? 'Collegato' : collegate + ' di ' + strutture.length, 'ok') : pill('Da collegare', 'warn'), flush: true,
+    h: `<div class="card-b"><p class="small">Servono tre cose del portale Alloggiati Web: l'utente e la password con cui entri, e la chiave del servizio. La chiave si crea sul portale: entra, apri il menu con il tuo nome in alto a destra, scegli «Chiave Web Service» e premi «Genera Nuovo Codice».</p>
+      <p class="muted small">Li scrivi tu qui sotto. Restano cifrati nel database: dopo il salvataggio nessuno può più leggerli, nemmeno da questa pagina. Se cambi la password del portale, la chiave va generata di nuovo e riscritta qui.</p></div>
+      ${strutture.map(blocco).join('') || '<div class="card-b"><p class="muted small">Aggiungi prima una struttura.</p></div>'}`,
+    f: 'L\'invio parte solo quando lo chiedi tu, dalla prenotazione o dalla sezione Schedine, dopo aver visto i documenti. Il portale accetta gli arrivi di oggi e di ieri.' })}</div>`;
+}
+/* Quello che si scrive nei campi resta in memoria finché non si salva (la pagina può ridisegnarsi nel frattempo); non viene mai scritto altrove. */
+function algBozza(sid) {
+  const b = ui.alg.bozza[sid] || (ui.alg.bozza[sid] = {});
+  document.querySelectorAll('[data-alg]').forEach(el => { if (el.dataset.sid === sid) b[el.dataset.alg] = el.value; });
+  return b;
+}
+async function algProva(sid) {
+  ui.alg.inCorso = sid; render();
+  const r = await chiamaAlloggiati({ a: 'prova', struttura: sid });
+  ui.alg.inCorso = '';
+  ui.alg.esito[sid] = r.ok ? { ok: true, testo: 'Collegamento riuscito: il portale ha riconosciuto l\'utente ' + (r.utente || '') + '.' } : { ok: false, testo: testoAlloggiati(r, 0) };
+  render();
+}
+async function algSalva(sid) {
+  const b = algBozza(sid), utente = String(b.utente || '').trim(), password = String(b.password || '').trim(), wskey = String(b.wskey || '').trim(), tipo = b.tipo === 'appartamenti' ? 'appartamenti' : 'struttura';
+  if (!utente || !password || !wskey) { toast('Servono tutti e tre: utente, password e chiave.'); return; }
+  ui.alg.inCorso = sid; delete ui.alg.esito[sid]; render();
+  let ok = false;
+  try { const { data, error } = await sb.rpc('alloggiati_salva', { struttura: sid, utente, password, wskey, tipo }); ok = !error && data === true; } catch (e) { ok = false; }
+  if (!ok) { ui.alg.inCorso = ''; ui.alg.esito[sid] = { ok: false, testo: 'Non sono riuscito a salvare. Controlla la connessione e riprova.' }; render(); return; }
+  delete ui.alg.bozza[sid]; ui.alg.aperto[sid] = false;
+  await leggiAlloggiati();
+  await algProva(sid);
+}
+async function algTogli(sid) {
+  let ok = false;
+  try { const { data, error } = await sb.rpc('alloggiati_togli', { struttura: sid }); ok = !error && data === true; } catch (e) { ok = false; }
+  delete ui.alg.esito[sid]; delete ui.alg.app[sid];
+  if (!ok) toast('Non sono riuscito a scollegare. Riprova.'); else toast('Scollegata: le credenziali non sono più nel database.');
+  await leggiAlloggiati(); render();
+}
+async function algAppartamenti(sid) {
+  ui.alg.inCorso = sid; render();
+  const r = await chiamaAlloggiati({ a: 'appartamenti', struttura: sid });
+  ui.alg.inCorso = '';
+  if (r.ok && Array.isArray(r.appartamenti)) { ui.alg.app[sid] = r.appartamenti.map(x => ({ id: Number(x.id) || 0, nome: String(x.nome || '') })); delete ui.alg.esito[sid]; }
+  else ui.alg.esito[sid] = { ok: false, testo: testoAlloggiati(r, 0) };
+  render();
 }
 /* ----- Scheda prenotazione ----- */
 function apriPren(id, preset) {
@@ -2238,6 +2595,9 @@ function apriPren(id, preset) {
     draft = { id: '', unitaId: u, arrivo: a, partenza: G.addDays(a, 1), stato: 'confermata', canale: 'diretto', referente: '', telefono: '', email: '', adulti: 2, bambini: 0, totale: '', pagato: false, note: '', ospiti: [] };
   }
   if (!Array.isArray(draft.ospiti)) draft.ospiti = [];
+  /* Com'era la prenotazione quando la scheda si è aperta: serve a capire che cosa è stato cambiato qui e che cosa altrove (vedi allineaDraft). */
+  draftBase = draft.id ? clona(draft) : null;
+  ui.ck.lingua = linguaOspite(draft); ui.ck.esito = null;
   draftAperti = new Set(); ui.conferma = '';
   $('#dlg').innerHTML = dlgHtml();
   aggiornaCalcoli();
@@ -2245,7 +2605,29 @@ function apriPren(id, preset) {
   $('.dlg-b').scrollTop = 0;
   if (!draft.id || (draft.sync && draft.sync.daCompletare)) { const r = $('#b-ref'); r.focus(); r.select(); }
 }
-function chiudiDlg() { draft = null; if ($('#dlg').open) $('#dlg').close(); }
+function chiudiDlg() { draft = null; draftBase = null; if ($('#dlg').open) $('#dlg').close(); }
+/* Mentre la scheda è aperta, la stessa prenotazione può cambiare nell'archivio: gli ospiti compilano il check-in online, il server segna l'invio
+   alla Polizia, qualcuno la modifica da un altro dispositivo. I campi che qui non sono stati toccati prendono il valore nuovo; quelli che si
+   stanno scrivendo restano. Fanno eccezione gli ospiti appena compilati dal check-in online: vincono loro, perché sono i dati scritti dagli ospiti. */
+function allineaDraft(nuovo) {
+  if (!draft || !draftBase) return;
+  if (!Array.isArray(nuovo.ospiti)) nuovo = { ...nuovo, ospiti: [] };
+  const compilato = ((nuovo.checkin || {}).compilato || '') !== ((draftBase.checkin || {}).compilato || ''), cambiati = [];
+  for (const k of new Set(Object.keys(nuovo).concat(Object.keys(draftBase)))) {
+    if (k === 'id' || stesso(nuovo[k], draftBase[k])) continue;
+    if (!stesso(draft[k], draftBase[k]) && !(k === 'ospiti' && compilato)) continue;
+    if (stesso(draft[k], nuovo[k])) continue;
+    if (nuovo[k] === undefined) delete draft[k]; else draft[k] = clona(nuovo[k]);
+    cambiati.push(k);
+  }
+  draftBase = { ...clona(nuovo), id: draft.id };
+  if (!cambiati.length || !$('#dlg').open || !$('#dlg-form')) return;
+  if (!Array.isArray(draft.ospiti)) draft.ospiti = [];
+  if (cambiati.includes('ospiti')) { draftAperti = new Set(); $('#dlg-ospiti').innerHTML = ospitiHtml(); }
+  for (const k of cambiati) { const el = document.querySelector('#dlg [data-b="' + k + '"]'); if (el && el !== document.activeElement) { if (el.type === 'checkbox') el.checked = !!draft[k]; else el.value = draft[k] == null ? '' : draft[k]; } }
+  aggiornaCalcoli(); aggiornaBlocchi();
+  if (compilato && cambiati.includes('ospiti')) toast('Gli ospiti hanno appena compilato il check-in online.');
+}
 function campo(label, id, inner) { return `<div class="f"><label for="${id}">${label}</label>${inner}</div>`; }
 function avatarDlg() {
   const b = draft;
@@ -2284,7 +2666,9 @@ function dlgHtml() {
       <label class="check" style="min-height:40px;padding:0 6px"><input type="checkbox" data-b="pagato" ${b.pagato ? 'checked' : ''}> Già saldato</label>
     </div><p class="small muted" id="dlg-tassa"></p>`)}
     ${bloccoDlg('nota', 'Note', `<textarea id="b-note" rows="2" data-b="note" aria-label="Note" placeholder="Orario di arrivo, richieste, accordi presi">${esc(b.note)}</textarea>`)}
+    ${bloccoDlg('telefono', 'Check-in online', `<div id="dlg-checkin" class="blocco">${checkinHtml()}</div>`)}
     ${bloccoDlg('schedine', 'Ospiti per le schedine', `<div id="dlg-ospiti">${ospitiHtml()}</div>`)}
+    ${bloccoDlg('invia', 'Schedine alla Polizia', `<div id="dlg-invio" class="blocco">${invioHtml()}</div>`)}
   </div>
   <div class="dlg-f"><p id="dlg-err" role="alert"></p><div>${b.id ? '<button type="button" class="btn danger" data-act="dlg-elimina">Elimina</button>' : ''}</div>
     <div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary"><span class="t-lunga">Salva prenotazione</span><span class="t-corta">Salva</span></button></div></div></form>`;
@@ -2293,7 +2677,7 @@ function pickHtml(label, tab, i, f, v) {
   v = v || {}; const id = 'o' + i + '-' + f, txt = v.d ? v.d + (v.p ? ' (' + v.p + ')' : '') : '', ok = /^\d{9}$/.test(v.c || '');
   return campo(label, id, `<span class="pick"><input id="${id}" autocomplete="off" data-pick="${tab}" data-g="${i}" data-f="${f}" value="${esc(txt)}" class="${ok ? 'cod-ok' : ''}" placeholder="${(T[tab] || []).length ? 'Scrivi e scegli' : 'Servono le tabelle'}"><span class="sugg" hidden></span></span>`);
 }
-function ospPill(o) { const r = G.schedinaRiga(o, draft.arrivo || G.todayStr(), 1, codItalia()); return r.ok ? pill('Completa', 'ok') : pill(r.errori.length === 1 ? 'Manca 1 dato' : 'Mancano ' + r.errori.length + ' dati', 'bad'); }
+function ospPill(o) { if (draft.schedineInviate) return pill('Inviata', 'ok'); const r = G.schedinaRiga(o, draft.arrivo || G.todayStr(), 1, codItalia()); return r.ok ? pill('Completa', 'ok') : pill(r.errori.length === 1 ? 'Manca 1 dato' : 'Mancano ' + r.errori.length + ' dati', 'bad'); }
 function ospHtml(o, i) {
   const capo = G.CAPI.includes(o.tipo), it = o.natoItalia !== false, nome = ((o.cognome || '') + ' ' + (o.nome || '')).trim() || 'Nuovo ospite';
   const sel = (ob, v) => Object.entries(ob).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('');
@@ -2336,20 +2720,11 @@ function aggiornaCalcoli() {
   metti('#dlg-tassa', (strutturaDi(draft.unitaId) || {}).tassa ? 'Tassa di soggiorno da incassare: ' + EUR2.format(t) + '.' : 'Tassa di soggiorno non calcolata: imposta la tariffa della struttura in Impostazioni.');
 }
 function mostraSugg(input) {
-  const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg'), q = G.normNome(input.value);
-  if (!q || !tab.length) { box.hidden = true; return; }
-  /* Comuni e stati cessati hanno una data di fine validità (quarta voce della riga). Per la nascita valgono solo se l'ospite è nato
-     entro quella data, e allora vengono prima; per la cittadinanza non valgono più; per il rilascio del documento restano in fondo. */
-  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {};
-  const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? G.todayStr() : nascita ? (o.nascita || '') : '';
-  const a = [], b = [];
-  for (const r of tab) {
-    if (rif && r[3] && r[3] < rif) continue;
-    if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r);
-  }
-  const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
-  const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
-  const res = a.sort(ordine).concat(b.sort(ordine)).slice(0, 8);
+  const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg');
+  if (!G.normNome(input.value) || !tab.length) { box.hidden = true; return; }
+  /* Quali luoghi proporre, e in che ordine, lo decide G.suggerisciLuoghi: è la stessa regola della pagina per gli ospiti. */
+  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {}, nascita = campo === 'comuneNascita' || campo === 'statoNascita';
+  const res = G.suggerisciLuoghi(tab, input.value, campo, o.nascita || '', G.todayStr());
   const nota = r => r[3] ? `<span class="nota">${nascita ? 'Nati entro il ' : 'Cessato il '}${esc(G.itDate(r[3]))}</span>` : '';
   box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}" data-x="${esc(r[3] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}${nota(r)}</button>`).join('') || '<div>Nessun risultato</div>';
   box.hidden = false;
@@ -2361,6 +2736,8 @@ function suCampo(e, cambio) {
     draft[t.dataset.b] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
     aggiornaCalcoli();
     if (cambio && (t.dataset.b === 'adulti' || t.dataset.b === 'bambini')) $('#dlg-ospiti').innerHTML = ospitiHtml();
+    /* Stato, date, nome e telefono cambiano anche l'invito al check-in e quello che si può inviare. */
+    if (cambio && ['stato', 'arrivo', 'partenza', 'unitaId', 'referente', 'telefono'].includes(t.dataset.b)) aggiornaBlocchi();
     return;
   }
   if (t.dataset.g == null || !t.dataset.f) return;
@@ -2368,22 +2745,31 @@ function suCampo(e, cambio) {
   if (t.dataset.pick) { if (cambio) return; o[f] = { c: '', d: t.value, p: '' }; t.classList.remove('cod-ok'); mostraSugg(t); }
   else if (t.type === 'checkbox') o[f] = t.checked;
   else o[f] = t.value;
-  if (cambio && (f === 'tipo' || f === 'natoItalia')) { draftAperti.add(i); $('#dlg-ospiti').innerHTML = ospitiHtml(); return; }
+  if (cambio && (f === 'tipo' || f === 'natoItalia')) { draftAperti.add(i); $('#dlg-ospiti').innerHTML = ospitiHtml(); aggiornaInvio(); return; }
   const pl = $('#osp-p-' + i); if (pl) pl.innerHTML = ospPill(o);
+  aggiornaInvio();
 }
-async function salvaPren() {
+/* Salva la prenotazione della scheda. Con restaAperta la scheda non si chiude (serve prima dell'invio alla Polizia). Dice se è riuscito. */
+async function salvaPren(restaAperta) {
+  /* Prima di scrivere si rilegge: se nel frattempo è cambiata nel database, la scheda si allinea e non si perde niente. */
+  if (draft && draft.id) await rileggi('prenotazioni', draft.id);
+  if (!draft) return false;
   const b = draft, err = [];
   if (!b.unitaId) err.push('Scegli l\'unità.');
   if (!b.arrivo || !b.partenza || b.partenza <= b.arrivo) err.push('La partenza deve essere dopo l\'arrivo.');
   if (!String(b.referente || '').trim()) err.push('Scrivi il nome di chi prenota.');
   if (!err.length && b.stato !== 'cancellata') { const c = G.conflitto(b, arr('prenotazioni')); if (c) err.push('L\'unità è già occupata da ' + (c.referente || 'un\'altra prenotazione') + ' dal ' + G.itDate(c.arrivo) + ' al ' + G.itDate(c.partenza) + '.'); }
-  if (err.length) { $('#dlg-err').textContent = err.join(' '); return; }
+  if (err.length) { $('#dlg-err').textContent = err.join(' '); return false; }
+  $('#dlg-err').textContent = '';
   const id = b.id || nuovoId('prenotazioni'), doc = clona(b);
   delete doc.id;
   doc.referente = String(doc.referente).trim(); doc.adulti = Number(doc.adulti) || 0; doc.bambini = Number(doc.bambini) || 0; doc.totale = Number(doc.totale) || 0;
   if (!doc.creato) doc.creato = new Date().toISOString();
   if (doc.sync) doc.sync.daCompletare = false;
-  if (await salva('prenotazioni', id, doc)) { chiudiDlg(); toast('Prenotazione salvata.'); }
+  if (!await salva('prenotazioni', id, doc)) return false;
+  if (!restaAperta) { chiudiDlg(); toast('Prenotazione salvata.'); return true; }
+  if (draft && !draft.id) { draft.id = id; draftBase = { ...clona(doc), id }; }
+  return true;
 }
 
 /* ----- Azioni ----- */
@@ -2411,9 +2797,10 @@ async function segnaInviate(lista) {
   }
   toast(lista.length === 1 ? 'Segnata come inviata.' : lista.length + ' prenotazioni segnate come inviate.');
 }
+/* Le azioni che non si possono annullare chiedono un secondo tocco. Un doppio clic fatto per sbaglio non vale come conferma. */
 function confermaDue(btn, chiave, testo) {
-  if (ui.conferma === chiave) { ui.conferma = ''; return true; }
-  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
+  if (ui.conferma === chiave) { if (Date.now() - ui.confermaDa < 350) return false; ui.conferma = ''; return true; }
+  ui.conferma = chiave; ui.confermaDa = Date.now(); const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
   setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
@@ -2431,6 +2818,54 @@ document.addEventListener('click', async e => {
     catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
     return;
   }
+  if (act === 'ck-crea' || act === 'ck-rinnova') {
+    if (!draft || !draft.id || !S.d.prenotazioni[draft.id]) return;
+    if (act === 'ck-rinnova' && !confermaDue(t, 'ck-rinnova:' + draft.id, 'Conferma: il link vecchio smette di funzionare')) return;
+    const id = draft.id, prima = S.d.prenotazioni[id], checkin = { codice: nuovoCodice(), creato: new Date().toISOString() };
+    draft.checkin = checkin;
+    /* Il link deve funzionare subito, anche se poi la scheda viene chiusa senza salvare: nella prenotazione si scrive solo questo. */
+    if (await salva('prenotazioni', id, { ...prima, checkin })) toast(act === 'ck-crea' ? 'Link creato: mandalo agli ospiti.' : 'Link nuovo creato: quello vecchio non funziona più.');
+    else if (draft && draft.id === id) { if (prima.checkin) draft.checkin = clona(prima.checkin); else delete draft.checkin; }
+    if (draft && draft.id === id) aggiornaBlocchi();
+    return;
+  }
+  if (act === 'ck-lingua') { ui.ck.lingua = t.dataset.v; aggiornaBlocchi(); return; }
+  if (act === 'ck-copia-link' || act === 'ck-copia-msg' || act === 'ck-condividi') {
+    if (!draft || !draft.checkin) return;
+    const soloLink = act === 'ck-copia-link', testo = soloLink ? linkCheckin(draft.checkin.codice) : ckMessaggio(draft);
+    if (act === 'ck-condividi') { try { await navigator.share({ text: testo }); } catch (err) { /* chiusa senza condividere */ } return; }
+    try { await navigator.clipboard.writeText(testo); toast(soloLink ? 'Link copiato.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.'); }
+    catch (err) { toast('Il browser non permette la copia: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
+    return;
+  }
+  if (act === 'ck-invia') {
+    if (!draft || !draft.id) return;
+    const id = draft.id;
+    if (!confermaDue(t, 'ck-invia:' + id, 'Conferma: invia alla Polizia')) return;
+    ui.ck.inCorso = id; ui.ck.esito = null; aggiornaInvio();
+    /* Prima si salva quello che c'è nella scheda, poi si invia quello che è stato salvato. */
+    const e = await salvaPren(true) ? await inviaPolizia(id) : null;
+    ui.ck.inCorso = '';
+    if (e) { ui.ck.esito = e; toast(e.ok ? 'Schedine inviate alla Polizia.' : 'Invio non riuscito: il motivo è scritto nella scheda.'); }
+    if (draft && draft.id === id) aggiornaBlocchi();
+    return;
+  }
+  if (act === 'alg-invia') {
+    const id = t.dataset.id;
+    if (!confermaDue(t, 'alg-invia:' + id, 'Documenti visti? Conferma')) return;
+    ui.ck.inCorso = id; ui.ck.esito = null; render();
+    const e = await inviaPolizia(id);
+    ui.ck.inCorso = ''; ui.ck.esito = e;
+    toast(e.ok ? 'Schedine inviate alla Polizia.' : 'Invio non riuscito: il motivo è scritto qui sopra.'); render();
+    return;
+  }
+  if (act === 'vai-alloggiati') { chiudiDlg(); location.hash = '#impostazioni'; setTimeout(() => { const el = $('#alloggiati'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 140); return; }
+  if (act === 'alg-salva') { await algSalva(t.dataset.sid); return; }
+  if (act === 'alg-prova') { delete ui.alg.esito[t.dataset.sid]; await algProva(t.dataset.sid); return; }
+  if (act === 'alg-cambia') { ui.alg.aperto[t.dataset.sid] = true; delete ui.alg.esito[t.dataset.sid]; render(); return; }
+  if (act === 'alg-annulla') { ui.alg.aperto[t.dataset.sid] = false; delete ui.alg.bozza[t.dataset.sid]; render(); return; }
+  if (act === 'alg-togli') { if (confermaDue(t, 'alg-togli:' + t.dataset.sid, 'Conferma: scollega')) await algTogli(t.dataset.sid); return; }
+  if (act === 'alg-app') { await algAppartamenti(t.dataset.sid); return; }
   if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
   if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
   if (act === 'pz-vista') { ui.prezzi.vista = t.dataset.v; render(); return; }
@@ -2514,6 +2949,10 @@ document.addEventListener('pointerdown', e => {
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
+/* I campi con le credenziali di Alloggiati Web nascono bloccati, così il browser non ci scrive da solo la password del gestionale: si sbloccano al primo tocco. */
+const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && el.dataset.alg && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
+document.addEventListener('pointerdown', sbloccaCampo, true);
+document.addEventListener('focusin', sbloccaCampo);
 /* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
 document.addEventListener('pointerdown', e => { if (e.button === 0) premuto = Date.now(); }, true);
 function rilascia() { premuto = 0; if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); } }
@@ -2526,6 +2965,7 @@ document.addEventListener('focusout', e => {
 document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'sync-link') { ui.linkAperti = d.open; return; } if (d.classList && d.classList.contains('osp')) { const i = Number(d.dataset.i); if (d.open) draftAperti.add(i); else draftAperti.delete(i); } }, true);
 document.addEventListener('input', e => {
   const c = e.target;
+  if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
@@ -2539,6 +2979,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.dataset && t.dataset.alg) { (ui.alg.bozza[t.dataset.sid] || (ui.alg.bozza[t.dataset.sid] = {}))[t.dataset.alg] = t.value; return; }
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
@@ -2558,8 +2999,12 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
-window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
+window.addEventListener('hashchange', () => {
+  /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
+  if (vistaCorrente() !== 'impostazioni') ui.alg.bozza = {};
+  inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
+});
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */
 function applicaTema() {

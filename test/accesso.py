@@ -6,7 +6,7 @@ Uso: python3 test/accesso.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, Esito, ESITI
+from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI
 page_url = servi()
 ESITI.mkdir(exist_ok=True)
 t = datetime.date.today(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
@@ -18,63 +18,7 @@ righe = [
  {'coll': 'impostazioni', 'id': 'generale', 'data': {'tassaMaxNotti': 0}},
  {'coll': 'tabelle', 'id': 'stati-0', 'data': {'tipo': 'stati', 'righe': ['222222222|ITALIA|']}},
 ]
-mock = """
-(() => {
-  const K = 'finto-supabase', leggi = () => JSON.parse(localStorage.getItem(K) || 'null') || { utenti: {}, membri: ['titolare@example.com'], docs: %s, sessione: null, chiamate: [] };
-  let M = leggi(); const scrivi = () => localStorage.setItem(K, JSON.stringify(M));
-  const ascolti = [], auth = [];
-  const guasto = () => window.__guasto || localStorage.getItem('finto-guasto') === '1';
-  const dopo = v => new Promise(r => setTimeout(() => r(v), 25));
-  const q = (tab) => { const f = []; let op = 'select', riga = null, da = 0, a = 1e9;
-    const esegui = () => { M = leggi(); M.chiamate.push(tab + ':' + op); scrivi();
-      if (!M.sessione) return { data: null, error: { code: '42501', message: 'permission denied for table docs' } };
-      const membro = M.membri.includes(M.sessione.user.email);
-      if (tab !== 'docs') return { data: null, error: { code: 'PGRST205', message: 'tabella sconosciuta' } };
-      if (!membro) return op === 'select' ? { data: [], error: null, count: 0 } : { error: { code: '42501', message: 'row-level security' } };
-      if (guasto()) return op === 'select' ? { data: null, error: { message: 'rete' } } : { error: { message: 'rete' } };
-      if (op === 'select') { const tutte = M.docs.filter(r => f.every(x => x(r))).sort((x, y) => (x.coll + '|' + x.id < y.coll + '|' + y.id ? -1 : 1)); return { data: tutte.slice(da, Math.min(a + 1, da + 3)).map(r => JSON.parse(JSON.stringify(r))), error: null, count: tutte.length }; }
-      if (op === 'upsert') { M.docs = M.docs.filter(r => !(r.coll === riga.coll && r.id === riga.id)).concat([JSON.parse(JSON.stringify(riga))]); scrivi(); return { error: null }; }
-      if (op === 'delete') { M.docs = M.docs.filter(r => !f.every(x => x(r))); scrivi(); return { error: null }; }
-    };
-    const o = { select: () => o, limit: () => o, order: () => o, range: (x, y) => { da = x; a = y; return o; }, neq: (c, v) => { f.push(r => r[c] !== v); return o; }, eq: (c, v) => { f.push(r => r[c] === v); return o; },
-      upsert: r => { op = 'upsert'; riga = r; return o; }, delete: () => { op = 'delete'; return o; }, then: (ok, ko) => dopo(null).then(() => esegui()).then(ok, ko) };
-    return o; };
-  const cli = {
-    auth: {
-      getSession: async () => { M = leggi(); return { data: { session: M.sessione } }; },
-      onAuthStateChange: cb => { auth.push(cb); if (/type=recovery/.test(location.hash)) { M = leggi(); M.sessione = { user: { email: 'titolare@example.com' } }; scrivi(); setTimeout(() => { location.hash = ''; cb('PASSWORD_RECOVERY', M.sessione); }, 0); } return { data: { subscription: { unsubscribe() {} } } }; },
-      signInWithPassword: async ({ email, password }) => { M = leggi(); const u = M.utenti[email];
-        if (!u || u.password !== password) return { data: {}, error: { code: 'invalid_credentials', message: 'Invalid login credentials' } };
-        if (!u.confermato) return { data: {}, error: { code: 'email_not_confirmed', message: 'Email not confirmed' } };
-        M.sessione = { user: { email } }; scrivi(); auth.forEach(cb => cb('SIGNED_IN', M.sessione)); return { data: { user: { email }, session: M.sessione }, error: null }; },
-      signUp: async ({ email, password }) => { M = leggi();
-        if (!M.membri.includes(email) && !M.registrazioneLibera) return { data: {}, error: { status: 500, code: 'unexpected_failure', message: 'Database error saving new user' } };
-        if (M.utenti[email] && M.utenti[email].confermato) return { data: { user: { email, identities: [] }, session: null }, error: null };
-        M.utenti[email] = { password, confermato: false }; scrivi(); return { data: { user: { email, identities: [{ id: '1' }] }, session: null }, error: null }; },
-      signOut: async () => { M = leggi(); M.sessione = null; scrivi(); auth.forEach(cb => cb('SIGNED_OUT', null)); return { error: null }; },
-      setSession: async ({ access_token, refresh_token }) => { M = leggi(); if (access_token !== 'chiave-finta' || refresh_token !== 'rinnovo-finto') return { data: { session: null }, error: { message: 'invalid JWT' } };
-        M.sessione = { user: { email: 'titolare@example.com' } }; scrivi(); auth.forEach(cb => cb('SIGNED_IN', M.sessione)); return { data: { session: M.sessione, user: M.sessione.user }, error: null }; },
-      verifyOtp: async ({ token_hash, type }) => { M = leggi(); if (token_hash !== 'gettone-finto' || type !== 'recovery') return { data: { session: null }, error: { code: 'otp_expired', message: 'Email link is invalid or has expired' } };
-        M.sessione = { user: { email: 'titolare@example.com' } }; scrivi(); auth.forEach(cb => cb('PASSWORD_RECOVERY', M.sessione)); return { data: { session: M.sessione, user: M.sessione.user }, error: null }; },
-      resetPasswordForEmail: async () => ({ error: null }), updateUser: async ({ password }) => { M = leggi(); M.utenti[M.sessione.user.email].password = password; scrivi(); return { error: null }; }
-    },
-    from: q,
-    rpc: async nome => { M = leggi(); M.chiamate.push('rpc:' + nome); scrivi(); await dopo(null);
-      if (guasto()) return { data: null, error: { message: 'rete' } };
-      if (!M.sessione) return { data: null, error: { code: '42501', message: 'permission denied for function ' + nome } };
-      return nome === 'e_membro' ? { data: M.membri.includes(M.sessione.user.email), error: null } : { data: null, error: { code: '42501', message: 'permission denied' } }; },
-    channel: () => { const c = { on: (e, filtro, cb) => { ascolti.push(cb); return c; }, subscribe: cb => { window.__ricollega = () => cb && cb('SUBSCRIBED'); setTimeout(() => cb && cb('SUBSCRIBED'), 30); return c; } }; return c; },
-    functions: { invoke: async (nome) => { M = leggi(); const id = 'ic-booking-p1-D', oggi = new Date().toISOString();
-      M.docs = M.docs.filter(r => !(r.coll === 'stato')).concat([{ coll: 'stato', id: 'sync', data: { ultimo: oggi, esiti: { 'p1:booking': { ok: true, n: 1 } }, nuove: 1, annullate: 0, errori: 0 } }]);
-      if (!M.docs.some(r => r.id === id)) M.docs.push({ coll: 'prenotazioni', id, data: { unitaId: 'p2', arrivo: '%s', partenza: '%s', stato: 'confermata', canale: 'booking', referente: 'Occupata su Booking', adulti: 0, bambini: 0, totale: 0, pagato: false, note: '', ospiti: [], sync: { canale: 'booking', auto: true, daCompletare: true } } });
-      scrivi(); return { data: { nuove: 1, annullate: 0, errori: 0 }, error: null }; } }
-  };
-  window.__finto = { conferma: email => { M = leggi(); M.utenti[email].confermato = true; scrivi(); }, togli: email => { M = leggi(); M.membri = M.membri.filter(x => x !== email); scrivi(); }, aggiungi: email => { M = leggi(); M.membri.push(email); scrivi(); }, membri: () => leggi().membri, docs: () => leggi().docs, chiamate: () => leggi().chiamate,
-    remoto: (tipo, r) => { M = leggi(); M.docs = M.docs.filter(x => !(x.coll === r.coll && x.id === r.id)); if (tipo !== 'DELETE') M.docs.push(r); scrivi(); ascolti.forEach(cb => cb({ eventType: tipo, new: tipo === 'DELETE' ? {} : r, old: tipo === 'DELETE' ? { coll: r.coll, id: r.id } : {} })); } };
-  window.__GESTIONALE_CONFIG = { url: 'https://prova.supabase.co', key: 'chiave-pubblica-di-prova' };
-  window.supabase = { createClient: () => cli };
-})();
-""" % (json.dumps(righe), d(6), d(8))
+mock = finto_supabase(righe, d(6), d(8))
 E = Esito(); ok = E.ok
 with sync_playwright() as p:
     b = apri_browser(p)
@@ -98,7 +42,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 11', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 12', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()

@@ -155,7 +155,7 @@ with sync_playwright() as p:
 
     # eliminazione in due passaggi
     pg.click('.bar:has-text("PROVA Cinque")'); w()
-    pg.click('[data-act=dlg-elimina]'); w(150)
+    pg.click('[data-act=dlg-elimina]'); pg.click('[data-act=dlg-elimina]'); w(450)   # un doppio clic fatto per sbaglio non conferma
     ok(pg.inner_text('[data-act=dlg-elimina]') == 'Conferma eliminazione' and pg.evaluate("document.querySelector('#dlg').open"), 'elimina: chiede conferma')
     pg.click('[data-act=dlg-elimina]'); w(350)
     ok(pg.evaluate("Object.keys(" + arch + ".prenotazioni).length") == prima, 'elimina: tolta dopo la conferma')
@@ -169,10 +169,39 @@ with sync_playwright() as p:
 
     # --- Schedine
     pg.goto(page_url + '#schedine'); w(300)
-    ok(pg.locator('.passo').count() == 4 and pg.locator('.passo.fatto').count() >= 1, 'schedine: quattro passi, tabelle già caricate')
+    ok(pg.locator('.passo').count() == 4 and pg.locator('.passo.ora').count() == 1 and 'Collega Alloggiati Web' in pg.inner_text('.passo.ora'), 'schedine: quattro passi, il primo da fare è collegare Alloggiati Web', pg.inner_text('.passi').replace('\n', ' | '))
     n = pg.locator('[data-act=sch-inviata]').count()
     pg.click('[data-act=sch-inviata] >> nth=0'); w(350)
     ok(pg.locator('[data-act=sch-inviata]').count() == n - 1, 'schedine: segna inviata', f'{n} -> {pg.locator("[data-act=sch-inviata]").count()}')
+
+    # --- Check-in online, senza accesso: il link si crea; l'invio alla Polizia aspetta l'accesso
+    pg.goto(page_url + '#planning'); w(400)
+    pg.click('.bar:has-text("PROVA Due")'); w()
+    ok(pg.locator('#dlg-checkin [data-act=ck-crea]').count() == 1 and 'dopo l\'accesso' in pg.inner_text('#dlg-invio') and 'nessun ospite inserito' in pg.inner_text('#dlg-invio'), 'scheda: blocco del check-in online e delle schedine alla Polizia', pg.inner_text('#dlg-invio').replace('\n', ' | '))
+    pg.click('[data-act=ck-crea]'); w(350)
+    cod = pg.evaluate(arch + ".prenotazioni.b.checkin.codice")
+    ok(len(cod) == 32 and cod.isalnum() and pg.input_value('#ck-link').endswith('/checkin.html#' + cod) and pg.input_value('#ck-msg').startswith('Buongiorno PROVA Due,') and 'In attesa degli ospiti' in pg.inner_text('#dlg-checkin'), 'check-in: il link viene creato e scritto subito nella prenotazione')
+    pg.click('[data-act=ck-lingua][data-v=en]'); w(150)
+    ok(pg.input_value('#ck-msg').startswith('Hello PROVA Due,') and cod in pg.input_value('#ck-msg'), 'check-in: il messaggio cambia lingua')
+    pg.click('[data-act=ck-rinnova]'); w(450)
+    ok('Conferma' in pg.inner_text('[data-act=ck-rinnova]') and pg.evaluate(arch + ".prenotazioni.b.checkin.codice") == cod, 'check-in: un link nuovo chiede conferma')
+    pg.click('[data-act=ck-rinnova]'); w(350)
+    cod2 = pg.evaluate(arch + ".prenotazioni.b.checkin.codice")
+    ok(cod2 != cod and len(cod2) == 32 and pg.input_value('#ck-link').endswith('#' + cod2), 'check-in: con il link nuovo il vecchio codice non c\'è più')
+    pg.select_option('#b-stato', 'cancellata'); w(200)
+    ok(pg.locator('#ck-link').count() == 0 and 'cancellata' in pg.inner_text('#dlg-checkin'), 'check-in: per una prenotazione cancellata non serve')
+    pg.keyboard.press('Escape'); w()
+    ok(pg.evaluate(arch + ".prenotazioni.b.stato") == 'confermata', 'chiudendo senza salvare resta solo il link, non le altre modifiche')
+    pg.click('.barra [data-act=nuova]'); w()
+    ok('Salva la prenotazione' in pg.inner_text('#dlg-checkin') and pg.locator('[data-act=ck-crea]').count() == 0, 'check-in: per una prenotazione non ancora salvata il link non si può creare')
+    pg.keyboard.press('Escape'); w()
+    pg.goto(page_url + '#oggi'); w(400)
+    ok('check-in in attesa' in pg.inner_text('.arr:has-text("PROVA Due")'), 'oggi: tra i prossimi arrivi si vede chi deve ancora compilare il check-in', pg.inner_text('.arr:has-text("PROVA Due")').replace('\n', ' | '))
+    pg.goto(page_url + '#impostazioni'); w(300)
+    ok('dopo l\'accesso' in pg.inner_text('#alloggiati') and pg.locator('[data-alg]').count() == 0, 'impostazioni: senza accesso Alloggiati Web non si può collegare')
+    pg.goto(page_url + '#risposte'); w(300)
+    pg.fill('#ri-privacyTitolare', 'Titolare di prova'); pg.keyboard.press('Tab'); w(350)
+    ok(pg.evaluate(arch + ".impostazioni['ospiti-pal'].privacyTitolare") == 'Titolare di prova', 'informazioni per gli ospiti: chi tratta i dati, per la privacy del check-in online')
 
     # --- Prezzi
     pg.goto(page_url + '#prezzi'); w(300)
@@ -180,7 +209,7 @@ with sync_playwright() as p:
     ok(pg.evaluate(arch + ".unita.f1.prezzoBase") == 95, 'prezzi: prezzo base salvato')
     pg.fill('#ev-nome', 'Prova evento'); pg.fill('#ev-dal', d(20)); pg.fill('#ev-al', d(22)); pg.fill('#ev-perc', '15'); pg.click('[data-act=ev-add]'); w(350)
     ok(pg.evaluate("Object.keys(" + arch + ".eventi).length") == 2, 'prezzi: periodo aggiunto')
-    pg.click('[data-act=elimina][data-coll=eventi] >> nth=0'); w(150)
+    pg.click('[data-act=elimina][data-coll=eventi] >> nth=0'); w(450)
     pg.click('[data-act=elimina][data-coll=eventi] >> nth=0'); w(350)
     ok(pg.evaluate("Object.keys(" + arch + ".eventi).length") == 1, 'prezzi: periodo eliminato in due passaggi')
     # Prezzi consigliati: il calendario, la spiegazione di una notte, il prezzo fissato a mano, le regole e gli eventi di partenza
@@ -200,7 +229,7 @@ with sync_playwright() as p:
     ok('fissato a mano' in pg.inner_text('#dlg .blocco >> nth=0') and 'Con le regole sarebbe ' + visto in pg.inner_text('#pz-prezzo').replace('\n', ' '), 'prezzi: la notte fissata dice anche quanto darebbero le regole', pg.inner_text('#pz-prezzo'))
     pg.click('[data-act=pz-libera]'); w(450)
     ok(pg.evaluate(arch + f".unita.f1.prezziFissi['{d(45)}']") is None and cella('f1', 45).inner_text().strip() == visto, 'prezzi: si torna al prezzo consigliato')
-    pg.click('[data-act=pz-regole]'); w(200)
+    pg.click('[data-act=pz-regole]'); w(450)
     ok(pg.evaluate(arch + ".impostazioni.generale.weekendPerc") == 10 and 'Conferma' in pg.inner_text('[data-act=pz-regole]'), 'prezzi: le regole gia scritte non si sostituiscono senza conferma')
     pg.click('[data-act=pz-regole]'); w(450)
     ok(pg.evaluate(arch + ".impostazioni.generale.weekendPerc") == 30 and pg.evaluate(arch + ".impostazioni.generale.mesi.length") == 12 and 'costano il 30% in più' in pg.inner_text('.parole') and pg.input_value('#r-m3') == '40', 'prezzi: le regole consigliate riempiono regole e stagioni, e sono dette a parole', pg.inner_text('.parole'))

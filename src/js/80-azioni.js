@@ -23,9 +23,10 @@ async function segnaInviate(lista) {
   }
   toast(lista.length === 1 ? 'Segnata come inviata.' : lista.length + ' prenotazioni segnate come inviate.');
 }
+/* Le azioni che non si possono annullare chiedono un secondo tocco. Un doppio clic fatto per sbaglio non vale come conferma. */
 function confermaDue(btn, chiave, testo) {
-  if (ui.conferma === chiave) { ui.conferma = ''; return true; }
-  ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
+  if (ui.conferma === chiave) { if (Date.now() - ui.confermaDa < 350) return false; ui.conferma = ''; return true; }
+  ui.conferma = chiave; ui.confermaDa = Date.now(); const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
   setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
@@ -43,6 +44,54 @@ document.addEventListener('click', async e => {
     catch (err) { toast('Il browser non permette la copia: seleziona il testo e copialo a mano.'); }
     return;
   }
+  if (act === 'ck-crea' || act === 'ck-rinnova') {
+    if (!draft || !draft.id || !S.d.prenotazioni[draft.id]) return;
+    if (act === 'ck-rinnova' && !confermaDue(t, 'ck-rinnova:' + draft.id, 'Conferma: il link vecchio smette di funzionare')) return;
+    const id = draft.id, prima = S.d.prenotazioni[id], checkin = { codice: nuovoCodice(), creato: new Date().toISOString() };
+    draft.checkin = checkin;
+    /* Il link deve funzionare subito, anche se poi la scheda viene chiusa senza salvare: nella prenotazione si scrive solo questo. */
+    if (await salva('prenotazioni', id, { ...prima, checkin })) toast(act === 'ck-crea' ? 'Link creato: mandalo agli ospiti.' : 'Link nuovo creato: quello vecchio non funziona più.');
+    else if (draft && draft.id === id) { if (prima.checkin) draft.checkin = clona(prima.checkin); else delete draft.checkin; }
+    if (draft && draft.id === id) aggiornaBlocchi();
+    return;
+  }
+  if (act === 'ck-lingua') { ui.ck.lingua = t.dataset.v; aggiornaBlocchi(); return; }
+  if (act === 'ck-copia-link' || act === 'ck-copia-msg' || act === 'ck-condividi') {
+    if (!draft || !draft.checkin) return;
+    const soloLink = act === 'ck-copia-link', testo = soloLink ? linkCheckin(draft.checkin.codice) : ckMessaggio(draft);
+    if (act === 'ck-condividi') { try { await navigator.share({ text: testo }); } catch (err) { /* chiusa senza condividere */ } return; }
+    try { await navigator.clipboard.writeText(testo); toast(soloLink ? 'Link copiato.' : 'Messaggio copiato: incollalo nella chat con l\'ospite.'); }
+    catch (err) { toast('Il browser non permette la copia: il testo è selezionato, copialo a mano.'); const m = $(soloLink ? '#ck-link' : '#ck-msg'); if (m) { m.focus(); m.select(); } }
+    return;
+  }
+  if (act === 'ck-invia') {
+    if (!draft || !draft.id) return;
+    const id = draft.id;
+    if (!confermaDue(t, 'ck-invia:' + id, 'Conferma: invia alla Polizia')) return;
+    ui.ck.inCorso = id; ui.ck.esito = null; aggiornaInvio();
+    /* Prima si salva quello che c'è nella scheda, poi si invia quello che è stato salvato. */
+    const e = await salvaPren(true) ? await inviaPolizia(id) : null;
+    ui.ck.inCorso = '';
+    if (e) { ui.ck.esito = e; toast(e.ok ? 'Schedine inviate alla Polizia.' : 'Invio non riuscito: il motivo è scritto nella scheda.'); }
+    if (draft && draft.id === id) aggiornaBlocchi();
+    return;
+  }
+  if (act === 'alg-invia') {
+    const id = t.dataset.id;
+    if (!confermaDue(t, 'alg-invia:' + id, 'Documenti visti? Conferma')) return;
+    ui.ck.inCorso = id; ui.ck.esito = null; render();
+    const e = await inviaPolizia(id);
+    ui.ck.inCorso = ''; ui.ck.esito = e;
+    toast(e.ok ? 'Schedine inviate alla Polizia.' : 'Invio non riuscito: il motivo è scritto qui sopra.'); render();
+    return;
+  }
+  if (act === 'vai-alloggiati') { chiudiDlg(); location.hash = '#impostazioni'; setTimeout(() => { const el = $('#alloggiati'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 140); return; }
+  if (act === 'alg-salva') { await algSalva(t.dataset.sid); return; }
+  if (act === 'alg-prova') { delete ui.alg.esito[t.dataset.sid]; await algProva(t.dataset.sid); return; }
+  if (act === 'alg-cambia') { ui.alg.aperto[t.dataset.sid] = true; delete ui.alg.esito[t.dataset.sid]; render(); return; }
+  if (act === 'alg-annulla') { ui.alg.aperto[t.dataset.sid] = false; delete ui.alg.bozza[t.dataset.sid]; render(); return; }
+  if (act === 'alg-togli') { if (confermaDue(t, 'alg-togli:' + t.dataset.sid, 'Conferma: scollega')) await algTogli(t.dataset.sid); return; }
+  if (act === 'alg-app') { await algAppartamenti(t.dataset.sid); return; }
   if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
   if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
   if (act === 'pz-vista') { ui.prezzi.vista = t.dataset.v; render(); return; }
@@ -126,6 +175,10 @@ document.addEventListener('pointerdown', e => {
   b.closest('.sugg').hidden = true;
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
+/* I campi con le credenziali di Alloggiati Web nascono bloccati, così il browser non ci scrive da solo la password del gestionale: si sbloccano al primo tocco. */
+const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && el.dataset.alg && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
+document.addEventListener('pointerdown', sbloccaCampo, true);
+document.addEventListener('focusin', sbloccaCampo);
 /* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
 document.addEventListener('pointerdown', e => { if (e.button === 0) premuto = Date.now(); }, true);
 function rilascia() { premuto = 0; if (inSospeso) { inSospeso = false; setTimeout(chiediRender, 0); } }
@@ -138,6 +191,7 @@ document.addEventListener('focusout', e => {
 document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'sync-link') { ui.linkAperti = d.open; return; } if (d.classList && d.classList.contains('osp')) { const i = Number(d.dataset.i); if (d.open) draftAperti.add(i); else draftAperti.delete(i); } }, true);
 document.addEventListener('input', e => {
   const c = e.target;
+  if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
@@ -151,6 +205,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.dataset && t.dataset.alg) { (ui.alg.bozza[t.dataset.sid] || (ui.alg.bozza[t.dataset.sid] = {}))[t.dataset.alg] = t.value; return; }
   if (t.id === 'sch-str') { ui.sch.str = t.value; render(); return; }
   if (t.id === 'risp-pren' || t.id === 'risp-str') { ui.risp[t.id === 'risp-pren' ? 'pren' : 'str'] = t.value; render(); return; }
   if (t.id === 'sch-data') { if (t.value) ui.sch.data = t.value; render(); return; }
@@ -170,8 +225,12 @@ document.addEventListener('change', async e => {
   suCampo(e, true);
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'dlg-form' && draft) salvaPren(); else if (e.target.id === 'acc-form') suAccesso(ui.accesso === 'nuova' ? 'nuova' : ui.accesso === 'link' ? 'link' : 'entra'); });
-$('#dlg').addEventListener('close', () => { draft = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
-window.addEventListener('hashchange', () => { inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0; });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; $('#dlg').innerHTML = ''; });
+window.addEventListener('hashchange', () => {
+  /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
+  if (vistaCorrente() !== 'impostazioni') ui.alg.bozza = {};
+  inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
+});
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */
 function applicaTema() {

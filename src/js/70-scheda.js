@@ -8,6 +8,9 @@ function apriPren(id, preset) {
     draft = { id: '', unitaId: u, arrivo: a, partenza: G.addDays(a, 1), stato: 'confermata', canale: 'diretto', referente: '', telefono: '', email: '', adulti: 2, bambini: 0, totale: '', pagato: false, note: '', ospiti: [] };
   }
   if (!Array.isArray(draft.ospiti)) draft.ospiti = [];
+  /* Com'era la prenotazione quando la scheda si è aperta: serve a capire che cosa è stato cambiato qui e che cosa altrove (vedi allineaDraft). */
+  draftBase = draft.id ? clona(draft) : null;
+  ui.ck.lingua = linguaOspite(draft); ui.ck.esito = null;
   draftAperti = new Set(); ui.conferma = '';
   $('#dlg').innerHTML = dlgHtml();
   aggiornaCalcoli();
@@ -15,7 +18,29 @@ function apriPren(id, preset) {
   $('.dlg-b').scrollTop = 0;
   if (!draft.id || (draft.sync && draft.sync.daCompletare)) { const r = $('#b-ref'); r.focus(); r.select(); }
 }
-function chiudiDlg() { draft = null; if ($('#dlg').open) $('#dlg').close(); }
+function chiudiDlg() { draft = null; draftBase = null; if ($('#dlg').open) $('#dlg').close(); }
+/* Mentre la scheda è aperta, la stessa prenotazione può cambiare nell'archivio: gli ospiti compilano il check-in online, il server segna l'invio
+   alla Polizia, qualcuno la modifica da un altro dispositivo. I campi che qui non sono stati toccati prendono il valore nuovo; quelli che si
+   stanno scrivendo restano. Fanno eccezione gli ospiti appena compilati dal check-in online: vincono loro, perché sono i dati scritti dagli ospiti. */
+function allineaDraft(nuovo) {
+  if (!draft || !draftBase) return;
+  if (!Array.isArray(nuovo.ospiti)) nuovo = { ...nuovo, ospiti: [] };
+  const compilato = ((nuovo.checkin || {}).compilato || '') !== ((draftBase.checkin || {}).compilato || ''), cambiati = [];
+  for (const k of new Set(Object.keys(nuovo).concat(Object.keys(draftBase)))) {
+    if (k === 'id' || stesso(nuovo[k], draftBase[k])) continue;
+    if (!stesso(draft[k], draftBase[k]) && !(k === 'ospiti' && compilato)) continue;
+    if (stesso(draft[k], nuovo[k])) continue;
+    if (nuovo[k] === undefined) delete draft[k]; else draft[k] = clona(nuovo[k]);
+    cambiati.push(k);
+  }
+  draftBase = { ...clona(nuovo), id: draft.id };
+  if (!cambiati.length || !$('#dlg').open || !$('#dlg-form')) return;
+  if (!Array.isArray(draft.ospiti)) draft.ospiti = [];
+  if (cambiati.includes('ospiti')) { draftAperti = new Set(); $('#dlg-ospiti').innerHTML = ospitiHtml(); }
+  for (const k of cambiati) { const el = document.querySelector('#dlg [data-b="' + k + '"]'); if (el && el !== document.activeElement) { if (el.type === 'checkbox') el.checked = !!draft[k]; else el.value = draft[k] == null ? '' : draft[k]; } }
+  aggiornaCalcoli(); aggiornaBlocchi();
+  if (compilato && cambiati.includes('ospiti')) toast('Gli ospiti hanno appena compilato il check-in online.');
+}
 function campo(label, id, inner) { return `<div class="f"><label for="${id}">${label}</label>${inner}</div>`; }
 function avatarDlg() {
   const b = draft;
@@ -54,7 +79,9 @@ function dlgHtml() {
       <label class="check" style="min-height:40px;padding:0 6px"><input type="checkbox" data-b="pagato" ${b.pagato ? 'checked' : ''}> Già saldato</label>
     </div><p class="small muted" id="dlg-tassa"></p>`)}
     ${bloccoDlg('nota', 'Note', `<textarea id="b-note" rows="2" data-b="note" aria-label="Note" placeholder="Orario di arrivo, richieste, accordi presi">${esc(b.note)}</textarea>`)}
+    ${bloccoDlg('telefono', 'Check-in online', `<div id="dlg-checkin" class="blocco">${checkinHtml()}</div>`)}
     ${bloccoDlg('schedine', 'Ospiti per le schedine', `<div id="dlg-ospiti">${ospitiHtml()}</div>`)}
+    ${bloccoDlg('invia', 'Schedine alla Polizia', `<div id="dlg-invio" class="blocco">${invioHtml()}</div>`)}
   </div>
   <div class="dlg-f"><p id="dlg-err" role="alert"></p><div>${b.id ? '<button type="button" class="btn danger" data-act="dlg-elimina">Elimina</button>' : ''}</div>
     <div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary"><span class="t-lunga">Salva prenotazione</span><span class="t-corta">Salva</span></button></div></div></form>`;
@@ -63,7 +90,7 @@ function pickHtml(label, tab, i, f, v) {
   v = v || {}; const id = 'o' + i + '-' + f, txt = v.d ? v.d + (v.p ? ' (' + v.p + ')' : '') : '', ok = /^\d{9}$/.test(v.c || '');
   return campo(label, id, `<span class="pick"><input id="${id}" autocomplete="off" data-pick="${tab}" data-g="${i}" data-f="${f}" value="${esc(txt)}" class="${ok ? 'cod-ok' : ''}" placeholder="${(T[tab] || []).length ? 'Scrivi e scegli' : 'Servono le tabelle'}"><span class="sugg" hidden></span></span>`);
 }
-function ospPill(o) { const r = G.schedinaRiga(o, draft.arrivo || G.todayStr(), 1, codItalia()); return r.ok ? pill('Completa', 'ok') : pill(r.errori.length === 1 ? 'Manca 1 dato' : 'Mancano ' + r.errori.length + ' dati', 'bad'); }
+function ospPill(o) { if (draft.schedineInviate) return pill('Inviata', 'ok'); const r = G.schedinaRiga(o, draft.arrivo || G.todayStr(), 1, codItalia()); return r.ok ? pill('Completa', 'ok') : pill(r.errori.length === 1 ? 'Manca 1 dato' : 'Mancano ' + r.errori.length + ' dati', 'bad'); }
 function ospHtml(o, i) {
   const capo = G.CAPI.includes(o.tipo), it = o.natoItalia !== false, nome = ((o.cognome || '') + ' ' + (o.nome || '')).trim() || 'Nuovo ospite';
   const sel = (ob, v) => Object.entries(ob).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('');
@@ -106,20 +133,11 @@ function aggiornaCalcoli() {
   metti('#dlg-tassa', (strutturaDi(draft.unitaId) || {}).tassa ? 'Tassa di soggiorno da incassare: ' + EUR2.format(t) + '.' : 'Tassa di soggiorno non calcolata: imposta la tariffa della struttura in Impostazioni.');
 }
 function mostraSugg(input) {
-  const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg'), q = G.normNome(input.value);
-  if (!q || !tab.length) { box.hidden = true; return; }
-  /* Comuni e stati cessati hanno una data di fine validità (quarta voce della riga). Per la nascita valgono solo se l'ospite è nato
-     entro quella data, e allora vengono prima; per la cittadinanza non valgono più; per il rilascio del documento restano in fondo. */
-  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {};
-  const nascita = campo === 'comuneNascita' || campo === 'statoNascita', rif = campo === 'cittadinanza' ? G.todayStr() : nascita ? (o.nascita || '') : '';
-  const a = [], b = [];
-  for (const r of tab) {
-    if (rif && r[3] && r[3] < rif) continue;
-    if (r[1].startsWith(q)) { a.push(r); if (a.length >= 40) break; } else if (b.length < 8 && r[1].includes(q)) b.push(r);
-  }
-  const perNato = nascita && rif, posto = r => (r[3] ? 1 : 0) ^ (perNato ? 1 : 0);
-  const ordine = (x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || posto(x) - posto(y) || (perNato ? 1 : -1) * (x[3] || '').localeCompare(y[3] || '');
-  const res = a.sort(ordine).concat(b.sort(ordine)).slice(0, 8);
+  const tab = T[input.dataset.pick] || [], box = input.parentElement.querySelector('.sugg');
+  if (!G.normNome(input.value) || !tab.length) { box.hidden = true; return; }
+  /* Quali luoghi proporre, e in che ordine, lo decide G.suggerisciLuoghi: è la stessa regola della pagina per gli ospiti. */
+  const campo = input.dataset.f, o = (draft && draft.ospiti[Number(input.dataset.g)]) || {}, nascita = campo === 'comuneNascita' || campo === 'statoNascita';
+  const res = G.suggerisciLuoghi(tab, input.value, campo, o.nascita || '', G.todayStr());
   const nota = r => r[3] ? `<span class="nota">${nascita ? 'Nati entro il ' : 'Cessato il '}${esc(G.itDate(r[3]))}</span>` : '';
   box.innerHTML = res.map(r => `<button type="button" data-c="${esc(r[0])}" data-d="${esc(r[1])}" data-p="${esc(r[2] || '')}" data-x="${esc(r[3] || '')}">${esc(r[1])}${r[2] ? ' (' + esc(r[2]) + ')' : ''}${nota(r)}</button>`).join('') || '<div>Nessun risultato</div>';
   box.hidden = false;
@@ -131,6 +149,8 @@ function suCampo(e, cambio) {
     draft[t.dataset.b] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
     aggiornaCalcoli();
     if (cambio && (t.dataset.b === 'adulti' || t.dataset.b === 'bambini')) $('#dlg-ospiti').innerHTML = ospitiHtml();
+    /* Stato, date, nome e telefono cambiano anche l'invito al check-in e quello che si può inviare. */
+    if (cambio && ['stato', 'arrivo', 'partenza', 'unitaId', 'referente', 'telefono'].includes(t.dataset.b)) aggiornaBlocchi();
     return;
   }
   if (t.dataset.g == null || !t.dataset.f) return;
@@ -138,21 +158,30 @@ function suCampo(e, cambio) {
   if (t.dataset.pick) { if (cambio) return; o[f] = { c: '', d: t.value, p: '' }; t.classList.remove('cod-ok'); mostraSugg(t); }
   else if (t.type === 'checkbox') o[f] = t.checked;
   else o[f] = t.value;
-  if (cambio && (f === 'tipo' || f === 'natoItalia')) { draftAperti.add(i); $('#dlg-ospiti').innerHTML = ospitiHtml(); return; }
+  if (cambio && (f === 'tipo' || f === 'natoItalia')) { draftAperti.add(i); $('#dlg-ospiti').innerHTML = ospitiHtml(); aggiornaInvio(); return; }
   const pl = $('#osp-p-' + i); if (pl) pl.innerHTML = ospPill(o);
+  aggiornaInvio();
 }
-async function salvaPren() {
+/* Salva la prenotazione della scheda. Con restaAperta la scheda non si chiude (serve prima dell'invio alla Polizia). Dice se è riuscito. */
+async function salvaPren(restaAperta) {
+  /* Prima di scrivere si rilegge: se nel frattempo è cambiata nel database, la scheda si allinea e non si perde niente. */
+  if (draft && draft.id) await rileggi('prenotazioni', draft.id);
+  if (!draft) return false;
   const b = draft, err = [];
   if (!b.unitaId) err.push('Scegli l\'unità.');
   if (!b.arrivo || !b.partenza || b.partenza <= b.arrivo) err.push('La partenza deve essere dopo l\'arrivo.');
   if (!String(b.referente || '').trim()) err.push('Scrivi il nome di chi prenota.');
   if (!err.length && b.stato !== 'cancellata') { const c = G.conflitto(b, arr('prenotazioni')); if (c) err.push('L\'unità è già occupata da ' + (c.referente || 'un\'altra prenotazione') + ' dal ' + G.itDate(c.arrivo) + ' al ' + G.itDate(c.partenza) + '.'); }
-  if (err.length) { $('#dlg-err').textContent = err.join(' '); return; }
+  if (err.length) { $('#dlg-err').textContent = err.join(' '); return false; }
+  $('#dlg-err').textContent = '';
   const id = b.id || nuovoId('prenotazioni'), doc = clona(b);
   delete doc.id;
   doc.referente = String(doc.referente).trim(); doc.adulti = Number(doc.adulti) || 0; doc.bambini = Number(doc.bambini) || 0; doc.totale = Number(doc.totale) || 0;
   if (!doc.creato) doc.creato = new Date().toISOString();
   if (doc.sync) doc.sync.daCompletare = false;
-  if (await salva('prenotazioni', id, doc)) { chiudiDlg(); toast('Prenotazione salvata.'); }
+  if (!await salva('prenotazioni', id, doc)) return false;
+  if (!restaAperta) { chiudiDlg(); toast('Prenotazione salvata.'); return true; }
+  if (draft && !draft.id) { draft.id = id; draftBase = { ...clona(doc), id }; }
+  return true;
 }
 
