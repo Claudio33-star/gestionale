@@ -29,19 +29,23 @@ const quandoBreve = v => { const d = new Date(v); return v && !isNaN(d) ? oraBre
 /* Nella scheda della prenotazione: il link da mandare agli ospiti e a che punto sono. */
 function checkinHtml() {
   const b = draft, st = G.checkin.stato(b);
+  /* Dal giorno dopo la partenza il server non apre più il link: qui lo si dice, invece di proporre un link che non funziona. */
+  const finito = /^\d{4}-\d{2}-\d{2}$/.test(b.partenza || '') && G.todayStr() > b.partenza;
   if (b.stato === 'cancellata') return '<p class="muted small">La prenotazione è cancellata: il check-in online non serve.</p>';
   if (G.chiusura(b)) return '<p class="muted small">È una data chiusa, non una prenotazione: il check-in online non serve.</p>';
   if (!b.id) return '<p class="muted small">Salva la prenotazione: poi qui trovi il link da mandare agli ospiti, che scrivono da soli i propri dati dal telefono.</p>';
+  if (st.k === 'nessuno' && finito) return '<p class="muted small">Il soggiorno è già finito: il check-in online non serve più.</p>';
   if (st.k === 'nessuno') return `<p class="small">Gli ospiti scrivono da soli i propri dati, dal telefono, prima di arrivare. All'arrivo tu guardi i documenti e invii alla Polizia con un tocco.</p>
     <div class="tools"><button type="button" class="btn" data-act="ck-crea">${icona('link')}Crea il link per gli ospiti</button></div>`;
   if (st.k === 'inviato' || st.k === 'controllato') return `<div class="tools">${pill(st.k === 'inviato' ? 'Schedine inviate' : 'Documenti controllati', 'ok')}<span class="muted small">Il link è chiuso: gli ospiti non possono più cambiare i dati.</span></div>`;
   const quando = st.k === 'compilato' ? quandoBreve(st.quando) : '';
+  if (finito) return `<div class="tools">${st.k === 'compilato' ? pill('Compilato: ' + plur(st.n, 'ospite', 'ospiti'), 'ok') : pill('Link scaduto')}<span class="muted small">Il soggiorno è finito (partenza ${esc(dataBreve(b.partenza))}): il link non si apre più.</span></div>`;
   return `<div class="tools">${st.k === 'compilato' ? pill('Compilato: ' + plur(st.n, 'ospite', 'ospiti'), 'ok') : pill('In attesa degli ospiti', 'warn')}${quando ? `<span class="muted small">${esc(quando)}</span>` : ''}</div>
-    <div class="f"><label for="ck-link">Link da mandare agli ospiti</label><div class="ck-link"><input id="ck-link" readonly value="${esc(linkCheckin(b.checkin.codice))}"><button type="button" class="btn" data-act="ck-copia-link">${icona('copia')}Copia</button></div></div>
+    <div class="f"><label for="ck-link">Link da mandare agli ospiti</label><div class="ck-link"><input id="ck-link" readonly data-act="ck-copia-link" title="Premi per copiare il link" value="${esc(linkCheckin(b.checkin.codice))}"><button type="button" class="btn" data-act="ck-copia-link">${icona('copia')}Copia</button></div></div>
     <div class="f"><label id="ck-l-et">Messaggio già pronto, nella lingua dell'ospite</label><div class="chips" role="group" aria-labelledby="ck-l-et">${G.risposte.LINGUE.map(([v, l]) => `<button type="button" class="chip" data-act="ck-lingua" data-v="${v}" aria-pressed="${v === ui.ck.lingua}">${esc(l)}</button>`).join('')}</div>
       <textarea id="ck-msg" rows="7" readonly aria-label="Messaggio di invito al check-in online">${esc(ckMessaggio(b))}</textarea></div>
     <div class="tools"><button type="button" class="btn primary" data-act="ck-copia-msg">${icona('copia')}Copia il messaggio</button>${navigator.share ? `<button type="button" class="btn" data-act="ck-condividi">${icona('condividi')}Condividi</button>` : ''}<span class="spazio"></span><button type="button" class="testo-link" data-act="ck-rinnova">Crea un link nuovo</button></div>
-    <p class="muted small">Incollalo nella chat di Booking o di Airbnb, in un'email o su WhatsApp. ${st.k === 'compilato' ? 'Se gli ospiti compilano di nuovo, i dati nuovi prendono il posto dei vecchi.' : 'Quando gli ospiti compilano, i loro dati compaiono qui sotto da soli.'}</p>`;
+    <p class="muted small">Incollalo nella chat di Booking o di Airbnb, in un'email o su WhatsApp. Per vedere la pagina come la vedono gli ospiti, incolla il link nel browser. ${st.k === 'compilato' ? 'Se gli ospiti compilano di nuovo, i dati nuovi prendono il posto dei vecchi.' : 'Quando gli ospiti compilano, i loro dati compaiono qui sotto da soli.'}</p>`;
 }
 const esitoInvioHtml = e => `<div class="avviso ${e.ok ? 'ok' : 'bad'}">${icona(e.ok ? 'check' : 'allerta')}<span>${esc(e.testo)}${e.dettaglio && e.dettaglio.length ? `<ul class="lista">${e.dettaglio.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</span></div>`;
 /* Nella scheda della prenotazione: le schedine sono pronte? Il pulsante che le manda alla Polizia. */

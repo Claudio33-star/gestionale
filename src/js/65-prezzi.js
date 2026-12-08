@@ -108,7 +108,7 @@ function vPrezzi() {
 function apriPrezzo(unitaId, data) {
   if (!S.d.unita[unitaId]) return;
   draft = null; ui.conferma = ''; ui.prezzi.aperto = { unita: unitaId, data };
-  $('#dlg').innerHTML = prezzoFoglio();
+  riempiDlg(prezzoFoglio());
   if (!$('#dlg').open) $('#dlg').showModal();
 }
 function prezzoFoglio() {

@@ -242,7 +242,7 @@ with sync_playwright() as p:
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     doc = lambda i: pg.evaluate("window.__finto.docs().find(r => r.coll === 'prenotazioni' && r.id === '%s').data" % i)
     pg.goto(app_url + '#prenotazioni'); w(1000)
-    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 13', 'gestionale: dentro, versione 13')
+    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 14', 'gestionale: dentro, versione 14')
 
     # il link per gli ospiti
     pg.click('[data-act=apri][data-id=a]'); w(400)
@@ -255,7 +255,22 @@ with sync_playwright() as p:
     pg.click('[data-act=ck-copia-msg]'); w(300)
     ok(pg.evaluate('navigator.clipboard.readText()') == pg.input_value('#ck-msg') and pg.input_value('#ck-msg').startswith('Buongiorno PROVA Uno,') and 'Messaggio copiato' in pg.inner_text('#toast'), 'copia il messaggio: finisce negli appunti, nella lingua scelta')
     pg.click('[data-act=ck-copia-link]'); w(300)
-    ok(pg.evaluate('navigator.clipboard.readText()') == ospiti_url + '#' + codice, 'copia il link')
+    ok(pg.evaluate('navigator.clipboard.readText()') == ospiti_url + '#' + codice and 'Link copiato' in pg.inner_text('#toast'), 'copia il link')
+    # con la scheda aperta l'avviso in basso deve vedersi: sta dentro la scheda, sopra ai pulsanti in fondo, e niente lo copre
+    visto = "(() => { const t = document.querySelector('#toast'), r = t.getBoundingClientRect(); t.style.pointerEvents = 'auto'; const sopra = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); t.style.pointerEvents = ''; const f = document.querySelector('.dlg-f').getBoundingClientRect(), s = document.querySelector('#dlg').getBoundingClientRect(); return [sopra === t, t.classList.contains('on'), r.bottom <= f.top, r.left >= s.left && r.right <= s.right]; })()"
+    ok(all(pg.evaluate(visto)), 'con la scheda aperta l\'avviso si vede: sta dentro la scheda, sopra ai pulsanti in fondo', pg.evaluate(visto))
+    pg.screenshot(path=str(ESITI / 'scheda-avviso.png'))
+    # dove il browser non lascia copiare nel modo di oggi (succede nel browser dentro Claude) si copia nel modo di una volta
+    pg.evaluate("void (navigator.clipboard.writeText = async () => { throw new DOMException('negato', 'NotAllowedError'); })")
+    pg.click('[data-act=ck-copia-msg]'); w(300)
+    ok(pg.evaluate('navigator.clipboard.readText()') == pg.input_value('#ck-msg') and 'Messaggio copiato' in pg.inner_text('#toast') and pg.locator('textarea[aria-hidden]').count() == 0, 'copia negata dal browser: il messaggio finisce lo stesso negli appunti, e non resta niente in giro')
+    pg.click('#ck-link'); w(300)
+    ok(pg.evaluate('navigator.clipboard.readText()') == ospiti_url + '#' + codice and 'Link copiato' in pg.inner_text('#toast'), 'premere sul link lo copia')
+    pg.evaluate("void (document.execCommand = () => false)")
+    pg.click('[data-act=ck-copia-msg]'); w(300)
+    r = pg.evaluate("[document.activeElement.id, document.activeElement.selectionStart, document.activeElement.selectionEnd === document.activeElement.value.length]")
+    ok('non riesco a copiare' in pg.inner_text('#toast') and r == ['ck-msg', 0, True] and pg.evaluate('navigator.clipboard.readText()') == ospiti_url + '#' + codice, 'se non si può copiare in nessun modo lo dice, e lascia il testo selezionato per copiarlo a mano', r)
+    pg.evaluate("delete document.execCommand; delete navigator.clipboard.writeText"); w(100)
 
     # gli ospiti compilano mentre la scheda è aperta e chi la usa sta scrivendo una nota
     pg.fill('#b-note', 'Arrivano alle 18'); w(100)
@@ -353,5 +368,19 @@ with sync_playwright() as p:
     r = pg.evaluate("[document.querySelector('#dlg').scrollWidth <= innerWidth, document.querySelector('.dlg-b').scrollWidth <= document.querySelector('.dlg-b').clientWidth, Math.round(document.querySelector('#ck-msg').getBoundingClientRect().right)]")
     ok(r[0] and r[1] and r[2] <= 390, 'telefono: link e messaggio stanno nello schermo', r)
     pg.screenshot(path=str(ESITI / 'scheda-checkin-tel.png'))
+    pg.click('#ck-link'); w(300)
+    r = pg.evaluate("(() => { const t = document.querySelector('#toast').getBoundingClientRect(), f = document.querySelector('.dlg-f').getBoundingClientRect(); return [document.querySelector('#dlg').contains(document.querySelector('#toast')), Math.round(t.left) >= 0, Math.round(t.right) <= innerWidth, t.bottom <= f.top, document.querySelector('#toast').classList.contains('on')]; })()")
+    ok(all(r) and 'Link copiato' in pg.inner_text('#toast'), 'telefono: l\'avviso sta nello schermo, sopra ai pulsanti in fondo', r)
+    pg.screenshot(path=str(ESITI / 'scheda-avviso-tel.png'))
+
+    # un soggiorno già finito: non si propone un link che non si aprirebbe, e quello già creato risulta scaduto
+    pg.evaluate("chiudiDlg()"); w(250)
+    passata = {'unitaId': 'p2', 'arrivo': d(-4), 'partenza': d(-1), 'referente': 'PROVA Passata', 'adulti': 1, 'bambini': 0, 'canale': 'diretto', 'totale': 100, 'stato': 'confermata', 'pagato': True, 'note': '', 'ospiti': []}
+    pg.evaluate("Promise.all([salva('prenotazioni', 'v', %s), salva('prenotazioni', 'w', %s)])" % (json.dumps(passata), json.dumps(dict(passata, unitaId='p1', arrivo=d(-9), partenza=d(-7), checkin={'codice': 'B' * 32, 'creato': '2026-01-01T10:00:00.000Z'})))); w(300)
+    pg.evaluate("apriPren('v')"); w(350)
+    ok(pg.locator('[data-act=ck-crea]').count() == 0 and 'già finito' in pg.inner_text('#dlg-checkin'), 'soggiorno finito: non si propone di creare un link', pg.inner_text('#dlg-checkin'))
+    pg.evaluate("chiudiDlg()"); w(250); pg.evaluate("apriPren('w')"); w(350)
+    ok(pg.locator('#ck-link').count() == 0 and pg.locator('[data-act=ck-copia-msg]').count() == 0 and 'Link scaduto' in pg.inner_text('#dlg-checkin') and 'non si apre più' in pg.inner_text('#dlg-checkin'), 'soggiorno finito con il link già creato: dice che è scaduto e non lo fa più copiare', pg.inner_text('#dlg-checkin').replace('\n', ' | '))
+    pg.screenshot(path=str(ESITI / 'scheda-link-scaduto-tel.png'))
     b.close()
 E.chiudi()
