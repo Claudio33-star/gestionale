@@ -109,7 +109,7 @@ function apriPrezzo(unitaId, data) {
   if (!S.d.unita[unitaId]) return;
   draft = null; ui.conferma = ''; ui.prezzi.aperto = { unita: unitaId, data };
   riempiDlg(prezzoFoglio());
-  if (!$('#dlg').open) $('#dlg').showModal();
+  dlgMostra();
 }
 function prezzoFoglio() {
   const a = ui.prezzi.aperto, u = { ...S.d.unita[a.unita], id: a.unita }, L = listino(), x = L.dettaglio(u, a.data), ev = L.eventiDi(a.data), d = G.toDate(a.data);

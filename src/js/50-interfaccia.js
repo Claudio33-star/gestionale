@@ -52,7 +52,7 @@ function listino() {
 }
 const vuotoG = (icn, titolo, testo, az) => `<div class="vuoto-g">${ico(icn, 'neutro')}<b>${titolo}</b><span>${testo}</span>${az || ''}</div>`;
 const unitaAttive = () => unitaOrd().filter(u => u.attiva !== false);
-const statoPren = p => p.stato === 'cancellata' ? pill('Cancellata', 'bad') : p.sync && p.sync.daCompletare ? pill('Da completare', 'warn') : p.stato === 'opzione' ? pill('Opzione', 'warn') : p.pagato ? pill('Saldata', 'ok') : pill('Da saldare', 'warn');
+const statoPren = p => p.stato === 'cancellata' ? pill('Cancellata', 'bad') : G.chiusura(p) ? pill('Data chiusa') : p.sync && p.sync.daCompletare ? pill('Da completare', 'warn') : p.stato === 'opzione' ? pill('Opzione', 'warn') : p.pagato ? pill('Saldata', 'ok') : pill('Da saldare', 'warn');
 
 function avvisiHtml() {
   const a = [], w = t => `<div class="avviso">${icona('allerta')}<span>${t}</span></div>`;
@@ -67,10 +67,10 @@ function installaHtml(classe) {
   return '';
 }
 function contatori() {
-  const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenAttive();
+  const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 14';
+const VERSIONE = 'Versione 15';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -110,7 +110,7 @@ function rigaPren(p, extra) {
     <small>${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}${persone(p) ? ', ' + plur(persone(p), 'ospite', 'ospiti') : ''}</small></span></button><div class="riga-dx">${extra || ''}</div></div>`;
 }
 function compitiPulizia(da, a) {
-  const P = prenAttive();
+  const P = prenVere();
   return P.filter(p => p.partenza >= da && p.partenza <= a).map(p => ({ p, data: p.partenza, pross: P.filter(q => q.unitaId === p.unitaId && q.id !== p.id && q.arrivo >= p.partenza).sort((x, y) => x.arrivo.localeCompare(y.arrivo))[0] || null }))
     .sort((x, y) => x.data.localeCompare(y.data) || nomeUnita(x.p.unitaId).localeCompare(nomeUnita(y.p.unitaId), 'it'));
 }

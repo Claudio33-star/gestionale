@@ -22,7 +22,11 @@ function vImpostazioni() {
   ${card({ ico: 'utenti', tono: 'neutro', t: 'Accesso e dispositivi', s: S.mode === 'cloud' ? 'Sei entrato come ' + esc(S.utente) : 'Dati salvati solo in questo browser', h: `
     <p class="small">I dati sono gli stessi su ogni dispositivo in cui entri con la tua email e la tua password.</p>
     <p class="muted small">Per avere l'icona sul telefono: apri questo indirizzo in Safari, premi Condividi e scegli Aggiungi alla schermata Home. Sul Mac: in Safari apri il menu File e scegli Aggiungi al Dock.</p>
-    ${S.mode === 'cloud' ? '<div><button class="btn" data-act="esci">Esci da questo dispositivo</button></div>' : ''}` })}` };
+    ${S.mode === 'cloud' ? `<div class="pw"><b class="small">Cambia password</b><div class="grid due">
+      <div class="f"><label for="pw-nuova">Nuova password</label><input id="pw-nuova" type="password" data-pw="a" value="${esc(ui.pw.a)}" autocomplete="new-password" minlength="8"></div>
+      <div class="f"><label for="pw-conferma">Scrivila di nuovo</label><input id="pw-conferma" type="password" data-pw="b" value="${esc(ui.pw.b)}" autocomplete="new-password" minlength="8"></div></div>
+      <div class="tools"><button class="btn" data-act="pw-cambia">${icona('chiave')}Salva la nuova password</button><span class="muted small">Almeno 8 caratteri. Sugli altri dispositivi dovrai rientrare con quella nuova.</span></div></div>
+    <div><button class="btn" data-act="esci">Esci da questo dispositivo</button></div>` : ''}` })}` };
 }
 function vAltro() {
   const voci = [['risposte', 'Risposte', 'Messaggi per gli ospiti, in cinque lingue'], ['schedine', 'Schedine', 'Ospiti da comunicare ad Alloggiati Web'], ['prezzi', 'Prezzi', 'Listino, regole, periodi ed eventi'], ['impostazioni', 'Impostazioni', 'Booking e Airbnb, strutture, camere, aspetto']];

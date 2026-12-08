@@ -33,12 +33,14 @@ function ciambella(parti, centro, sotto) {
 }
 function camera(u, oggi, P, im, eventi, tinta) {
   const mie = P.filter(p => p.unitaId === u.id);
-  const esce = mie.find(p => p.partenza === oggi), entra = mie.find(p => p.arrivo === oggi), dentro = mie.find(p => p.arrivo < oggi && p.partenza > oggi);
-  const pross = mie.filter(q => q.arrivo > oggi).sort((a, b) => a.arrivo.localeCompare(b.arrivo))[0];
+  const esce = mie.find(p => p.partenza === oggi && !G.chiusura(p)), entra = mie.find(p => p.arrivo === oggi), dentro = mie.find(p => p.arrivo < oggi && p.partenza > oggi);
+  const pross = mie.filter(q => q.arrivo > oggi && !G.chiusura(q)).sort((a, b) => a.arrivo.localeCompare(b.arrivo))[0];
   const barra = q => { const tot = Math.max(1, notti(q)), fatte = Math.min(tot, Math.max(0, G.diffDays(q.arrivo, oggi)) + 1); return `<span class="c-piede"><small><span>Notte ${fatte} di ${tot}</span><span>fino a ${esc(dataBreve(q.partenza))}</span></small><span class="c-prog"><i style="width:${Math.round(fatte / tot * 100)}%"></i></span></span>`; };
   const poi = pross ? `<span class="c-piede"><small><span>Prossimo arrivo</span><span>${esc(dataBreve(pross.arrivo))}</span></small></span>` : '<span class="c-piede"><small><span>Nessun arrivo in vista</span></small></span>';
   let k = 'libera', stato = pill('Libera'), p = null, corpo = '', piede = '';
-  if (esce && entra) { k = 'cambio'; stato = pill('Cambio ospiti'); p = entra; corpo = chi(entra, 'Esce ' + nomeP(esce)); piede = barra(entra); }
+  const chiusa = [entra, dentro].find(q => q && G.chiusura(q));
+  if (chiusa) { k = 'chiusa'; stato = pill('Chiusa'); p = chiusa; corpo = `<span class="chi">${ico('lucchetto', 'neutro')}<span><b>Data chiusa</b><small>Non in vendita</small></span></span>`; piede = `<span class="c-piede"><small><span>Chiusa</span><span>fino a ${esc(dataBreve(chiusa.partenza))}</span></small></span>`; }
+  else if (esce && entra) { k = 'cambio'; stato = pill('Cambio ospiti'); p = entra; corpo = chi(entra, 'Esce ' + nomeP(esce)); piede = barra(entra); }
   else if (entra) { k = 'arrivo'; stato = pill('Arriva oggi'); p = entra; corpo = chi(entra, CANALI[entra.canale] || 'Altro'); piede = barra(entra); }
   else if (dentro) { k = 'occupata'; stato = pill('Occupata'); p = dentro; corpo = chi(dentro, CANALI[dentro.canale] || 'Altro'); piede = barra(dentro); }
   else if (esce) { k = 'partenza'; stato = pill('Parte oggi'); p = esce; corpo = chi(esce, 'Poi libera stanotte'); piede = poi; }
@@ -67,18 +69,18 @@ function vOggi() {
   nSfum = 0;
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), fine30 = G.addDays(oggi, 30), im = imp(), eventi = arr('eventi');
   const strutture = struttureOrd(), attive = unitaAttive(), ids = new Set(attive.map(u => u.id));
-  const P = prenAttive().filter(p => ids.has(p.unitaId));
-  const arrivi = P.filter(p => p.arrivo === oggi), partenze = P.filter(p => p.partenza === oggi);
+  const P = prenAttive().filter(p => ids.has(p.unitaId)), V = P.filter(p => !G.chiusura(p));
+  const arrivi = V.filter(p => p.arrivo === oggi), partenze = V.filter(p => p.partenza === oggi);
   const occNotte = g => new Set(P.filter(p => p.arrivo <= g && p.partenza > g).map(p => p.unitaId)).size;
-  const occupate = occNotte(oggi), libere = Math.max(0, attive.length - occupate), inCasa = new Set(P.filter(p => p.arrivo < oggi && p.partenza > oggi).map(p => p.unitaId)).size;
-  const futuri = P.filter(p => p.arrivo > oggi).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
-  const prossPartenza = P.filter(p => p.partenza > oggi).sort((a, b) => a.partenza.localeCompare(b.partenza))[0];
+  const occupate = occNotte(oggi), libere = Math.max(0, attive.length - occupate), inCasa = new Set(V.filter(p => p.arrivo < oggi && p.partenza > oggi).map(p => p.unitaId)).size;
+  const futuri = V.filter(p => p.arrivo > oggi).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
+  const prossPartenza = V.filter(p => p.partenza > oggi).sort((a, b) => a.partenza.localeCompare(b.partenza))[0];
   const g7 = Array.from({ length: 7 }, (_, i) => G.addDays(oggi, i)), g30 = Array.from({ length: 30 }, (_, i) => G.addDays(oggi, i));
   const occG = g30.map(occNotte), nOcc = occG.reduce((a, b) => a + b, 0), occ = attive.length ? Math.round(nOcc / (attive.length * 30) * 100) : 0;
   const m1 = oggi.slice(0, 8) + '01', m2 = G.addMonths(oggi, 1), perGiorno = Array.from({ length: G.diffDays(m1, m2) }, () => 0), iMese = G.toDate(oggi).getUTCMonth(), iOra = G.diffDays(m1, oggi);
   let incasso = 0, nottiMese = 0, nottiConImporto = 0;
   const perCanale = {};
-  P.forEach(p => {
+  V.forEach(p => {
     const tot = notti(p); if (!tot) return;
     const a30 = p.arrivo > oggi ? p.arrivo : oggi, b30 = p.partenza < fine30 ? p.partenza : fine30, n30 = G.diffDays(a30, b30);
     if (n30 > 0) { const c = CANALI[p.canale] ? p.canale : 'altro'; perCanale[c] = (perCanale[c] || 0) + n30; }
@@ -97,8 +99,8 @@ function vOggi() {
   </section>`;
   const wg = o => `<div class="wg ${o.c}${o.largo ? ' largo' : ''}"><div class="wg-l"><span class="wg-i">${icona(o.ico)}</span><span>${o.l}</span></div><div class="wg-n">${o.n}</div><div class="wg-s">${esc(o.s || '')}</div><div class="wg-v" aria-hidden="true">${o.v || ''}</div></div>`;
   const widget = `<div class="wgs">
-    ${wg({ c: 'blu', ico: 'arrivo', l: 'Arrivi oggi', n: arrivi.length, s: arrivi.length ? nomi(arrivi) : futuri[0] ? 'Prossimo ' + dataBreve(futuri[0].arrivo) : 'Nessun arrivo in vista', v: miniSett(g7, g7.map(g => P.filter(p => p.arrivo === g).length), 'arrivo', 'arrivi') })}
-    ${wg({ c: 'arancio', ico: 'partenza', l: 'Partenze oggi', n: partenze.length, s: partenze.length ? nomi(partenze) : prossPartenza ? 'Prossima ' + dataBreve(prossPartenza.partenza) : 'Nessuna partenza in vista', v: miniSett(g7, g7.map(g => P.filter(p => p.partenza === g).length), 'partenza', 'partenze') })}
+    ${wg({ c: 'blu', ico: 'arrivo', l: 'Arrivi oggi', n: arrivi.length, s: arrivi.length ? nomi(arrivi) : futuri[0] ? 'Prossimo ' + dataBreve(futuri[0].arrivo) : 'Nessun arrivo in vista', v: miniSett(g7, g7.map(g => V.filter(p => p.arrivo === g).length), 'arrivo', 'arrivi') })}
+    ${wg({ c: 'arancio', ico: 'partenza', l: 'Partenze oggi', n: partenze.length, s: partenze.length ? nomi(partenze) : prossPartenza ? 'Prossima ' + dataBreve(prossPartenza.partenza) : 'Nessuna partenza in vista', v: miniSett(g7, g7.map(g => V.filter(p => p.partenza === g).length), 'partenza', 'partenze') })}
     ${wg({ c: 'verde', largo: true, ico: 'euro', l: 'Incasso di ' + MESI_L[iMese], n: eur(incasso), s: plur(nottiMese, 'notte venduta', 'notti vendute') + (media ? ', in media ' + eur(media) + ' a notte' : ''),
       v: `<div class="area">${areaSvg(perGiorno, maxG)}<i class="oggi-p" style="left:${((iOra + .5) / perGiorno.length * 100).toFixed(2)}%;bottom:${(perGiorno[iOra] / maxG * ALTO).toFixed(1)}%"></i></div><div class="area-l"><span>1 ${MESI[iMese]}</span><span>${perGiorno.length} ${MESI[iMese]}</span></div>` })}
   </div>`;
@@ -109,8 +111,8 @@ function vOggi() {
   const sezCamere = `<div class="sez"><h2>Camere e appartamenti</h2><span>${plur(occupate, 'occupata', 'occupate')}, ${plur(libere, 'libera', 'libere')} stanotte</span></div>${camere}`;
 
   const pulOggi = compitiPulizia(oggi, oggi), pulDaFare = pulOggi.filter(t => !t.p.puliziaFatta).length;
-  const daInviare = P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length;
-  const daCompletare = P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length;
+  const daInviare = V.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length;
+  const daCompletare = V.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length;
   const daSaldare = arrivi.filter(p => !p.pagato).length, inSospesoN = pulDaFare + daInviare + daCompletare + daSaldare;
   const voce = o => { const tag = o.href ? `a href="${o.href}"` : `button type="button" data-act="vai-filtro" data-v="${o.v}"`; return `<${tag} class="todo"><span class="tile${o.n ? '' : ' spento'}" style="--c:var(--${o.col})">${icona(o.ico)}</span><span><b>${o.t}</b><small>${o.s}</small></span>${o.n ? `<span class="conta">${o.n}</span>` : `<span class="segno-ok" title="A posto">${icona('check')}</span>`}<span class="freccia">${icona('dx')}</span></${o.href ? 'a' : 'button'}>`; };
   const cardDaFare = card({ cls: 'c-dafare', ico: 'check', col: inSospesoN ? 'rosso' : 'verde', t: 'Da fare oggi', s: inSospesoN ? 'Quello che aspetta te' : 'Tutto a posto', flush: true, h:
@@ -131,6 +133,22 @@ function vOggi() {
     h: prossimi.length ? prossimi.map(p => rigaArrivo(p, oggi)).join('') : vuotoG('arrivo', 'Nessun arrivo in programma', 'Le nuove prenotazioni compariranno qui.'),
     f: '<a href="#prenotazioni">Vedi tutte le prenotazioni</a>' });
 
+  /* Arrivi e check-in: il lavoro di chi accoglie. Chi è arrivato ieri o arriva entro tre giorni, a che punto è il check-in online e, quando tutto è pronto, l'invio alla Polizia. */
+  const cod = codItalia(), fra3 = G.addDays(oggi, 3), nube = S.mode === 'cloud';
+  const accoglienza = V.filter(p => !p.schedineInviate && p.arrivo >= ieri && p.arrivo <= fra3 && !(p.sync && p.sync.daCompletare)).sort((a, b) => a.arrivo.localeCompare(b.arrivo));
+  const rigaCk = p => {
+    const st = G.checkin.stato(p).k, pronta = !G.schedinePren(p, cod).problemi.length, qui = p.arrivo <= oggi, inCorso = ui.ck.inCorso === p.id;
+    const quando = p.arrivo === oggi ? 'Arriva oggi' : p.arrivo === ieri ? 'Arrivato ieri' : p.arrivo === G.addDays(oggi, 1) ? 'Arriva domani' : 'Arriva ' + dataBreve(p.arrivo);
+    const segno = pronta ? pill(st === 'compilato' || st === 'controllato' ? 'Compilato dagli ospiti' : 'Dati pronti', 'ok') : st === 'attesa' ? pill('In attesa degli ospiti', 'warn') : st === 'nessuno' ? pill('Link da mandare', 'bad') : pill('Dati incompleti', 'bad');
+    const az = pronta && qui && nube && algCollegata((S.d.unita[p.unitaId] || {}).strutturaId) ? `<button class="btn sm primary" data-act="alg-invia" data-id="${esc(p.id)}"${inCorso ? ' disabled' : ''}>${inCorso ? 'Invio in corso…' : 'Documenti visti: invia'}</button>`
+      : `<button class="btn sm" data-act="apri" data-id="${esc(p.id)}">${st === 'nessuno' && !pronta ? 'Prepara il link' : 'Apri'}</button>`;
+    return `<div class="riga"><button class="riga-chi" data-act="apri" data-id="${esc(p.id)}">${avatar(p)}<span><b>${esc(nomeP(p))}</b><small>${esc(quando)}, ${esc(nomeUnita(p.unitaId))}, ${plur(notti(p), 'notte', 'notti')}</small></span></button><div class="riga-dx">${segno}${az}</div></div>`;
+  };
+  const esitoCk = ui.ck.esito && S.d.prenotazioni[ui.ck.esito.id] ? `<div class="card-b">${esitoInvioHtml({ ...ui.ck.esito, testo: nomeP(S.d.prenotazioni[ui.ck.esito.id]) + ': ' + ui.ck.esito.testo })}</div>` : '';
+  const cardCheckin = accoglienza.length || esitoCk ? card({ cls: 'c-checkin', ico: 'telefono', col: 'indaco', t: 'Arrivi e check-in', s: 'Da ieri a fra tre giorni: i dati degli ospiti e l\'invio alla Polizia', flush: true,
+    h: esitoCk + `<div class="righe">${accoglienza.map(rigaCk).join('')}</div>`,
+    f: 'L\'invio alla Polizia si fa dal giorno dell\'arrivo, dopo aver visto i documenti.' }) : '';
+
   const cardGrafico = card({ cls: 'c-grafico', ico: 'trend', col: 'vivo', t: 'Occupazione dei prossimi 30 giorni', s: `${nOcc} notti vendute su ${attive.length * 30}`, az: `<span class="grande">${occ}%</span>`,
     h: graficoOcc(g30, occG, attive.length) + '<p class="muted small">Unità occupate ogni notte. Il punto è stanotte, le fasce grigie sono venerdì e sabato.</p>' });
   const colori = { booking: 'var(--ch-booking)', airbnb: 'var(--ch-airbnb)', diretto: 'var(--ch-diretto)', altro: 'var(--ch-altro)' };
@@ -140,6 +158,6 @@ function vOggi() {
   const evOggi = eventi.filter(e => e.dal <= oggi && oggi <= e.al).map(e => e.nome);
   const giornata = !arrivi.length && !partenze.length ? 'nessun arrivo e nessuna partenza oggi' : plur(arrivi.length, 'arrivo', 'arrivi') + ' e ' + plur(partenze.length, 'partenza', 'partenze') + ' oggi';
   return { t: saluto(), s: dataLunga(oggi) + ', ' + giornata + (evOggi.length ? '. In corso: ' + evOggi.join(', ') : ''),
-    h: `<div class="cima">${hero}${widget}</div>${sezCamere}<div class="g3${cardConf ? ' tre' : ''}">${cardDaFare}${cardProssimi}${cardConf}</div><div class="g2">${cardGrafico}${cardCanali}</div>` };
+    h: `<div class="cima">${hero}${widget}</div>${sezCamere}${cardCheckin}<div class="g3${cardConf ? ' tre' : ''}">${cardDaFare}${cardProssimi}${cardConf}</div><div class="g2">${cardGrafico}${cardCanali}</div>` };
 }
 
