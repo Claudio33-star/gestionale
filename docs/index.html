@@ -31,9 +31,11 @@
   --ok:#4cd787; --ok-soft:#12301e; --warn:#ffb14a; --warn-soft:#3a2710; --bad:#ff6b61; --bad-soft:#3a1715; --info:#5aa7ff; --info-soft:#10243f; --viola:#a78bfa; --viola-soft:#251b45;
   --ch-booking:#2f78ee; --ch-airbnb:#e8525a; --ch-diretto:#109672; --ch-altro:#8562dc;
   --hero-1:#1d4138; --hero-2:#0c1412;
-  --ombra:0 0 0 1px rgba(255,255,255,.08);
-  --ombra-2:0 0 0 1px rgba(255,255,255,.14),0 16px 36px rgba(0,0,0,.6);
+  --ombra:0 0 0 1px rgba(255,255,255,.075),inset 0 1px 0 rgba(255,255,255,.05),0 22px 44px -28px rgba(0,0,0,.9);
+  --ombra-2:0 0 0 1px rgba(255,255,255,.15),inset 0 1px 0 rgba(255,255,255,.08),0 20px 40px -12px rgba(0,0,0,.72);
   --ombra-lg:0 24px 70px rgba(0,0,0,.75);
+  /* Gli aloni di luce dello sfondo, il filo di luce sul bordo alto di riquadri e pulsanti */
+  --alone-1:rgba(63,213,174,.115); --alone-2:rgba(112,110,242,.105); --forza-1:17%; --forza-2:13%; --luce:rgba(255,255,255,.06); --btn-luce:rgba(255,255,255,.95);
   --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6; --rosa:#ff5c8a; --terra:#a8845c;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
   --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
@@ -51,6 +53,7 @@
   --ombra:0 0 0 1px rgba(0,0,0,.035),0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05);
   --ombra-2:0 0 0 1px rgba(0,0,0,.05),0 2px 6px rgba(0,0,0,.06),0 16px 36px rgba(0,0,0,.11);
   --ombra-lg:0 24px 70px rgba(0,0,0,.3);
+  --alone-1:rgba(23,184,144,.12); --alone-2:rgba(94,92,230,.075); --forza-1:15%; --forza-2:9%; --luce:rgba(255,255,255,.8); --btn-luce:rgba(255,255,255,.16);
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -908,6 +911,126 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
   /* Sul telefono i campi dei fogli hanno il carattere a 16: sotto quella misura l'iPhone ingrandisce la pagina a ogni tocco su un campo */
   #mag-form input:not(.mg-num):not([type=checkbox]),#mag-form select,#mag-form textarea{font-size:16px}
 }
+
+/* ===== Versione 17: profondità, luce e movimento più fluido =====
+   Niente di nuovo da imparare: stessi riquadri, stessi colori. Cambia come sono fatti: lo sfondo ha due aloni di luce molto tenui,
+   i riquadri un filo di luce sul bordo alto, i pulsanti rispondono, il segno della sezione scelta scivola da una voce all'altra,
+   i numeri grandi si mettono a fuoco entrando, la finestra è un pannello staccato dal bordo (sul telefono un foglio che sale). */
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 20%,transparent) transparent}
+::selection{background:color-mix(in srgb,var(--accent) 36%,transparent)}
+/* Lo sfondo: gli aloni restano fermi mentre il contenuto scorre. La barra in alto è trasparente finché non si scorre. */
+.main{background:radial-gradient(1150px 520px at 8% -110px,var(--alone-1),transparent 64%),radial-gradient(940px 470px at 100% -130px,var(--alone-2),transparent 62%)}
+/* Ogni sezione ha la sua tinta, la stessa della sua icona nel menu: cambiando sezione gli aloni sfumano da un colore all'altro.
+   (--tinta-1 e --tinta-2 sono i due colori; quanto si vedono dipende dall'aspetto, scuro o chiaro: --forza-1 e --forza-2, in cima.) */
+@property --alone-1{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --alone-2{syntax:"<color>";inherits:true;initial-value:transparent}
+.main{--tinta-1:#3fd5ae;--tinta-2:#706ef2;--alone-1:color-mix(in srgb,var(--tinta-1) var(--forza-1),transparent);--alone-2:color-mix(in srgb,var(--tinta-2) var(--forza-2),transparent);transition:--alone-1 .8s ease,--alone-2 .8s ease}
+.main[data-v=planning]{--tinta-1:#ff5a4d;--tinta-2:#ff9f0a}
+.main[data-v=prenotazioni]{--tinta-1:#2f8cff;--tinta-2:#706ef2}
+.main[data-v=pulizie]{--tinta-1:#2fb8d4;--tinta-2:#3fd5ae}
+.main[data-v=magazzino]{--tinta-1:#c79a68;--tinta-2:#ff9f0a}
+.main[data-v=risposte]{--tinta-1:#ff5c8a;--tinta-2:#a78bfa}
+.main[data-v=schedine]{--tinta-1:#706ef2;--tinta-2:#2f8cff}
+.main[data-v=prezzi]{--tinta-1:#34c26b;--tinta-2:#2fb8d4}
+.main[data-v=impostazioni]{--tinta-1:#8e8e96;--tinta-2:#706ef2}
+.rail{background:radial-gradient(360px 240px at 0 0,var(--alone-1),transparent 72%),var(--side)}
+.barra{background-color:transparent;transition:background-color .25s,border-color .25s}
+.main.giu .barra{background-color:color-mix(in srgb,var(--canvas) 74%,transparent)}
+/* La ricerca in alto si allarga quando ci si scrive */
+.cerca{transition:background .12s,border-color .12s,box-shadow .12s,width .3s cubic-bezier(.2,.8,.2,1)}
+.barra .cerca:not(.locale):focus-within{width:300px}
+/* Entrando in una sezione, i riquadri che stanno dentro una griglia arrivano uno dopo l'altro.
+   ("backwards" e non "both": finita l'animazione non resta niente di suo, così schede e riquadri si sollevano ancora sotto il puntatore.) */
+#vista.entra :is(.wgs,.camere,.g2,.g3,.cols,.passi)>*{animation:su .5s cubic-bezier(.2,.8,.2,1) .06s backwards}
+#vista.entra :is(.wgs,.camere,.g2,.g3,.cols,.passi)>*:nth-child(2){animation-delay:.12s}
+#vista.entra :is(.wgs,.camere,.g2,.g3,.cols,.passi)>*:nth-child(3){animation-delay:.18s}
+#vista.entra :is(.wgs,.camere,.g2,.g3,.cols,.passi)>*:nth-child(n+4){animation-delay:.24s}
+/* Riquadri: una sfumatura appena percettibile dall'alto, come una superficie illuminata */
+.card,.wg,.elenco,.voci,.passo{background-image:linear-gradient(180deg,var(--luce),transparent 110px)}
+:root[data-aspetto="chiaro"] :is(.card,.wg,.elenco,.voci,.passo){background-image:none}
+/* Pulsanti: un filo di luce in alto; quello principale si solleva appena sotto il puntatore */
+.btn{box-shadow:inset 0 1px 0 var(--luce)}
+.btn.primary{background-image:linear-gradient(180deg,rgba(255,255,255,0),rgba(0,0,0,.08));box-shadow:inset 0 1px 0 var(--btn-luce),0 1px 2px rgba(0,0,0,.24),0 8px 18px -6px rgba(0,0,0,.4)}
+@media (hover:hover){.btn.primary:hover{transform:translateY(-1px);box-shadow:inset 0 1px 0 var(--btn-luce),0 2px 4px rgba(0,0,0,.24),0 12px 22px -6px rgba(0,0,0,.46)}}
+.btn.primary:active{transform:scale(.975)}
+.btn.icona{box-shadow:none}
+/* Caselle da spuntare disegnate, uguali su ogni dispositivo */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;margin:0;border:1.5px solid var(--line-2);border-radius:6.5px;background:var(--surface);display:inline-grid;place-content:center;cursor:pointer;transition:background-color .15s,border-color .15s,transform .1s}
+input[type=checkbox]::before{content:"";width:11px;height:11px;background:var(--btn-ink);clip-path:polygon(13% 50%,0 64%,39% 100%,100% 21%,86% 8%,37% 69%);transform:scale(0);transition:transform .2s cubic-bezier(.3,1.5,.5,1)}
+input[type=checkbox]:hover{border-color:color-mix(in srgb,var(--ink) 45%,transparent)}
+input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+input[type=checkbox]:checked::before{transform:none}
+input[type=checkbox]:active{transform:scale(.9)}
+input[type=checkbox]:disabled{opacity:.5;cursor:default}
+/* Etichette di stato e tessere colorate: un bordo sottile del loro colore, un alone sotto le tessere */
+.pill{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent)}
+.tile,.wg-i{box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12),0 7px 14px -7px color-mix(in srgb,var(--c,transparent) 75%,transparent)}
+.nav-i{box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14),inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.2)}
+/* Il segno della sezione scelta è uno solo e scivola da una voce all'altra (la posizione la scrive segnaNav, in 50-interfaccia.js) */
+#nav{position:relative}
+#nav::before{content:"";position:absolute;left:0;right:0;top:0;height:var(--h,42px);border-radius:11px;background:var(--sel);box-shadow:inset 0 1px 0 var(--luce);transform:translateY(var(--y,0px));opacity:var(--on,0);pointer-events:none}
+#nav.pronto::before{transition:transform .36s cubic-bezier(.3,1.22,.4,1),height .2s,opacity .2s}
+#nav a{z-index:1}
+#nav a[aria-current="page"]{background:transparent}
+#nav a .nav-i{transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+@media (hover:hover){#nav a:hover .nav-i{transform:scale(1.07)}}
+/* Selettori a più voci: nella pagina la voce scelta è un segno solo che scivola (lo muove segnaSeg, in 50-interfaccia.js) */
+.seg.scorre{position:relative}
+.seg.scorre::before{content:"";position:absolute;top:3px;bottom:3px;left:0;width:var(--w,0px);transform:translateX(var(--x,0px));border-radius:8.5px;background:var(--surface);box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 4px rgba(0,0,0,.16),inset 0 1px 0 var(--luce);pointer-events:none}
+.seg.scorre.via::before{transition:transform .32s cubic-bezier(.3,1.18,.4,1),width .32s cubic-bezier(.3,1.18,.4,1)}
+.seg.scorre button{position:relative}
+.seg.scorre button[aria-pressed="true"]{background:transparent;box-shadow:none}
+/* Il titolo della sezione cambia con una dissolvenza breve */
+@keyframes titolo{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+.barra-t.cambia>*{animation:titolo .4s cubic-bezier(.2,.8,.2,1) both}
+.barra-t.cambia>#sotto{animation-delay:.06s}
+/* Entrando in una sezione i numeri grandi si mettono a fuoco, e le barre del planning si stendono da sinistra, una riga dopo l'altra */
+@keyframes nitido{from{opacity:0;filter:blur(8px);transform:translateY(8px)}to{opacity:1;filter:blur(0);transform:none}}
+#vista.entra :is(.hero-n,.wg-n,.grande,.hs b){animation:nitido .62s cubic-bezier(.2,.8,.2,1) .14s backwards}
+#vista.entra .wg:nth-child(2) .wg-n{animation-delay:.2s}
+#vista.entra .wg:nth-child(3) .wg-n{animation-delay:.26s}
+@keyframes stende{from{clip-path:inset(0 100% 0 0 round 10px);opacity:.35}to{clip-path:inset(0 0 0 0 round 10px);opacity:1}}
+#vista.entra .plan .bar{animation:stende .52s cubic-bezier(.2,.8,.2,1) .08s backwards}
+#vista.entra .plan-row:nth-child(4) .bar{animation-delay:.12s}
+#vista.entra .plan-row:nth-child(5) .bar{animation-delay:.16s}
+#vista.entra .plan-row:nth-child(6) .bar{animation-delay:.2s}
+#vista.entra .plan-row:nth-child(7) .bar{animation-delay:.24s}
+#vista.entra .plan-row:nth-child(n+8) .bar{animation-delay:.28s}
+/* Il riquadro scuro di Oggi: l'anello ha un alone, e una luce lenta lo attraversa */
+.an-v{filter:drop-shadow(0 0 8px rgba(94,234,212,.42))}
+@keyframes respiro{0%,100%{opacity:.5;transform:translate3d(0,0,0)}50%{opacity:1;transform:translate3d(-5%,6%,0)}}
+.hero::before{content:"";position:absolute;right:-12%;top:-45%;width:66%;height:130%;background:radial-gradient(closest-side,rgba(94,234,212,.14),transparent);pointer-events:none;animation:respiro 10s ease-in-out infinite}
+/* Schede delle camere e barre del planning: più rilievo sotto il puntatore */
+.cam-c::after{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+@media (hover:hover){.cam:hover .cam-c::after{transform:translate(-10px,-8px) scale(1.06)}}
+.bar{box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 .5px rgba(0,0,0,.12),0 2px 5px rgba(0,0,0,.22)}
+.bar.dc,.bar.chiusa{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c,var(--line-2)) 70%,transparent)}
+.bar.chiusa{box-shadow:inset 0 0 0 1px var(--line-2)}
+@media (hover:hover){.bar:hover{transform:translateY(-1px)}}
+/* Le figure degli stati vuoti galleggiano piano */
+@keyframes galleggia{0%,100%{transform:none}50%{transform:translateY(-5px)}}
+.vuoto-g>.ico,.vuoto-g>.tile{animation:galleggia 4.5s ease-in-out infinite}
+/* La finestra: un pannello staccato dal bordo, con gli angoli tondi; dietro, la pagina sfuma di più */
+dialog#dlg{margin:10px 10px 10px auto;height:calc(100% - 20px);max-height:calc(100% - 20px);width:min(660px,calc(100% - 20px));border-radius:24px;overflow:hidden;box-shadow:0 0 0 1px var(--line),var(--ombra-lg)}
+dialog#dlg::backdrop{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(7px) saturate(1.15);backdrop-filter:blur(7px) saturate(1.15)}
+:root[data-aspetto="chiaro"] dialog#dlg::backdrop{background:rgba(20,22,28,.28)}
+#dlg #toast{left:calc(100% - min(660px,100% - 20px) - 10px);right:10px;max-width:calc(min(660px,100% - 20px) - 32px)}
+/* La schermata di accesso entra con lo stesso movimento */
+#accesso:not([hidden]) .acc{animation:su .5s cubic-bezier(.2,.8,.2,1) both}
+@media (max-width:640px){
+  /* Il segno della sezione scelta, nella barra in basso, scivola anche lui (--i è il numero della voce) */
+  .tabs a[aria-current="page"]::before{display:none}
+  .tabs::before{content:"";position:absolute;top:0;left:calc(4px + (100% - 8px) / 5 * (var(--i,0) + .5) - 13px);width:26px;height:3px;border-radius:0 0 3px 3px;background:var(--accent);opacity:var(--on,0);pointer-events:none}
+  .tabs.pronto::before{transition:left .34s cubic-bezier(.3,1.2,.4,1),opacity .2s}
+  .tabs a svg{transition:transform .25s cubic-bezier(.3,1.5,.5,1)}
+  .tabs a[aria-current="page"] svg{transform:translateY(-1px) scale(1.06)}
+  /* Sul telefono la finestra è un foglio: sale dal basso, ha gli angoli tondi in alto e lascia vedere un filo di pagina */
+  dialog#dlg{margin:auto 0 0;width:100%;height:calc(100% - 8px - env(safe-area-inset-top));max-height:none;border-radius:22px 22px 0 0;box-shadow:0 -1px 0 var(--luce),var(--ombra-lg)}
+  .dlg-h{padding-top:20px;position:relative}
+  .dlg-h::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:5px;margin-left:-19px;border-radius:99px;background:var(--line-2)}
+  #dlg #toast{left:0;right:0;max-width:calc(100% - 32px)}
+}
+@media (prefers-reduced-motion: reduce){.barra-t.cambia>*,.hero::before,.vuoto-g>.ico,.vuoto-g>.tile,#accesso .acc,#vista.entra *{animation:none!important}#nav::before,.tabs::before,.seg.scorre::before{transition:none!important}}
 </style>
 </head>
 <body>
@@ -2254,7 +2377,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 16';
+const VERSIONE = 'Versione 17';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -2275,10 +2398,44 @@ function render() {
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
     : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, magazzino: vMagazzino, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
   $('#titolo').textContent = out.t; $('#sotto').textContent = out.s || '';
-  el.classList.toggle('entra', !caricando && ui.anima); if (!caricando) ui.anima = false;
+  const anima = !caricando && ui.anima; if (!caricando) ui.anima = false;
+  /* La sezione aperta, per lo stile: ogni sezione tinge lo sfondo con il colore della sua icona (vedi stile.css, versione 17). */
+  main.dataset.v = caricando ? '' : v;
+  el.classList.toggle('entra', anima);
+  /* Cambiando sezione il titolo si dissolve in quello nuovo: la classe va tolta e rimessa perché l'animazione riparta. */
+  if (anima) { const bt = $('.barra-t'); bt.classList.remove('cambia'); void bt.offsetWidth; bt.classList.add('cambia'); }
   el.innerHTML = avvisiHtml() + out.h;
   const sc2 = $('.plan-scroll'); if (sc2 && sl != null) sc2.scrollLeft = sl;
   main.scrollTop = st;
+  segnaNav(); segnaSeg();
+}
+/* Il segno della sezione scelta è uno solo (#nav::before nella colonna, .tabs::before nella barra del telefono) e scivola da una voce all'altra:
+   qui gli si dice dove sta la voce scelta. Le voci vengono ridisegnate a ogni render, il segno no: per questo può muoversi.
+   La prima volta si mette al suo posto senza movimento ("pronto" arriva un attimo dopo). */
+function segnaNav() {
+  const nav = $('#nav'), a = nav.querySelector('a[aria-current="page"]'), tabs = $('#tabs'), i = [...tabs.children].findIndex(x => x.hasAttribute('aria-current'));
+  nav.style.setProperty('--on', a ? 1 : 0);
+  if (a) { nav.style.setProperty('--y', a.offsetTop + 'px'); nav.style.setProperty('--h', a.offsetHeight + 'px'); }
+  tabs.style.setProperty('--on', i < 0 ? 0 : 1);
+  if (i >= 0) tabs.style.setProperty('--i', i);
+  if (!nav.classList.contains('pronto')) requestAnimationFrame(() => requestAnimationFrame(() => { nav.classList.add('pronto'); tabs.classList.add('pronto'); }));
+}
+/* Nei selettori a più voci (.seg) la voce scelta scivola dalla vecchia posizione alla nuova. Il selettore viene ridisegnato a ogni render:
+   si ricorda dov'era la voce scelta (sezione per sezione, selettore per selettore), la si rimette lì e un attimo dopo la si manda al posto nuovo.
+   Vale solo per i selettori della pagina, che cambiano con un render: quelli dentro una finestra restano come sono (vedi stile.css, .seg.scorre). */
+const segPrima = {};
+function segnaSeg(fermo) {
+  const v = vistaCorrente();
+  document.querySelectorAll('#vista .seg').forEach((seg, n) => {
+    seg.classList.add('scorre');
+    const b = seg.querySelector('button[aria-pressed="true"]'), k = v + ':' + n, prima = segPrima[k];
+    if (!b) { seg.classList.remove('scorre'); return; }
+    const ora = { x: b.offsetLeft, w: b.offsetWidth }, metti = o => { seg.style.setProperty('--x', o.x + 'px'); seg.style.setProperty('--w', o.w + 'px'); };
+    segPrima[k] = ora;
+    if (fermo || !prima || (prima.x === ora.x && prima.w === ora.w)) { metti(ora); return; }
+    metti(prima);
+    requestAnimationFrame(() => requestAnimationFrame(() => { seg.classList.add('via'); metti(ora); }));
+  });
 }
 
 function statoSch(p) {
@@ -4256,6 +4413,10 @@ window.addEventListener('hashchange', () => {
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
+/* Cambiando la larghezza della finestra le voci cambiano misura: i segni della voce scelta (menu e selettori) le seguono. */
+window.addEventListener('resize', () => { segnaNav(); segnaSeg(true); });
+/* Quando arriva il carattere dell'app le scritte cambiano di poco larghezza: i segni si rimettono al loro posto. */
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { segnaNav(); segnaSeg(true); });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */
 function applicaTema() {
   const r = document.documentElement, host = r.dataset.theme;

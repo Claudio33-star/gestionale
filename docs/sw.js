@@ -1,5 +1,5 @@
 /* Tiene in memoria l'app perché si apra subito, anche con poca rete. I dati non passano mai di qui. */
-const NOME = 'gestionale-versione-16';
+const NOME = 'gestionale-versione-17';
 const GUSCIO = ['./', 'manifest.webmanifest', 'icona-192.png', 'icona-180.png', 'risposte.html', 'risposte.webmanifest', 'risposte-192.png', 'risposte-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(NOME).then(c => c.addAll(GUSCIO)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== NOME).map(n => caches.delete(n)))).then(() => self.clients.claim())); });

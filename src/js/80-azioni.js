@@ -281,6 +281,10 @@ window.addEventListener('hashchange', () => {
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
+/* Cambiando la larghezza della finestra le voci cambiano misura: i segni della voce scelta (menu e selettori) le seguono. */
+window.addEventListener('resize', () => { segnaNav(); segnaSeg(true); });
+/* Quando arriva il carattere dell'app le scritte cambiano di poco larghezza: i segni si rimettono al loro posto. */
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { segnaNav(); segnaSeg(true); });
 /* L'app che mostra la pagina scrive data-theme sulla radice: lo ascolto solo quando l'aspetto scelto è Automatico. */
 function applicaTema() {
   const r = document.documentElement, host = r.dataset.theme;
