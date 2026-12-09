@@ -218,7 +218,8 @@ with sync_playwright() as p:
 
     # la memoria dell'app non deve mai tenere la pagina degli ospiti al posto del gestionale
     sw = (DOCS / 'sw.js').read_text(encoding='utf-8')
-    ok("checkin\\.html" in sw and 'checkin.html' not in sw.split('GUSCIO = ')[1].split(']')[0], 'la pagina per gli ospiti non viene tenuta in memoria dall\'app')
+    guscio = sw.split('GUSCIO = ')[1].split(']')[0]
+    ok("/\\/(checkin|chat)\\.html$/.test(u.pathname)) return;" in sw and 'checkin.html' not in guscio and 'chat.html' not in guscio, 'le pagine per gli ospiti (check-in e chat) non vengono tenute in memoria dall\'app')
 
     # ---------- Il gestionale ----------
     ospite = {'tipo': '17', 'cognome': 'PROVA', 'nome': 'OSPITE', 'sesso': '1', 'nascita': '1980-01-01', 'natoItalia': True, 'comuneNascita': {'c': '111111111', 'd': 'VERONA', 'p': 'VR'}, 'cittadinanza': {'c': '222222222', 'd': 'ITALIA', 'p': ''}, 'docTipo': 'IDENT', 'docNumero': 'AA1234567', 'docLuogo': {'c': '111111111', 'd': 'VERONA', 'p': 'VR'}}
@@ -242,7 +243,7 @@ with sync_playwright() as p:
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     doc = lambda i: pg.evaluate("window.__finto.docs().find(r => r.coll === 'prenotazioni' && r.id === '%s').data" % i)
     pg.goto(app_url + '#prenotazioni'); w(1000)
-    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 17', 'gestionale: dentro, versione 17')
+    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 18', 'gestionale: dentro, versione 18')
 
     # il link per gli ospiti
     pg.click('[data-act=apri][data-id=a]'); w(400)

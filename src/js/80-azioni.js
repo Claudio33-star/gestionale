@@ -92,6 +92,17 @@ document.addEventListener('click', async e => {
   if (act === 'alg-annulla') { ui.alg.aperto[t.dataset.sid] = false; delete ui.alg.bozza[t.dataset.sid]; render(); return; }
   if (act === 'alg-togli') { if (confermaDue(t, 'alg-togli:' + t.dataset.sid, 'Conferma: scollega')) await algTogli(t.dataset.sid); return; }
   if (act === 'alg-app') { await algAppartamenti(t.dataset.sid); return; }
+  /* Assistente per gli ospiti: la chiave del servizio, il link della chat, le conversazioni, la bozza di una risposta. */
+  if (act === 'ast-salva') { await astSalva(); return; }
+  if (act === 'ast-prova') { ui.ast.esito = null; await astProva(); return; }
+  if (act === 'ast-togli') { if (confermaDue(t, 'ast-togli', 'Conferma: togli la chiave')) await astTogli(); return; }
+  if (act === 'ast-link') { await astCreaLink(t.dataset.sid, false); return; }
+  if (act === 'ast-link-nuovo') { if (confermaDue(t, 'ast-link-nuovo:' + t.dataset.sid, 'Conferma: il vecchio link non funzionerà più')) await astCreaLink(t.dataset.sid, true); return; }
+  if (act === 'ast-copia-link' || act === 'ast-copia-invito') { await astCopia(t.dataset.sid, act === 'ast-copia-invito'); return; }
+  if (act === 'ast-apri') { astApri(t.dataset.id); return; }
+  if (act === 'ast-vista') { await astVista(t.dataset.id); return; }
+  if (act === 'ast-elimina') { if (confermaDue(t, 'ast-elimina:' + t.dataset.id, 'Sì, elimina')) await astElimina(t.dataset.id); return; }
+  if (act === 'ast-bozza') { await astBozza(); return; }
   if (act === 'pz-apri') { apriPrezzo(t.dataset.unita, t.dataset.data); return; }
   if (act === 'pz-giorni') { ui.prezzi.giorni = Number(t.dataset.v); render(); return; }
   if (act === 'pz-vista') { ui.prezzi.vista = t.dataset.v; render(); return; }
@@ -216,7 +227,7 @@ document.addEventListener('pointerdown', e => {
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
 /* I campi con le credenziali di Alloggiati Web nascono bloccati, così il browser non ci scrive da solo la password del gestionale: si sbloccano al primo tocco. */
-const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && el.dataset.alg && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
+const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && (el.dataset.alg || el.id === 'ast-chiave') && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
 document.addEventListener('pointerdown', sbloccaCampo, true);
 document.addEventListener('focusin', sbloccaCampo);
 /* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
@@ -233,6 +244,7 @@ document.addEventListener('input', e => {
   const c = e.target;
   if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.dataset && c.dataset.pw) { ui.pw[c.dataset.pw] = c.value; return; }
+  if (c.id === 'ast-chiave') { ui.ast.chiave = c.value; return; }
   if (c.dataset && c.dataset.mag) { magCampo(c); return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
@@ -274,10 +286,11 @@ document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id =
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest && e.target.closest('.mg-qr')) { e.preventDefault(); e.target.blur(); } });
 /* Esc chiude con lo stesso movimento del pulsante. */
 $('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
-$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; riempiDlg(''); });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; ui.ast.aperta = ''; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
-  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; }
+  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; }
+  if (vistaCorrente() !== 'risposte') ui.ast.nota = null;
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

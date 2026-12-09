@@ -42,7 +42,7 @@ function vRisposte() {
   const piede = SOLO ? `<a href="./">Apri il gestionale completo</a><span>${VERSIONE}</span>`
     : `<span>Vuoi l'assistente come app a sé, con la sua icona?</span><a href="risposte.html">Apri l'assistente da solo</a>`;
   return { t: 'Risposte', s: 'Rispondi a un ospite nella sua lingua',
-    h: `<div class="cols risp">
+    h: `${astDaGuardare() ? conversazioniHtml() : ''}<div class="cols risp">
   ${card({ ico: 'risposte', col: 'rosa', t: 'Messaggio dell\'ospite', s: 'Incollalo qui: riconosco da solo lingua e argomento', h: `
     <div class="grid due">
       <div class="f"><label for="risp-pren">Prenotazione</label><select id="risp-pren"><option value="">Nessuna: risposta senza nome e date</option>${pren.map(p => `<option value="${esc(p.id)}"${p.id === r.pren ? ' selected' : ''}>${esc(dataBreve(p.arrivo) + ' · ' + (p.referente || 'Senza nome') + ' · ' + nomeUnita(p.unitaId))}</option>`).join('')}</select></div>
@@ -53,10 +53,15 @@ function vRisposte() {
     <div class="f"><label id="risp-a-et">Argomenti, anche più di uno</label><div class="chips" id="risp-arg" role="group" aria-labelledby="risp-a-et">${rispArgHtml(k)}</div></div>` })}
   ${card({ ico: 'check', t: 'Risposta pronta', s: 'Puoi ritoccarla prima di copiarla', h: `
     <div class="avviso info" id="risp-nota"${k.nota ? '' : ' hidden'}>${icona('allerta')}<span>${esc(k.nota)}</span></div>
+    ${ui.ast.nota ? `<div class="avviso ${ui.ast.nota.k}" id="ast-nota">${icona(ui.ast.nota.k === 'ok' ? 'check' : 'allerta')}<span>${esc(ui.ast.nota.t)}</span></div>` : ''}
     <textarea id="risp-testo" rows="12" aria-label="Testo della risposta">${esc(rispTesto(k))}</textarea>
-    <div class="azioni"><button class="btn primary" data-act="risp-copia">${icona('check')}Copia la risposta</button><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener" data-act="risp-claude">${icona('globo')}Risposta su misura con Claude</a></div>
-    <p class="muted small">Per le domande fuori dal comune: il secondo pulsante copia una richiesta con il messaggio e i dati della prenotazione e apre Claude. Incollala lì e avrai una risposta scritta apposta. Rileggi sempre prima di inviare.</p>` })}
+    <div class="azioni"><button class="btn primary" data-act="risp-copia">${icona('check')}Copia la risposta</button>${S.ast.collegato
+      ? `<button class="btn" data-act="ast-bozza"${ui.ast.bozza ? ' disabled' : ''}>${icona('risposte')}${ui.ast.bozza ? 'L\'assistente sta scrivendo…' : 'Scrivi con l\'assistente'}</button>`
+      : `<a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener" data-act="risp-claude">${icona('globo')}Risposta su misura con Claude</a>`}</div>
+    <p class="muted small">${S.ast.collegato ? 'Per le domande fuori dal comune: il secondo pulsante fa scrivere la risposta all\'assistente, con il messaggio incollato e le informazioni della struttura. Rileggi sempre prima di inviare.'
+      : 'Per le domande fuori dal comune: il secondo pulsante copia una richiesta con il messaggio e i dati della prenotazione e apre Claude. Incollala lì e avrai una risposta scritta apposta. Rileggi sempre prima di inviare.'}</p>` })}
   </div>
+  ${astDaGuardare() ? '' : conversazioniHtml()}
   ${card({ ico: 'casa', t: 'Informazioni per gli ospiti', s: esc(c.o.struttura || 'Struttura') + ': si compilano una volta ed entrano nelle risposte. Dove manca un\'informazione la risposta resta sul generico', f: piede, h: `
     <div class="grid">
       ${campo('firma', 'Firma dei messaggi', 'placeholder="Il tuo nome"')}

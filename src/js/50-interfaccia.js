@@ -68,9 +68,9 @@ function installaHtml(classe) {
 }
 function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
-  return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
+  return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length, risposte: astDaGuardare() };
 }
-const VERSIONE = 'Versione 17';
+const VERSIONE = 'Versione 18';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -85,7 +85,7 @@ function render() {
   const cnt = k => n[k] ? `<span class="cnt">${n[k]}</span>` : '';
   $('#nav').innerHTML = VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join('');
   const inAltro = ['altro', 'magazzino', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
-  $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? cnt('schedine') : cnt(k)}</a>`).join('');
+  $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? ((n.schedine || 0) + (n.risposte || 0) ? `<span class="cnt">${(n.schedine || 0) + (n.risposte || 0)}</span>` : '') : cnt(k)}</a>`).join('');
   $('#rail-foot').innerHTML = railFoot();
   $('#inst').innerHTML = installaHtml('btn');
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
@@ -101,6 +101,7 @@ function render() {
   const sc2 = $('.plan-scroll'); if (sc2 && sl != null) sc2.scrollLeft = sl;
   main.scrollTop = st;
   segnaNav(); segnaSeg();
+  if (ui.ast.aperta) astRidisegna();
 }
 /* Il segno della sezione scelta è uno solo (#nav::before nella colonna, .tabs::before nella barra del telefono) e scivola da una voce all'altra:
    qui gli si dice dove sta la voce scelta. Le voci vengono ridisegnate a ogni render, il segno no: per questo può muoversi.

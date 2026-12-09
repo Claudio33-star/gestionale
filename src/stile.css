@@ -1009,3 +1009,20 @@ dialog#dlg::backdrop{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(7px)
   #dlg #toast{left:0;right:0;max-width:calc(100% - 32px)}
 }
 @media (prefers-reduced-motion: reduce){.barra-t.cambia>*,.hero::before,.vuoto-g>.ico,.vuoto-g>.tile,#accesso .acc,#vista.entra *{animation:none!important}#nav::before,.tabs::before,.seg.scorre::before{transition:none!important}}
+
+/* ===== Versione 18: assistente per gli ospiti ===== */
+/* Una conversazione riletta nel gestionale: l'ospite a sinistra, l'assistente a destra, come in una chat */
+.ch-msg{display:flex;flex-direction:column;gap:10px}
+.ch-m{max-width:86%;display:flex;flex-direction:column;gap:3px}
+.ch-m small{font-size:11.5px;font-weight:600;color:var(--muted);padding:0 4px}
+.ch-m p{padding:10px 14px;border-radius:18px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-m.ch-o{align-self:flex-start}
+.ch-m.ch-o p{background:var(--surface);box-shadow:var(--ombra);border-bottom-left-radius:6px}
+.ch-m.ch-a{align-self:flex-end;align-items:flex-end}
+.ch-m.ch-a p{background:var(--accent-soft);color:var(--ink);border-bottom-right-radius:6px}
+.c-chat .todo>span:nth-child(2) b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-chat .pill{flex:none}
+#assistente .alg-str>.check{align-items:flex-start}
+#assistente textarea{width:100%;resize:vertical;line-height:1.5}
+#assistente .mg-avv a{color:var(--accent);font-weight:600}
+.main[data-v=altro]{--tinta-1:#8e8e96;--tinta-2:#706ef2}

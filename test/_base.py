@@ -124,10 +124,21 @@ FINTO_SUPABASE = """
       if (nome === 'alloggiati_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } };
         M.alg[arg.struttura] = { utente: arg.utente, tipo: arg.tipo, salvato: new Date().toISOString() }; M.segreti[arg.struttura] = { password: arg.password, wskey: arg.wskey }; scrivi(); return { data: true, error: null }; }
       if (nome === 'alloggiati_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.alg[arg.struttura]; delete M.segreti[arg.struttura]; scrivi(); return { data: true, error: null }; }
+      if (nome === 'assistente_stato') return { data: membro ? (M.astChiave ? { collegato: true, salvato: M.astQuando } : { collegato: false }) : null, error: null };
+      if (nome === 'assistente_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; M.astChiave = arg.chiave; M.astQuando = new Date().toISOString(); scrivi(); return { data: true, error: null }; }
+      if (nome === 'assistente_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.astChiave; delete M.astQuando; scrivi(); return { data: true, error: null }; }
       return { data: null, error: { code: '42501', message: 'permission denied' } }; },
     channel: () => { const c = { on: (e, filtro, cb) => { ascolti.push(cb); return c; }, subscribe: cb => { window.__ricollega = () => cb && cb('SUBSCRIBED'); setTimeout(() => cb && cb('SUBSCRIBED'), 30); return c; } }; return c; },
     functions: { invoke: async (nome, opz) => { M = leggi(); const id = 'ic-booking-p1-D', oggi = new Date().toISOString(), c = (opz && opz.body) || {};
       M.chiamate.push('fn:' + nome + (c.a ? ':' + c.a : '')); scrivi(); await dopo(null);
+      if (nome === 'assistente') {
+        if (guasto()) return { data: null, error: { message: 'rete', context: { json: async () => { throw new Error('niente'); } } } };
+        if (!M.astChiave) return { data: { ok: false, motivo: 'non-collegato' }, error: null };
+        if (M.astChiave.includes('sbagliata')) return { data: { ok: false, motivo: 'chiave' }, error: null };
+        if (c.a === 'prova') return { data: { ok: true, modello: 'claude-opus-5-5' }, error: null };
+        if (c.a === 'bozza') { M.bozze = (M.bozze || []).concat([c]); scrivi(); return { data: window.__astBozza || { ok: true, risposta: 'Bozza di prova per: ' + c.testo, controlla: false, motivo: '', lingua: 'it' }, error: null }; }
+        return { data: { ok: false, motivo: 'richiesta' }, error: null };
+      }
       if (nome === 'alloggiati') {
         /* Fa quello che fa la funzione vera, senza parlare con nessuno: __algEsito, se c'è, è la risposta del portale da simulare. */
         const cred = (M.alg || {})[c.struttura], seg = (M.segreti || {})[c.struttura];
@@ -148,7 +159,7 @@ FINTO_SUPABASE = """
       if (!M.docs.some(r => r.id === id)) M.docs.push({ coll: 'prenotazioni', id, data: { unitaId: 'p2', arrivo: '__DAL__', partenza: '__AL__', stato: 'confermata', canale: 'booking', referente: 'Occupata su Booking', adulti: 0, bambini: 0, totale: 0, pagato: false, note: '', ospiti: [], sync: { canale: 'booking', auto: true, daCompletare: true } } });
       scrivi(); return { data: { nuove: 1, annullate: 0, errori: 0 }, error: null }; } }
   };
-  window.__finto = { conferma: email => { M = leggi(); M.utenti[email].confermato = true; scrivi(); }, togli: email => { M = leggi(); M.membri = M.membri.filter(x => x !== email); scrivi(); }, aggiungi: email => { M = leggi(); M.membri.push(email); scrivi(); }, membri: () => leggi().membri, docs: () => leggi().docs, chiamate: () => leggi().chiamate, alg: () => leggi().alg || {}, segreti: () => leggi().segreti || {}, inviate: () => leggi().inviate || [],
+  window.__finto = { conferma: email => { M = leggi(); M.utenti[email].confermato = true; scrivi(); }, togli: email => { M = leggi(); M.membri = M.membri.filter(x => x !== email); scrivi(); }, aggiungi: email => { M = leggi(); M.membri.push(email); scrivi(); }, membri: () => leggi().membri, docs: () => leggi().docs, chiamate: () => leggi().chiamate, alg: () => leggi().alg || {}, segreti: () => leggi().segreti || {}, astChiave: () => leggi().astChiave || '', bozze: () => leggi().bozze || [], inviate: () => leggi().inviate || [],
     remoto: (tipo, r) => { M = leggi(); M.docs = M.docs.filter(x => !(x.coll === r.coll && x.id === r.id)); if (tipo !== 'DELETE') M.docs.push(r); scrivi(); ascolti.forEach(cb => cb({ eventType: tipo, new: tipo === 'DELETE' ? {} : r, old: tipo === 'DELETE' ? { coll: r.coll, id: r.id } : {} })); } };
   window.__GESTIONALE_CONFIG = { url: 'https://prova.supabase.co', key: 'chiave-pubblica-di-prova' };
   window.supabase = { createClient: () => cli };
