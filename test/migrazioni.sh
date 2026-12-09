@@ -7,7 +7,8 @@
 #   sh test/migrazioni.sh    esce con 0 se va tutto bene, con 1 se una migrazione o un controllo fallisce,
 #                            con 2 se qui non si può provare (manca PostgreSQL): l'ultima riga allora comincia con SALTATA
 cd "$(dirname "$0")/.." || exit 1
-BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+# I programmi di PostgreSQL: quelli indicati con PG_BIN (per provare un'altra versione), altrimenti quelli del sistema.
+BIN=${PG_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}
 [ -x "$BIN/initdb" ] || BIN=$(dirname "$(command -v initdb 2>/dev/null || echo /manca/initdb)")
 if [ ! -x "$BIN/initdb" ] || ! command -v psql >/dev/null 2>&1; then echo "SALTATA: qui non c'è PostgreSQL (su Ubuntu: apt-get install postgresql)"; exit 2; fi
 # PostgreSQL non parte con l'utente amministratore del computer: in quel caso lavora l'utente "postgres".
@@ -28,6 +29,7 @@ come "$BIN/initdb -D $D/dati -U postgres --auth=trust -E UTF8 --locale=C" >/dev/
   || { echo "SALTATA: il database temporaneo non parte"; exit 2; }
 sql() { come "psql -h $D -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q --single-transaction"; }
 esito=0
+echo "     $(come "psql -h $D -p $PORTA -U postgres -d postgres -Atc 'show server_version'" 2>/dev/null | sed 's/^/PostgreSQL /')"
 sql < test/finto-supabase.sql > "$T" 2>&1 || { echo "NO   il finto Supabase non si crea"; grep -m3 "ERROR" "$T"; exit 1; }
 for f in $(ls supabase/migrations/*.sql | sort); do
   nome=$(basename "$f")

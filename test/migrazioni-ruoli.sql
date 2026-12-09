@@ -2,6 +2,13 @@
 -- chiamate come le chiamano l'app e il server: attraverso le funzioni di "public", con il ruolo e il gettone che mette Supabase.
 -- I collaudi dentro le migrazioni provano le funzioni dello schema riservato; qui si prova la strada intera, ruolo per ruolo.
 -- Tutto gira in una transazione che alla fine viene annullata. Stampa una riga per controllo: "ok" oppure "NO". Valori di fantasia.
+--
+-- Tutti i controlli girano nella stessa connessione, come succede online, dove le connessioni sono condivise tra le richieste.
+-- Conta, perché da PostgreSQL 18 il permesso sullo schema riservato viene controllato solo la prima volta che una connessione usa
+-- una funzione di "public": se prima l'ha usata una persona con l'accesso, chi arriva dopo senza accesso non viene più fermato lì
+-- (fino alla versione 17 sì, ogni volta). Per questo chi non ha fatto l'accesso può essere respinto in due modi, e vanno bene tutti
+-- e due: dallo schema ("permission denied") oppure dalla funzione riservata, che controlla da sé chi la chiama. Quello che non deve
+-- succedere mai è che ottenga qualcosa.
 \pset tuples_only on
 \pset format unaligned
 begin;
@@ -17,8 +24,9 @@ begin
   reset role;
   return coalesce(r, '(niente)');
 end $$;
-create function pg_temp.atteso(testo text, ottenuto text, atteso text) returns void language sql as $$
-  insert into esiti (bene, testo) values (ottenuto is not distinct from atteso, testo || case when ottenuto is not distinct from atteso then '' else ' -> ' || coalesce(ottenuto, 'null') end) $$;
+-- Il risultato deve essere uno di quelli attesi.
+create function pg_temp.atteso(testo text, ottenuto text, variadic attesi text[]) returns void language sql as $$
+  insert into esiti (bene, testo) values (ottenuto = any (attesi), testo || case when ottenuto = any (attesi) then '' else ' -> ' || coalesce(ottenuto, 'null') end) $$;
 
 do $controlli$
 declare
@@ -27,9 +35,20 @@ declare
   server jsonb := '{"role":"service_role"}';
   nessuno jsonb := '{"role":"anon"}';
   chiuso text := 'ERRORE: permission denied for schema riservato';
+  rifiutato text := 'ERRORE: non autorizzato';
   q text;
 begin
   if membro is null then raise exception 'nel database di prova manca la persona abilitata'; end if;
+
+  -- ----- I permessi, letti dal catalogo: non dipendono da chi ha usato prima la connessione -----
+  perform pg_temp.atteso('permessi: lo schema riservato è chiuso a chi non ha fatto l''accesso', has_schema_privilege('anon', 'riservato', 'usage')::text, 'false');
+  perform pg_temp.atteso('permessi: lo schema riservato è aperto a chi ha fatto l''accesso e al server (le funzioni controllano da sé chi chiama)',
+    has_schema_privilege('authenticated', 'riservato', 'usage')::text || ' ' || has_schema_privilege('service_role', 'riservato', 'usage')::text, 'true true');
+  perform pg_temp.atteso('permessi: l''elenco delle persone abilitate e i valori del server non si leggono, nemmeno con l''accesso',
+    (has_table_privilege('anon', 'riservato.membri', 'select') or has_table_privilege('authenticated', 'riservato.membri', 'select')
+     or has_table_privilege('anon', 'riservato.valori', 'select') or has_table_privilege('authenticated', 'riservato.valori', 'select'))::text, 'false');
+  perform pg_temp.atteso('permessi: l''archivio non si legge e non si scrive senza accesso',
+    (has_table_privilege('anon', 'public.docs', 'select') or has_table_privilege('anon', 'public.docs', 'insert') or has_table_privilege('anon', 'public.docs', 'update') or has_table_privilege('anon', 'public.docs', 'delete'))::text, 'false');
 
   -- ----- La chiave dell'assistente per gli ospiti -----
   perform pg_temp.atteso('assistente: all''inizio non risulta nessuna chiave', pg_temp.come('authenticated', membro, 'select public.assistente_stato()::text'), '{"collegato": false}');
@@ -41,12 +60,16 @@ begin
   perform pg_temp.atteso('assistente: il server la legge', pg_temp.come('service_role', server, 'select public.assistente_chiave()'), 'chiave-finta-di-prova-0000000001');
   perform pg_temp.atteso('assistente: una persona non abilitata non vede lo stato', pg_temp.come('authenticated', altro, 'select public.assistente_stato()::text'), '(niente)');
   perform pg_temp.atteso('assistente: una persona non abilitata non legge la chiave', pg_temp.come('authenticated', altro, 'select public.assistente_chiave()'), '(niente)');
-  perform pg_temp.atteso('assistente: una persona non abilitata non salva', pg_temp.come('authenticated', altro, $$select public.assistente_salva('chiave-finta-di-prova-0000000002')::text$$), 'ERRORE: non autorizzato');
-  perform pg_temp.atteso('assistente: una persona non abilitata non toglie', pg_temp.come('authenticated', altro, 'select public.assistente_togli()::text'), 'ERRORE: non autorizzato');
-  foreach q in array array['select public.assistente_stato()::text', 'select public.assistente_chiave()', $$select public.assistente_salva('chiave-finta-di-prova-0000000003')::text$$, 'select public.assistente_togli()::text'] loop
-    perform pg_temp.atteso('assistente: senza accesso non si entra (' || substring(q from 'assistente_[a-z]+') || ')', pg_temp.come('anon', nessuno, q), chiuso);
-  end loop;
-  perform pg_temp.atteso('assistente: senza accesso non si entra nemmeno dichiarandosi il server', pg_temp.come('anon', server, 'select public.assistente_chiave()'), chiuso);
+  perform pg_temp.atteso('assistente: una persona non abilitata non salva', pg_temp.come('authenticated', altro, $$select public.assistente_salva('chiave-finta-di-prova-0000000002')::text$$), rifiutato);
+  perform pg_temp.atteso('assistente: una persona non abilitata non toglie', pg_temp.come('authenticated', altro, 'select public.assistente_togli()::text'), rifiutato);
+  -- A questo punto la connessione ha già usato tutte le funzioni: è il caso in cui, da PostgreSQL 18, lo schema non ferma più nessuno.
+  perform pg_temp.atteso('assistente: senza accesso lo stato non si vede', pg_temp.come('anon', nessuno, 'select public.assistente_stato()::text'), chiuso, '(niente)');
+  perform pg_temp.atteso('assistente: senza accesso la chiave non si legge', pg_temp.come('anon', nessuno, 'select public.assistente_chiave()'), chiuso, '(niente)');
+  perform pg_temp.atteso('assistente: senza accesso non si salva', pg_temp.come('anon', nessuno, $$select public.assistente_salva('chiave-finta-di-prova-0000000003')::text$$), chiuso, rifiutato);
+  perform pg_temp.atteso('assistente: senza accesso non si toglie', pg_temp.come('anon', nessuno, 'select public.assistente_togli()::text'), chiuso, rifiutato);
+  -- Il gettone da solo non basta: conta il ruolo con cui si è entrati nel database, che nessuno può darsi da solo.
+  perform pg_temp.atteso('assistente: senza accesso la chiave non si legge nemmeno con un gettone che dice "server"', pg_temp.come('anon', server, 'select public.assistente_chiave()'), chiuso, '(niente)');
+  perform pg_temp.atteso('assistente: con l''accesso la chiave non si legge nemmeno con un gettone che dice "server"', pg_temp.come('authenticated', server, 'select public.assistente_chiave()'), '(niente)');
   perform pg_temp.atteso('assistente: dopo i tentativi la chiave è ancora quella', pg_temp.come('service_role', server, 'select public.assistente_chiave()'), 'chiave-finta-di-prova-0000000001');
   perform pg_temp.atteso('assistente: una chiave nuova prende il posto della vecchia', pg_temp.come('authenticated', membro, $$select public.assistente_salva('chiave-finta-di-prova-0000000004')::text$$), 'true');
   perform pg_temp.atteso('assistente: il server legge quella nuova', pg_temp.come('service_role', server, 'select public.assistente_chiave()'), 'chiave-finta-di-prova-0000000004');
@@ -64,11 +87,16 @@ begin
   perform pg_temp.atteso('alloggiati: chi le ha scritte non le può rileggere', pg_temp.come('authenticated', membro, $$select public.alloggiati_credenziali('s1')::text$$), '(niente)');
   perform pg_temp.atteso('alloggiati: il server le legge', pg_temp.come('service_role', server, $$select public.alloggiati_credenziali('s1') ->> 'password'$$), 'password-finta');
   perform pg_temp.atteso('alloggiati: una persona non abilitata non vede lo stato', pg_temp.come('authenticated', altro, 'select public.alloggiati_stato()::text'), '(niente)');
-  perform pg_temp.atteso('alloggiati: una persona non abilitata non collega', pg_temp.come('authenticated', altro, $$select public.alloggiati_salva('s1', 'x', 'y', 'z')::text$$), 'ERRORE: non autorizzato');
-  perform pg_temp.atteso('alloggiati: una persona non abilitata non scollega', pg_temp.come('authenticated', altro, $$select public.alloggiati_togli('s1')::text$$), 'ERRORE: non autorizzato');
-  foreach q in array array['select public.alloggiati_stato()::text', $$select public.alloggiati_credenziali('s1')::text$$, $$select public.alloggiati_salva('s1', 'x', 'y', 'z')::text$$, $$select public.alloggiati_togli('s1')::text$$] loop
-    perform pg_temp.atteso('alloggiati: senza accesso non si entra (' || substring(q from 'alloggiati_[a-z]+') || ')', pg_temp.come('anon', nessuno, q), chiuso);
-  end loop;
+  perform pg_temp.atteso('alloggiati: una persona non abilitata non legge le credenziali', pg_temp.come('authenticated', altro, $$select public.alloggiati_credenziali('s1')::text$$), '(niente)');
+  perform pg_temp.atteso('alloggiati: una persona non abilitata non collega', pg_temp.come('authenticated', altro, $$select public.alloggiati_salva('s1', 'x', 'y', 'z')::text$$), rifiutato);
+  perform pg_temp.atteso('alloggiati: una persona non abilitata non scollega', pg_temp.come('authenticated', altro, $$select public.alloggiati_togli('s1')::text$$), rifiutato);
+  perform pg_temp.atteso('alloggiati: senza accesso lo stato non si vede', pg_temp.come('anon', nessuno, 'select public.alloggiati_stato()::text'), chiuso, '(niente)');
+  perform pg_temp.atteso('alloggiati: senza accesso le credenziali non si leggono', pg_temp.come('anon', nessuno, $$select public.alloggiati_credenziali('s1')::text$$), chiuso, '(niente)');
+  perform pg_temp.atteso('alloggiati: senza accesso non si collega', pg_temp.come('anon', nessuno, $$select public.alloggiati_salva('s1', 'x', 'y', 'z')::text$$), chiuso, rifiutato);
+  perform pg_temp.atteso('alloggiati: senza accesso non si scollega', pg_temp.come('anon', nessuno, $$select public.alloggiati_togli('s1')::text$$), chiuso, rifiutato);
+  perform pg_temp.atteso('alloggiati: senza accesso le credenziali non si leggono nemmeno con un gettone che dice "server"', pg_temp.come('anon', server, $$select public.alloggiati_credenziali('s1')::text$$), chiuso, '(niente)');
+  perform pg_temp.atteso('alloggiati: con l''accesso le credenziali non si leggono nemmeno con un gettone che dice "server"', pg_temp.come('authenticated', server, $$select public.alloggiati_credenziali('s1')::text$$), '(niente)');
+  perform pg_temp.atteso('alloggiati: dopo i tentativi le credenziali sono ancora quelle', pg_temp.come('service_role', server, $$select public.alloggiati_credenziali('s1') ->> 'utente'$$), 'UTENTE-FINTO');
   perform pg_temp.atteso('alloggiati: una persona abilitata scollega la struttura', pg_temp.come('authenticated', membro, $$select public.alloggiati_togli('s1')::text$$), 'true');
   perform pg_temp.atteso('alloggiati: scollegata, non risulta più', pg_temp.come('authenticated', membro, 'select public.alloggiati_stato()::text'), '{}');
   perform pg_temp.atteso('alloggiati: scollegata, il server non trova più le credenziali', pg_temp.come('service_role', server, $$select coalesce(public.alloggiati_credenziali('s1') ->> 'password', '(niente)')$$), '(niente)');
@@ -79,9 +107,14 @@ begin
   perform pg_temp.atteso('archivio: una persona abilitata scrive', pg_temp.come('authenticated', membro, $$with x as (insert into public.docs (coll, id, data) values ('conversazioni', 'prova', '{}') returning 1) select count(*)::text from x$$), '1');
   perform pg_temp.atteso('archivio: una persona non abilitata non vede niente', pg_temp.come('authenticated', altro, 'select count(*)::text from public.docs'), '0');
   perform pg_temp.atteso('archivio: una persona non abilitata non scrive', pg_temp.come('authenticated', altro, $$insert into public.docs (coll, id, data) values ('strutture', 'altra', '{}')$$), 'ERRORE: new row violates row-level security policy for table "docs"');
+  perform pg_temp.atteso('archivio: una persona non abilitata non cambia e non cancella', pg_temp.come('authenticated', altro, $$with x as (update public.docs set data = '{}' returning 1), y as (delete from public.docs returning 1) select ((select count(*) from x) + (select count(*) from y))::text$$), '0');
   perform pg_temp.atteso('archivio: senza accesso non si legge', pg_temp.come('anon', nessuno, 'select count(*)::text from public.docs'), 'ERRORE: permission denied for table docs');
+  perform pg_temp.atteso('archivio: senza accesso non si scrive', pg_temp.come('anon', nessuno, $$insert into public.docs (coll, id, data) values ('strutture', 'altra', '{}')$$), 'ERRORE: permission denied for table docs');
   perform pg_temp.atteso('archivio: il server legge e scrive', pg_temp.come('service_role', server, $$with x as (update public.docs set data = '{"n": 1}' where coll = 'conversazioni' and id = 'prova' returning 1) select count(*)::text from x$$), '1');
+  perform pg_temp.atteso('archivio: dopo i tentativi la struttura di prova è ancora al suo posto', (select data ->> 'nome' from public.docs where coll = 'strutture' and id = 'prova'), 'Struttura di prova');
   perform pg_temp.atteso('archivio: senza accesso non si chiede chi è abilitato', pg_temp.come('anon', nessuno, 'select public.utente_abilitato(gen_random_uuid())::text'), 'ERRORE: permission denied for function utente_abilitato');
+  perform pg_temp.atteso('archivio: con l''accesso non si chiede chi è abilitato, né il segreto del timer', pg_temp.come('authenticated', membro, 'select public.utente_abilitato(gen_random_uuid())::text') || ' / ' || pg_temp.come('authenticated', membro, $$select public.timer_valido('x')::text$$),
+    'ERRORE: permission denied for function utente_abilitato / ERRORE: permission denied for function timer_valido');
   perform pg_temp.atteso('archivio: il server chiede chi è abilitato', pg_temp.come('service_role', server, format('select public.utente_abilitato(%L)::text', membro ->> 'sub')), 'true');
 end $controlli$;
 

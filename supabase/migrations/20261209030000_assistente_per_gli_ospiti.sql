@@ -77,9 +77,13 @@ create function public.assistente_stato() returns jsonb
 language sql stable security invoker set search_path = '' as $$
   select riservato.assistente_stato()
 $$;
+-- La chiave esce solo se a chiederla è davvero il server. La funzione riservata guarda il ruolo scritto nel gettone della richiesta;
+-- qui si guarda anche il ruolo con cui la richiesta è entrata nel database, che nessuno può darsi da solo. Serve perché lo schema
+-- riservato non basta a tenere fuori gli altri: da PostgreSQL 18 il permesso sullo schema viene controllato solo la prima volta
+-- che una connessione usa questa funzione, e le connessioni sono condivise tra tutte le richieste.
 create function public.assistente_chiave() returns text
 language sql stable security invoker set search_path = '' as $$
-  select riservato.assistente_chiave()
+  select case when current_user = 'service_role' then riservato.assistente_chiave() end
 $$;
 
 -- Collaudo: prova tutto con una chiave finta, come farebbero una persona abilitata, il server e un estraneo.
@@ -111,6 +115,8 @@ begin
     -- Il server la rilegge.
     perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
     if riservato.assistente_chiave() is distinct from 'chiave-finta-di-collaudo-0002' then raise exception 'collaudo: il server non rilegge la chiave salvata'; end if;
+    -- La funzione pubblica non si fida del solo gettone: chi sta applicando questa modifica non è entrato nel database come server.
+    if public.assistente_chiave() is not null then raise exception 'collaudo: la funzione pubblica dà la chiave a chi non è entrato come server'; end if;
     -- Tolta la chiave, l'assistente non risulta più collegato e il server non trova più niente da usare.
     perform set_config('request.jwt.claims', json_build_object('sub', membro, 'role', 'authenticated')::text, true);
     perform riservato.assistente_togli();
