@@ -124,6 +124,7 @@ FINTO_SUPABASE = """
       if (nome === 'alloggiati_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } };
         M.alg[arg.struttura] = { utente: arg.utente, tipo: arg.tipo, salvato: new Date().toISOString() }; M.segreti[arg.struttura] = { password: arg.password, wskey: arg.wskey }; scrivi(); return { data: true, error: null }; }
       if (nome === 'alloggiati_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.alg[arg.struttura]; delete M.segreti[arg.struttura]; scrivi(); return { data: true, error: null }; }
+      if (nome === 'assistente_stato' && window.__astManca) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.assistente_stato without parameters in the schema cache' } };
       if (nome === 'assistente_stato') return { data: membro ? (M.astChiave ? { collegato: true, salvato: M.astQuando } : { collegato: false }) : null, error: null };
       if (nome === 'assistente_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; M.astChiave = arg.chiave; M.astQuando = new Date().toISOString(); scrivi(); return { data: true, error: null }; }
       if (nome === 'assistente_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.astChiave; delete M.astQuando; scrivi(); return { data: true, error: null }; }
