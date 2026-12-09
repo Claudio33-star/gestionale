@@ -498,5 +498,15 @@ const primaA = js(mProdotti), primaD = js(mDati);
 ls(mProdotti.slice().reverse(), [comprati]); ob(mBiancheria.slice().reverse(), [giaOrdinato]); M.corredo(mBiancheria, { ospiti: 2, notti: 1 });
 ok(js(mProdotti) === primaA && js(mDati) === primaD && righeS(ls(mProdotti.slice().reverse())) === righeS(sp2) && righeB(ob(mBiancheria.slice().reverse())) === 'len 4, cop 5, tap 3 da contare', 'magazzino: i conti non toccano i dati che ricevono e non dipendono dall\'ordine in cui arrivano');
 
+/* Tre confini dei conti del magazzino, trovati rompendo apposta le regole una alla volta: senza queste prove l'errore non si vedeva. */
+ok(M.uso(bi(0.4, 'ospite'), { ospiti: 3, notti: 1 }) === 2 && M.uso(bi(0.3, 'cambio'), { ospiti: 2, notti: 2 }) === 1 && M.uso(bi(0.34, 'ospite'), { ospiti: 1, notti: 1 }) === 1 && M.uso(bi(0.55, 'ospite'), { ospiti: 2, notti: 1 }) === 2,
+  'magazzino: per la biancheria anche poco più di un pezzo intero vale un pezzo in più (1,2 fa 2; 0,3 fa 1), non il pezzo più vicino');
+const uConf = [{ id: 'uc', strutturaId: 'sc', posti: 2 }], artConf = [{ id: 'ac', nome: 'PROVA Cialde', tipo: 'prodotto', ordine: 1, attivo: true, quanto: 4, per: 'cambio', minimo: 0, confezione: 1, scorte: { sc: { q: 3, quando: OGGI } } }];
+const listaConf = (partenze, regole) => M.listaSpesa(artConf, 'sc', OGGI, regole, { unita: uConf, ordini: [], prenotazioni: partenze.map((n, i) => ({ id: 'pc' + i, unitaId: 'uc', arrivo: G.addDays(OGGI, n - 1), partenza: G.addDays(OGGI, n), adulti: 2, stato: 'confermata', referente: 'PROVA Confine ' + i })) }).righe;
+ok(listaConf([7], { giorniSpesa: 7, copertura: 30 }).length === 1 && listaConf([8], { giorniSpesa: 7, copertura: 30 }).length === 0 && listaConf([8], { giorniSpesa: 8, copertura: 30 }).length === 1,
+  'magazzino, lista della spesa: guarda fino all\'ultimo dei giorni indicati, compreso, e non un giorno oltre');
+ok(listaConf([7, 10], { giorniSpesa: 7, copertura: 10 })[0].q === 5 && listaConf([7, 11], { giorniSpesa: 7, copertura: 10 })[0].q === 1 && listaConf([7, 11], { giorniSpesa: 7, copertura: 11 })[0].q === 5,
+  'magazzino, lista della spesa: un acquisto copre fino all\'ultimo giorno di copertura, compreso, e non un giorno oltre');
+
 console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
 process.exit(fail ? 1 : 0);

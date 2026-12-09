@@ -14,6 +14,7 @@ prova() {   # prova "titolo" comando...   mostra solo i controlli falliti e la r
 
 prova "Costruzione di docs/" python3 build.py
 prova "Logica: date, prezzi, tassa di soggiorno, schedine, calendari" node test/logica.test.js
+prova "Magazzino: i conti rifatti a mano su duemila casi generati" node test/magazzino-casi.test.js
 prova "Funzione del server che legge Booking e Airbnb" node test/funzione.test.js
 prova "Funzione del server che riceve i dati degli ospiti (check-in online)" node test/checkin.test.js
 prova "Funzione del server che invia le schedine ad Alloggiati Web" node test/alloggiati.test.js
