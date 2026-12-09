@@ -160,6 +160,16 @@ with sync_playwright() as p:
     CHIAVE = 'sk-ant-chiave-di-prova-0123456789'
     pg.goto(app_url + '#impostazioni'); w(1100)
 
+    # finché la parte sul server non è stata attivata l'app lo dice, e non fa scrivere una chiave che non si potrebbe salvare
+    pg.evaluate("window.__astManca = true; leggiAssistente()"); w(500)
+    ok('manca l\'ultimo passo sul server' in carta() and 'Ultimo passo da fare' in carta() and pg.locator('#ast-chiave').count() == 0 and pg.locator('#ast-attivo').count() == 0 and pg.locator('[data-act=ast-link]').count() == 0,
+       'impostazioni: se il server non conosce ancora l\'assistente, il riquadro lo dice e non chiede la chiave', carta()[:200])
+    pg.evaluate("document.querySelector('#assistente').scrollIntoView()"); w(300); pg.screenshot(path=str(ESITI / 'assistente-ultimo-passo.png'))
+    pg.goto(app_url + '#risposte'); w(500)
+    ok(pg.locator('[data-act=ast-bozza]').count() == 0 and pg.locator('[data-act=risp-claude]').count() == 1 and pg.locator('.c-chat').count() == 0, 'risposte: senza la parte sul server resta tutto com\'era')
+    pg.goto(app_url + '#impostazioni'); w(500)
+    pg.evaluate("window.__astManca = false; leggiAssistente()"); w(500)
+
     # da collegare: si spiega che cosa serve, e l'assistente non si può accendere
     ok('Assistente per gli ospiti' in carta() and 'Da collegare' in carta() and 'console.anthropic.com' in carta() and pg.is_disabled('#ast-attivo') and 'rpc:assistente_stato' in chiamate(), 'impostazioni: l\'assistente è da collegare, e finché manca la chiave non si accende', carta()[:120])
     pg.click('#ast-chiave'); pg.fill('#ast-chiave', 'corta'); pg.click('[data-act=ast-salva]'); w(350)

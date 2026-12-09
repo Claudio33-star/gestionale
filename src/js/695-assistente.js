@@ -12,7 +12,7 @@ function astRegole() {
   const r = S.d.impostazioni.assistente || {}, n = Math.floor(Number(r.maxGiorno));
   return { attivo: r.attivo === true, modello: AST_MODELLI.some(m => m[0] === r.modello) ? r.modello : AST_MODELLI[0][0], maxGiorno: Number.isFinite(n) && n > 0 ? Math.min(2000, n) : 150 };
 }
-const astAzzera = () => { S.ast = { collegato: false, salvato: '', letto: false }; ui.ast = { chiave: '', inCorso: '', esito: null, aperta: '', bozza: false, nota: null }; };
+const astAzzera = () => { S.ast = { collegato: false, salvato: '', letto: false, manca: false }; ui.ast = { chiave: '', inCorso: '', esito: null, aperta: '', bozza: false, nota: null }; };
 astAzzera();
 /* Il link della chat di una struttura: come quello del check-in, il codice segreto sta dopo il # e non arriva a chi ospita la pagina. */
 const linkChat = codice => new URL('chat.html', location.href).href.split('#')[0] + '#' + codice;
@@ -21,7 +21,13 @@ const astInvito = sid => 'Per qualsiasi domanda sul soggiorno c\'è il nostro as
   + '\n\nFor any question about your stay, our assistant answers right away, at any time:\n' + linkChat(astCodice(sid));
 async function leggiAssistente() {
   if (S.mode !== 'cloud') return;
-  try { const { data, error } = await sb.rpc('assistente_stato'); if (!error && data && typeof data === 'object') S.ast = { collegato: data.collegato === true, salvato: data.salvato || '', letto: true }; } catch (e) { /* si riprova alla prossima apertura */ }
+  try {
+    const { data, error } = await sb.rpc('assistente_stato');
+    if (!error && data && typeof data === 'object') S.ast = { collegato: data.collegato === true, salvato: data.salvato || '', letto: true, manca: false };
+    /* PGRST202: il database non conosce ancora la funzione. Vuol dire che la parte dell'assistente che sta sul server non è stata attivata:
+       lo si dice chiaramente, invece di far scrivere una chiave che non si potrebbe salvare. */
+    else if (error && error.code === 'PGRST202') S.ast = { collegato: false, salvato: '', letto: true, manca: true };
+  } catch (e) { /* si riprova alla prossima apertura */ }
   chiediRender();
 }
 /* Chiama la funzione del server. Risponde sempre con un oggetto che ha ok vero o falso. */
@@ -56,6 +62,10 @@ function testoAssistente(r) {
 function assistenteHtml() {
   const testa = { ico: 'risposte', col: 'rosa', t: 'Assistente per gli ospiti', s: 'Risponde da solo alle domande degli ospiti, a ogni ora, nella loro lingua' };
   if (S.mode !== 'cloud') return `<div id="assistente">${card({ ...testa, h: '<p class="muted small">L\'assistente si imposta dopo l\'accesso.</p>' })}</div>`;
+  if (S.ast.manca) return `<div id="assistente">${card({ ...testa, az: pill('Ultimo passo da fare', 'warn'),
+    h: `<p class="small">Dai agli ospiti il link di una chat: l'assistente risponde subito, con le informazioni che hai scritto tu, e quando non sa una cosa lo dice e ti segnala la conversazione.</p>
+      <div class="avviso info">${icona('allerta')}<span><b>È pronto, ma manca l'ultimo passo sul server.</b> Per farlo serve un tuo sì mentre sei collegato: apri la chat con Claude e scrivi «attiva l'assistente». Ci vogliono pochi minuti. Poi qui compare il campo per la chiave del servizio, e da lì lo accendi tu quando vuoi.</span></div>
+      <p class="muted small">Fino ad allora l'assistente è spento: non risponde a nessuno e non si spende niente.</p>` })}</div>`;
   const reg = astRegole(), strutture = struttureOrd(), inCorso = ui.ast.inCorso, es = ui.ast.esito, st = S.d.stato.assistente || {}, oggi = st.giorno === G.todayStr() ? Number(st.n) || 0 : 0;
   const stato = !S.ast.collegato ? pill('Da collegare', 'warn') : reg.attivo ? pill('Acceso', 'ok') : pill('Spento');
   const chiave = `<div class="alg-str"><div class="alg-t"><b>1. La chiave del servizio</b>${S.ast.collegato ? pill('Collegato', 'ok') : pill('Da collegare', 'warn')}</div>
