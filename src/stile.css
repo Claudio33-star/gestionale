@@ -12,7 +12,7 @@
   --ombra:0 0 0 1px rgba(255,255,255,.08);
   --ombra-2:0 0 0 1px rgba(255,255,255,.14),0 16px 36px rgba(0,0,0,.6);
   --ombra-lg:0 24px 70px rgba(0,0,0,.75);
-  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6; --rosa:#ff5c8a;
+  --blu:#0a84ff; --arancio:#ff9500; --verde:#28b463; --rosso:#ff3b30; --indaco:#5e5ce6; --ottanio:#22a7c0; --viola-p:#a14fd6; --rosa:#ff5c8a; --terra:#a8845c;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
   --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --w:46px;
@@ -756,3 +756,133 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
   .pw{padding:12px}
 }
 @media (prefers-reduced-motion: reduce){dialog#dlg[open]::backdrop,dialog#dlg.esce,dialog#dlg .dlg-b>*,#vista.entra *,.cnt,.conta{animation:none!important}}
+
+/* ===== Versione 16: magazzino ===== */
+/* Il colore del magazzino (--terra, in cima) con lo stesso riflesso chiaro delle altre tessere */
+.n-magazzino{background:var(--terra) linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0))}
+.tile.lg{width:46px;height:46px;border-radius:14px}
+.tile.lg svg{width:24px;height:24px}
+.dlg-b>[hidden]{display:none}
+/* La scelta della struttura: un nome lungo si accorcia, non va a capo dentro il suo pulsante */
+.mg-str .chip{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* La prima volta: che cosa fa la sezione e il pulsante per cominciare */
+.mg-vuoto{padding:46px 22px 40px;gap:9px}
+.mg-vuoto .tile{margin-bottom:8px}
+.mg-vuoto b{font:700 20px/1.25 var(--font);letter-spacing:-.022em}
+.mg-vuoto p{max-width:78ch;text-wrap:balance}
+.mg-vuoto .btn{margin-top:14px;min-height:46px;padding-left:22px;padding-right:22px}
+.mg-vuoto small{font-size:13px}
+/* Elenchi degli articoli. Stretto (telefono, due elenchi affiancati): nome e numero sopra, quanto dura e "Conta" sotto. Largo: tutto su una riga, in colonna. */
+.mg-riga{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nome q" "d az";align-items:center;gap:8px 14px;padding:13px 20px;border-top:1px solid var(--line)}
+.mg-riga:first-child{border-top:0}
+.mg-riga.senza{grid-template-areas:"nome q" "nome az"}
+.mg-riga.spento{grid-template-areas:"nome q"}
+.mg-nome{grid-area:nome;display:flex;flex-direction:column;gap:1px;min-width:0;border:0;background:none;padding:0;text-align:left;cursor:pointer;color:inherit}
+.mg-nome b{font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.mg-nome small{font-size:13px;color:var(--muted)}
+.mg-nome:hover b{text-decoration:underline;text-underline-offset:3px}
+.mg-q{grid-area:q;display:flex;flex-direction:column;align-items:flex-end;gap:3px;text-align:right;white-space:nowrap}
+.mg-q p{display:flex;align-items:baseline;gap:6px}
+.mg-q b{font:750 26px/1 var(--font);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.mg-q i{font-style:normal;font-size:13px;font-weight:600;color:var(--muted)}
+.mg-q small{font-size:12.5px;color:var(--muted);white-space:normal}
+.mg-q span{font-size:14.5px;font-weight:600;color:var(--muted)}
+.mg-q.bad b,.mg-q.bad i{color:var(--bad)}
+.mg-d{grid-area:d;display:flex;min-width:0}
+.mg-az{grid-area:az;justify-self:end}
+.mg-az .btn{min-width:80px}
+.mg-riga.spento .mg-nome b{color:var(--muted);font-weight:500}
+@container (min-width:641px){
+  .mg-riga,.mg-riga.senza,.mg-riga.spento{grid-template-columns:minmax(0,1fr) 180px 144px 80px;grid-template-areas:"nome d q az";padding-top:10px;padding-bottom:10px}
+}
+.mg-nota{margin:-8px 2px 0;max-width:92ch}
+/* Fogli del magazzino: meno, numero e più, grandi, da toccare con il pollice */
+.mg-passo{display:flex;align-items:center;justify-content:center;gap:14px;padding:6px 0 2px}
+.mg-pm{width:56px;height:56px;flex:none;border-radius:50%;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;transition:background .12s,transform .06s;touch-action:manipulation}
+.mg-pm svg{width:24px;height:24px;stroke-width:2.2}
+.mg-pm:hover{background:var(--surface-2)}
+.mg-pm:active{transform:scale(.94);background:var(--fill)}
+.mg-passo input.mg-num{width:min(170px,44vw);height:66px;padding:0 8px;text-align:center;font:750 36px/1 var(--font);letter-spacing:-.03em;font-variant-numeric:tabular-nums;border-radius:18px;-moz-appearance:textfield}
+.mg-num::-webkit-inner-spin-button,.mg-num::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.mg-centro{text-align:center;text-wrap:balance}
+/* Campi affiancati con l'errore sotto il suo campo: si allineano in alto, così un errore non sposta il campo vicino */
+.mg-campi{align-items:start}
+.mg-err{color:var(--bad);font-size:13px;font-weight:600}
+.mg-err:empty{display:none}
+.mg-passo+.mg-err{text-align:center}
+.mg-seg{display:flex}
+.mg-seg button{flex:1;justify-content:center;min-height:40px}
+.mg-giorni{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.mg-giorni .chip{padding:0;min-height:44px}
+/* I tre riquadri in cima (ordine alla lavanderia, lista della spesa, in arrivo): la consegna detta in una frase, le righe con il numero grande
+   a destra, una riga calma con la spunta quando non c'è niente da fare, una nota piccola quando serve attenzione */
+.mg-cons{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.4;color:var(--muted)}
+.mg-cons b{font:650 16px/1.3 var(--font);letter-spacing:-.014em;color:var(--ink);text-wrap:balance}
+.mg-cons .oggi{color:var(--warn);font-weight:600}
+.mg-calmo{display:flex;align-items:center;gap:9px;font-weight:600;line-height:1.35}
+.mg-calmo svg{color:var(--ok);flex:none;stroke-width:2.3}
+.mg-avv{display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.45;color:var(--muted)}
+.mg-avv svg{color:var(--warn);flex:none;width:18px;height:18px;margin-top:1px}
+.mg-voci{border-top:1px solid var(--line)}
+.mg-v{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 20px;border-top:1px solid var(--line)}
+.mg-v:first-child{border-top:0}
+.mg-v>span{min-width:0}
+.mg-v>span b{display:block;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.mg-v small{display:block;font-size:12.5px;color:var(--warn)}
+.mg-n{font:750 22px/1 var(--font);letter-spacing:-.025em;font-variant-numeric:tabular-nums;flex:none}
+.mg-voci+.card-b,.righe+.card-b{border-top:1px solid var(--line)}
+.mg-ordine .btn.primary,.mg-spesa .btn.primary{min-height:44px;padding-left:20px;padding-right:20px}
+.btn.spento{opacity:.55;pointer-events:none}
+.mg-ordine .testo-link{margin-left:-4px}
+/* Lista della spesa: le stesse colonne degli elenchi qui sotto, con la casella davanti al nome */
+.mg-sp{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"chi q" "d az";align-items:center;gap:8px 14px;padding:13px 20px;border-top:1px solid var(--line)}
+.mg-sp:first-child{border-top:0}
+.mg-sp.senza{grid-template-areas:"chi q" "d q"}
+.mg-sp-chi{grid-area:chi;min-width:0;align-items:flex-start;gap:11px;cursor:pointer}
+.mg-sp-chi input{margin-top:1px}
+.mg-sp-chi>span{min-width:0}
+.mg-sp-chi b{display:block;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.mg-sp-chi small{display:block;font-size:13px;color:var(--muted)}
+.mg-sp .mg-d{padding-left:31px}
+@container (min-width:641px){
+  .mg-sp,.mg-sp.senza{grid-template-columns:minmax(0,1fr) 214px 144px 80px;grid-template-areas:"chi d q az";padding-top:10px;padding-bottom:10px}
+  .mg-sp .mg-d{padding-left:0}
+}
+/* In arrivo: che cosa e quando a sinistra, "È arrivato" a destra; stretto, i pulsanti scendono sotto */
+.mg-ord{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 18px;padding:14px 20px;border-top:1px solid var(--line)}
+.mg-ord:first-child{border-top:0}
+.mg-ord-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.mg-ord-h{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.mg-ord-h b{font-weight:600}
+.mg-ord-t small{font-size:13px;color:var(--muted)}
+.mg-ord-c{font-size:13.5px;line-height:1.45;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.mg-ord-az{display:flex;align-items:center;gap:8px 12px;justify-content:flex-end}
+.mg-ord-az .testo-link{min-height:40px}
+@container (max-width:560px){.mg-ord{grid-template-columns:minmax(0,1fr)}.mg-ord-az{justify-content:space-between}}
+/* Fogli con una riga per articolo (l'ordine, un arrivo): il nome a sinistra, meno numero e più a destra, in piccolo */
+.mg-qta{display:flex;flex-direction:column}
+.mg-qr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.mg-qr:first-child{border-top:0;padding-top:0}
+.mg-qr:last-child{padding-bottom:2px}
+.mg-qr>span{min-width:0}
+.mg-qr>span b{display:block;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.mg-qr>span small{display:block;font-size:12.5px;color:var(--muted)}
+.mg-qr.zero>span b{color:var(--muted);font-weight:500}
+.mg-qr.zero .mg-num{color:var(--faint)}
+.mg-qr .mg-err{grid-column:1 / -1;text-align:right}
+.mg-passo.stretto{gap:8px;padding:0}
+.mg-passo.stretto .mg-pm{width:44px;height:44px}
+.mg-passo.stretto .mg-pm svg{width:20px;height:20px}
+.mg-passo.stretto input.mg-num{width:74px;height:46px;font-size:22px;border-radius:13px}
+.mg-msg{width:100%;font-size:13.5px;line-height:1.5;resize:vertical;color:var(--muted)}
+/* Pulizie: sotto ogni cambio, la biancheria da portare, allineata al nome dell'unità */
+.mg-porta{flex:none;width:100%;margin:0;padding-left:38px;font-size:13px;line-height:1.45;color:var(--muted)}
+@container (max-width:520px){.riga-chi.check+.riga-dx{padding-left:38px}}
+@media (max-width:640px){
+  .mg-riga,.mg-v,.mg-sp,.mg-ord{padding-left:16px;padding-right:16px}
+  .mg-vuoto{padding:34px 18px 30px}
+  .mg-fondo,.mg-manda{display:grid;grid-template-columns:minmax(0,1fr)}
+  .mg-ordine .btn.primary,.mg-spesa .btn.primary{flex:1 1 100%}
+  /* Sul telefono i campi dei fogli hanno il carattere a 16: sotto quella misura l'iPhone ingrandisce la pagina a ogni tocco su un campo */
+  #mag-form input:not(.mg-num):not([type=checkbox]),#mag-form select,#mag-form textarea{font-size:16px}
+}

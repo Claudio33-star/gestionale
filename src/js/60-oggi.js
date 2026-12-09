@@ -158,6 +158,6 @@ function vOggi() {
   const evOggi = eventi.filter(e => e.dal <= oggi && oggi <= e.al).map(e => e.nome);
   const giornata = !arrivi.length && !partenze.length ? 'nessun arrivo e nessuna partenza oggi' : plur(arrivi.length, 'arrivo', 'arrivi') + ' e ' + plur(partenze.length, 'partenza', 'partenze') + ' oggi';
   return { t: saluto(), s: dataLunga(oggi) + ', ' + giornata + (evOggi.length ? '. In corso: ' + evOggi.join(', ') : ''),
-    h: `<div class="cima">${hero}${widget}</div>${sezCamere}${cardCheckin}<div class="g3${cardConf ? ' tre' : ''}">${cardDaFare}${cardProssimi}${cardConf}</div><div class="g2">${cardGrafico}${cardCanali}</div>` };
+    h: `<div class="cima">${hero}${widget}</div>${sezCamere}${cardCheckin}${magCardOggi()}<div class="g3${cardConf ? ' tre' : ''}">${cardDaFare}${cardProssimi}${cardConf}</div><div class="g2">${cardGrafico}${cardCanali}</div>` };
 }
 

@@ -1,9 +1,19 @@
 """Attrezzi comuni alle prove che aprono l'app in un browser vero (Playwright)."""
-import functools, http.server, json, os, pathlib, shutil, socketserver, sys, threading
+import datetime, functools, http.server, json, os, pathlib, shutil, socketserver, sys, threading
 
 RADICE = pathlib.Path(__file__).resolve().parent.parent
 DOCS = RADICE / 'docs'
 ESITI = RADICE / 'test' / 'esiti'   # schermate prodotte dalle prove: non vanno nell'archivio
+
+
+def oggi():
+    """La data di oggi in Italia. Le pagine di prova si aprono con il fuso italiano (vedi nuova_pagina) e l'app conta i giorni da lì:
+    su un computer con un altro fuso, intorno a mezzanotte, la data del computer e quella della pagina non sarebbero la stessa."""
+    try:
+        import zoneinfo
+        return datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Rome')).date()
+    except Exception:   # manca l'elenco dei fusi: si usa la data del computer
+        return datetime.date.today()
 
 
 def servi(cartella=DOCS):

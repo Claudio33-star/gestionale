@@ -6,10 +6,10 @@ Uso: python3 test/accesso.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI
+from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI, oggi
 page_url = servi()
 ESITI.mkdir(exist_ok=True)
-t = datetime.date.today(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
+t = oggi(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
 righe = [
  {'coll': 'strutture', 'id': 'pal', 'data': {'nome': 'Residenza di prova', 'tassa': 3.5, 'ordine': 1}},
  {'coll': 'unita', 'id': 'p1', 'data': {'nome': 'Camera 1', 'strutturaId': 'pal', 'posti': 2, 'prezzoBase': 120, 'ordine': 1, 'attiva': True, 'icalBooking': 'https://ical.booking.com/v1/export?t=prova'}},
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 15', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 16', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()
@@ -55,6 +55,73 @@ with sync_playwright() as p:
     ok(pg.locator('#pren-body .pr').count() == n + 1 and 'PROVA Altro Dispositivo' in pg.inner_text('#pren-body'), 'modifica da un altro dispositivo: compare da sola')
     pg.evaluate("window.__finto.remoto('DELETE', { coll: 'prenotazioni', id: 'altro' })"); w(400)
     ok(pg.locator('#pren-body .pr').count() == n, 'cancellazione da un altro dispositivo: sparisce da sola')
+    # magazzino: articoli e conteggi sono dati condivisi come tutti gli altri
+    pg.goto(page_url + '#magazzino'); w(600)
+    ok(pg.locator('.mg-vuoto').count() == 1 and pg.locator('.mg-riga').count() == 0, 'magazzino: senza articoli nel database parte dalla schermata vuota')
+    articolo = {'nome': 'PROVA Lenzuolo', 'tipo': 'biancheria', 'ordine': 1, 'attivo': True, 'quanto': 1, 'per': 'ospite', 'minimo': 0, 'confezione': 1}
+    remoto = lambda tipo, data: pg.evaluate("([t, d]) => window.__finto.remoto(t, { coll: 'articoli', id: 'art1', data: d })", [tipo, data])
+    nel_db = lambda: pg.evaluate("(window.__finto.docs().find(r => r.coll === 'articoli' && r.id === 'art1') || {}).data || null")
+    remoto('INSERT', articolo); w(400)
+    ok(pg.locator('.mg-riga').count() == 1 and 'PROVA Lenzuolo' in pg.inner_text('.mg-riga') and 'Da contare' in pg.inner_text('.mg-riga'), 'magazzino: un articolo aggiunto da un altro dispositivo compare da solo')
+    pg.click('[data-act=mag-conta]'); w(350); pg.fill('#mg-v', '12')
+    remoto('UPDATE', dict(articolo, nome='PROVA Lenzuolo grande')); w(400)
+    ok(pg.evaluate("document.querySelector('#dlg').open") and pg.input_value('#mg-v') == '12' and 'PROVA Lenzuolo grande' in pg.inner_text('.mg-riga'), 'magazzino: una modifica che arriva mentre si conta aggiorna la pagina sotto e lascia nel foglio quello che si sta scrivendo')
+    pg.click('#mag-form [type=submit]'); w(600)
+    a = nel_db() or {}
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and a.get('nome') == 'PROVA Lenzuolo grande' and (a.get('scorte') or {}).get('pal', {}).get('q') == 12 and a['scorte']['pal']['quando'] == d(0) and '12' in pg.inner_text('.mg-riga .mg-q'), 'magazzino: il conteggio arriva nel database senza cancellare la modifica fatta altrove', a)
+    pg.reload(); w(900)
+    ok(pg.inner_text('#titolo') == 'Magazzino' and pg.locator('.mg-riga').count() == 1 and '12' in pg.inner_text('.mg-riga .mg-q'), 'magazzino: riaprendo l\'app, articoli e conteggi si rileggono dal database')
+    # salvataggio fallito: il foglio resta aperto con quello che c'era scritto
+    pg.click('[data-act=mag-conta]'); w(350); pg.fill('#mg-v', '9')
+    pg.evaluate('window.__guasto = true'); pg.click('#mag-form [type=submit]'); w(600)
+    ok('Non sono riuscito a salvare' in pg.inner_text('#toast') and pg.evaluate("document.querySelector('#dlg').contains(document.querySelector('#toast'))") and pg.evaluate("document.querySelector('#dlg').open") and pg.input_value('#mg-v') == '9' and nel_db()['scorte']['pal']['q'] == 12,
+       'magazzino, salvataggio fallito: lo dice dentro il foglio, che resta aperto con il numero scritto', pg.inner_text('#toast'))
+    pg.evaluate('window.__guasto = false'); pg.click('#mag-form [type=submit]'); w(600)
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and nel_db()['scorte']['pal']['q'] == 9, 'magazzino: tornata la rete, lo stesso foglio salva')
+    # gli ordini sono dati condivisi: quello che un altro dispositivo segna come ordinato o come arrivato qui non si raddoppia
+    ordini_db = lambda: pg.evaluate("window.__finto.docs().filter(r => r.coll === 'ordini').map(r => ({ ...r.data, id: r.id }))")
+    ordine = {'tipo': 'biancheria', 'strutturaId': 'pal', 'creato': d(0) + 'T08:00:00.000Z', 'consegna': d(1), 'stato': 'inviato', 'righe': [{'articoloId': 'art1', 'nome': 'PROVA Lenzuolo grande', 'q': 3}]}
+    remoto_ordine = lambda tipo, data: pg.evaluate("([t, d]) => window.__finto.remoto(t, { coll: 'ordini', id: 'ord-altro', data: d })", [tipo, data])
+    ok('c\'è già tutto' in pg.inner_text('.mg-ordine') and pg.locator('.mg-ordine .mg-v').count() == 0 and pg.locator('.mg-arrivo').count() == 0, 'magazzino: con lo scaffale pieno non c\'è niente da ordinare', pg.inner_text('.mg-ordine').replace('\n', ' | '))
+    remoto('UPDATE', dict(articolo, nome='PROVA Lenzuolo grande', scorte={'pal': {'q': 1, 'quando': d(-1)}})); w(400)
+    ok(' '.join(pg.inner_text('.mg-ordine .mg-v').split()) == 'PROVA Lenzuolo grande 3' and pg.inner_text('.mg-ordine [data-act=mag-ordine]') == 'Controlla e conferma', 'magazzino: un conteggio fatto da un altro dispositivo cambia la proposta per la lavanderia', pg.inner_text('.mg-ordine').replace('\n', ' | '))
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    remoto_ordine('INSERT', ordine); w(400)
+    ok(pg.evaluate("document.querySelector('#dlg').open") and pg.input_value('#mg-q-art1') == '3' and pg.locator('.mg-arrivo .mg-ord').count() == 1, 'magazzino: un ordine segnato altrove compare tra le cose in arrivo, anche a foglio aperto')
+    pg.click('#mag-form [type=submit]'); w(600)
+    ok('c\'è già un ordine' in pg.inner_text('#toast') and pg.evaluate("document.querySelector('#dlg').open") and len(ordini_db()) == 1, 'magazzino: se per quella consegna l\'ordine è già stato segnato altrove, il foglio lo dice e non ne aggiunge un secondo', pg.inner_text('#toast'))
+    pg.keyboard.press('Escape'); w(400)
+    # l'ordine viene segnato come arrivato da un altro dispositivo mentre qui il foglio "È arrivato" è aperto
+    pg.click('[data-act=mag-arrivato]'); w(400)
+    remoto_ordine('UPDATE', dict(ordine, stato='arrivato', arrivato=d(0), arrivatoOra=d(0) + 'T09:00:00.000Z')); w(400)
+    pg.click('#mag-form [type=submit]'); w(700)
+    db = ordini_db()
+    ok('già arrivato' in pg.inner_text('#toast') and not pg.evaluate("document.querySelector('#dlg').open") and len(db) == 1 and db[0]['arrivatoOra'] == d(0) + 'T09:00:00.000Z' and ' '.join(pg.inner_text('.mg-riga .mg-q').split()).startswith('4 ')
+       and pg.locator('.mg-arrivo').count() == 0, 'magazzino: un ordine già segnato come arrivato altrove non viene contato una seconda volta', pg.inner_text('#toast'))
+    # un ordine segnato qui arriva nel database, e annullandolo sparisce anche da lì
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    pg.click('[data-act=mag-piu]'); pg.click('[data-act=mag-piu]'); pg.click('#mag-form [type=submit]'); w(700)
+    miei = [o for o in ordini_db() if o['stato'] == 'inviato']
+    ok(len(miei) == 1 and miei[0]['tipo'] == 'biancheria' and miei[0]['strutturaId'] == 'pal' and miei[0]['righe'] == [{'articoloId': 'art1', 'nome': 'PROVA Lenzuolo grande', 'q': 2}] and pg.locator('.mg-arrivo .mg-ord').count() == 1, 'magazzino: l\'ordine segnato qui arriva nel database', miei)
+    pg.evaluate('window.__guasto = true'); pg.click('[data-act=mag-arrivato]'); w(400); pg.click('#mag-form [type=submit]'); w(700)
+    ok('Non sono riuscito a salvare' in pg.inner_text('#toast') and pg.evaluate("document.querySelector('#dlg').open") and [o for o in ordini_db() if o['stato'] == 'inviato'] == miei and pg.locator('.mg-arrivo .mg-ord').count() == 1,
+       'magazzino, arrivo non salvato: lo dice, il foglio resta aperto e l\'ordine resta in arrivo', pg.inner_text('#toast'))
+    pg.evaluate('window.__guasto = false'); pg.keyboard.press('Escape'); w(400)
+    pg.click('[data-act=mag-annulla]'); w(500); pg.click('[data-act=mag-annulla]'); w(700)
+    ok([o for o in ordini_db() if o['stato'] == 'inviato'] == [] and pg.locator('.mg-arrivo').count() == 0 and 'Ordine annullato' in pg.inner_text('#toast'), 'magazzino: un ordine annullato sparisce anche dal database')
+    pg.evaluate("Promise.all(Object.keys(S.d.ordini).map(id => elimina('ordini', id)))"); w(600)   # il database torna senza ordini, per le prove che seguono
+    ok(ordini_db() == [], 'magazzino: tolti gli ordini di prova, nel database non ne resta nessuno')
+    # l'articolo viene eliminato altrove mentre qui lo si sta cambiando
+    pg.click('.mg-nome'); w(350); pg.fill('#mg-minimo', '3')
+    remoto('DELETE', None); w(400)
+    pg.click('#mag-form [type=submit]'); w(600)
+    ok('non c\'è più' in pg.inner_text('#toast') and not pg.evaluate("document.querySelector('#dlg').open") and nel_db() is None and pg.locator('.mg-vuoto').count() == 1, 'magazzino: un articolo eliminato altrove non torna in vita salvando il foglio rimasto aperto', pg.inner_text('#toast'))
+    # gli articoli consigliati si salvano tutti insieme: devono arrivare tutti nel database
+    articoli_db = lambda: pg.evaluate("window.__finto.docs().filter(r => r.coll === 'articoli').length")
+    pg.click('[data-act=mag-consigliati]'); w(900)
+    ok(articoli_db() == 16 and pg.locator('.mg-riga').count() == 16 and '16 articoli aggiunti' in pg.inner_text('#toast'), 'magazzino: gli articoli consigliati arrivano tutti nel database', articoli_db())
+    pg.evaluate("Promise.all(Object.keys(S.d.articoli).map(id => elimina('articoli', id)))"); w(700)   # il database torna com'era, per le prove che seguono
+    ok(articoli_db() == 0 and pg.locator('.mg-vuoto').count() == 1, 'magazzino: tolti gli articoli, nel database non ne resta nessuno', articoli_db())
     # scrittura fallita: torna com'era e lo dice
     pg.goto(page_url + '#pulizie'); w(600)
     pg.reload(); w(900)

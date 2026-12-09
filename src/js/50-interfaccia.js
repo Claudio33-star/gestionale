@@ -70,7 +70,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 15';
+const VERSIONE = 'Versione 16';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -84,12 +84,12 @@ function render() {
   const n = caricando ? {} : contatori();
   const cnt = k => n[k] ? `<span class="cnt">${n[k]}</span>` : '';
   $('#nav').innerHTML = VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join('');
-  const inAltro = ['altro', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
+  const inAltro = ['altro', 'magazzino', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
   $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? cnt('schedine') : cnt(k)}</a>`).join('');
   $('#rail-foot').innerHTML = railFoot();
   $('#inst').innerHTML = installaHtml('btn');
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
-    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
+    : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, magazzino: vMagazzino, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
   $('#titolo').textContent = out.t; $('#sotto').textContent = out.s || '';
   el.classList.toggle('entra', !caricando && ui.anima); if (!caricando) ui.anima = false;
   el.innerHTML = avvisiHtml() + out.h;
@@ -118,6 +118,6 @@ function rigaPulizia(t) {
   const p = t.p, stesso = t.pross && t.pross.arrivo === t.data;
   return `<div class="riga"><label class="riga-chi check"><input type="checkbox" data-act="pulizia" data-id="${esc(p.id)}" ${p.puliziaFatta ? 'checked' : ''}>
     <span><b>${esc(nomeUnita(p.unitaId))}</b><small>Esce ${esc(nomeP(p))}</small></span></label>
-    <div class="riga-dx">${stesso ? pill('Arrivo lo stesso giorno', 'warn') : `<span class="muted small">${t.pross ? 'Prossimo arrivo ' + esc(dataBreve(t.pross.arrivo)) : 'Nessun arrivo in vista'}</span>`}${p.puliziaFatta ? pill('Fatta', 'ok') : ''}</div></div>`;
+    <div class="riga-dx">${stesso ? pill('Arrivo lo stesso giorno', 'warn') : `<span class="muted small">${t.pross ? 'Prossimo arrivo ' + esc(dataBreve(t.pross.arrivo)) : 'Nessun arrivo in vista'}</span>`}${p.puliziaFatta ? pill('Fatta', 'ok') : ''}</div>${p.puliziaFatta ? '' : magDaPortare(p, t.pross)}</div>`;
 }
 
