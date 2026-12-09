@@ -845,7 +845,7 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
 .mg-sp-chi small{display:block;font-size:13px;color:var(--muted)}
 .mg-sp .mg-d{padding-left:31px}
 @container (min-width:641px){
-  .mg-sp,.mg-sp.senza{grid-template-columns:minmax(0,1fr) 180px 144px 80px;grid-template-areas:"chi d q az";padding-top:10px;padding-bottom:10px}
+  .mg-sp,.mg-sp.senza{grid-template-columns:minmax(0,1fr) 214px 144px 80px;grid-template-areas:"chi d q az";padding-top:10px;padding-bottom:10px}
   .mg-sp .mg-d{padding-left:0}
 }
 /* In arrivo: che cosa e quando a sinistra, "È arrivato" a destra; stretto, i pulsanti scendono sotto */

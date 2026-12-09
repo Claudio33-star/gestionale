@@ -3,7 +3,7 @@
 L'app parte in "modalità locale" quando non ha un indirizzo Supabase: è la stessa interfaccia, senza accesso.
 Uso: python3 test/flussi.py   (prima: python3 build.py)
 """
-import json, datetime
+import json, datetime, urllib.parse
 from playwright.sync_api import sync_playwright
 from _base import servi, apri_browser, nuova_pagina, Esito, ESITI, oggi
 ESITI.mkdir(exist_ok=True)
@@ -50,6 +50,7 @@ with sync_playwright() as p:
     righe_ck = pg.locator('.c-checkin .riga').count()
     ok(righe_ck == 3 and 'Link da mandare' in pg.inner_text('.c-checkin') and 'Arriva oggi' in pg.inner_text('.c-checkin') and 'Occupata su Booking' not in pg.inner_text('.c-checkin'), 'oggi: riquadro Arrivi e check-in con gli arrivi da ieri a fra tre giorni', righe_ck)
     ok(pg.locator('.c-checkin [data-act=alg-invia]').count() == 0, 'oggi: senza accesso nessun pulsante di invio alla Polizia')
+    ok(pg.locator('.c-magazzino').count() == 0, 'oggi: finché il magazzino è vuoto non c\'è il suo riquadro')
     pg.click('.cam >> nth=0'); w()
     ok(pg.evaluate("document.querySelector('#dlg').open") and pg.inner_text('#dlg-t') == 'PROVA Uno', 'oggi: la scheda della camera occupata apre la sua prenotazione', pg.inner_text('#dlg-t'))
     pg.keyboard.press('Escape'); w()
@@ -167,6 +168,7 @@ with sync_playwright() as p:
     pg.goto(page_url + '#pulizie'); w(300)
     ok(pg.locator('#vista input[data-act=pulizia]').count() >= 2, 'pulizie: caselle', pg.locator('#vista input[data-act=pulizia]').count())
     ok('0 di 1' in pg.inner_text('.avanz'), 'pulizie: avanzamento di oggi', pg.inner_text('.avanz'))
+    ok(pg.locator('.mg-porta').count() == 0 and 'Da portare' not in pg.inner_text('#vista'), 'pulizie: senza biancheria in magazzino non c\'è la riga con quella da portare')
     pg.check('#vista input[data-act=pulizia][data-id=e]'); w(350)
     ok(pg.evaluate(arch + ".prenotazioni.e.puliziaFatta") is True and '1 di 1' in pg.inner_text('.avanz'), 'pulizie: segnata come fatta')
 
@@ -563,7 +565,6 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape'); w(300)
     ct = pg.evaluate("[magContatto('+39 000 0000000'), magContatto('0039 000-000.0000'), magContatto('lavanderia@example.com'), magContatto(''), magContatto('ciao')].map(x => x.k + ':' + x.v)")
     ok(ct == ['whatsapp:390000000000', 'whatsapp:390000000000', 'email:lavanderia@example.com', ':', 'errore:'], 'contatto della lavanderia: un numero con il prefisso (per WhatsApp) oppure un indirizzo email', ct)
-    ok(pg.evaluate("magCardOrdine(magContesto()) + magCardSpesa(magContesto()) + magCardArrivo(magContesto())") == '', 'i tre riquadri del passo successivo hanno già il loro posto, ancora vuoto')
     # le parole che accompagnano i numeri: giorni, quantità, durata, regola
     parole = pg.evaluate("""[ilGiorno('2026-12-08', '2026-12-20'), ilGiorno('2026-12-11', '2026-12-20'), ilGiorno('2026-12-01', '2026-12-20'), ilGiorno('2026-01-31', '2026-12-20'), magGiornoDetto('2026-12-19', '2026-12-20'), magGiornoDetto('2026-12-20', '2026-12-20'),
       magQuanto(null).t, magQuanto(24).t, magQuanto(2.5).t, magQuanto(0.2).t, magQuanto(0).t, magQuanto(-3).t, magQuanto(-0.4).t, magQuanto(-3).k,
@@ -573,14 +574,224 @@ with sync_playwright() as p:
     regole = pg.evaluate("[{ quanto: 1, per: 'ospite' }, { quanto: 2, per: 'notte' }, { quanto: 1, per: 'cambio' }, { quanto: 0.5, per: 'ospite' }, { quanto: 0.75, per: 'ospite' }, { quanto: '0,5', per: 'notte' }, { quanto: 0.03, per: 'cambio' }, { quanto: 1.5, per: 'ospite' }, { quanto: 0 }].map(magRegola)")
     ok(regole == ['1 per ospite', '2 per ospite a notte', '1 a ogni cambio', '1 ogni 2 ospiti', '0,75 per ospite', '1 ogni 2 notti, per ospite', 'circa 1 ogni 33 cambi', '1,5 per ospite', 'Quanto ne serve è da scrivere'], 'magazzino: ogni regola ha le sue parole, anche sotto l\'uno', regole)
 
-    # schermate: la sezione intera, il foglio per contare, il foglio di un articolo, l'aspetto chiaro
-    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur()")
-    pg.set_viewport_size({'width': 1360, 'height': 1560}); w(350)
+    # --- Magazzino: l'ordine alla lavanderia, la lista della spesa, quello che deve arrivare, il riquadro in Oggi, la riga in Pulizie
+    lunga = lambda x: GIORNI_IT[x.weekday()] + ' ' + str(x.day) + ' ' + MESI_IT[x.month - 1]
+    sett = lambda n: GIORNI_IT[g(n).weekday()]
+    carta = lambda sel: ' '.join(pg.inner_text(sel).split())
+    voci = lambda: [' '.join(x.split()) for x in pg.locator('.mg-ordine .mg-v').all_inner_texts()]
+    spesa = lambda: [' '.join(x.split()) for x in pg.locator('.mg-spesa .mg-sp').all_inner_texts()]
+    ordini = lambda: pg.evaluate("Object.entries(%s.ordini || {}).map(([id, o]) => ({ ...o, id }))" % arch)
+    righe_di = lambda o: [(r['nome'], r['q']) for r in o['righe']]
+    def consegne(giorni, anticipo=1):   # i giorni di consegna della lavanderia (1 = lunedì ... 7 = domenica) e i giorni di anticipo
+        pg.evaluate("([g, a]) => salva('impostazioni', 'magazzino', { ...S.d.impostazioni.magazzino, lavanderia: { ...S.d.impostazioni.magazzino.lavanderia, giorni: g, anticipo: a } })", [giorni, anticipo]); w(350)
+    # la lavanderia consegna fra due giorni e poi dopo una settimana: l'ordine va mandato entro domani
+    consegne([g(2).isoweekday()])
+    testo = carta('.mg-ordine')
+    ok('Ordine alla lavanderia' in testo and 'Lavanderia Prova' in testo and 'Consegna ' + lunga(g(2)) in testo and 'Da ordinare entro domani' in testo and pg.locator('.mg-ordine .oggi').count() == 0,
+       'ordine alla lavanderia: la prossima consegna e l\'ultimo giorno per ordinare', testo[:130])
+    ok(voci() == ['Lenzuolo matrimoniale 1', 'Copripiumino mai contato 4', 'Telo doccia 7', 'Asciugamano ospite mai contato 7', 'PROVA Tovaglia mai contato 4'],
+       'ordine alla lavanderia: quello che serve fino alla consegna dopo, meno quello che c\'è sullo scaffale', voci())
+    ok('Mai contati: Copripiumino, Asciugamano ospite e PROVA Tovaglia. Per loro la proposta parte da uno scaffale vuoto. Conta prima di ordinare.' in testo and pg.inner_text('.mg-ordine [data-act=mag-ordine]') == 'Controlla e conferma',
+       'ordine alla lavanderia: per la biancheria mai contata la proposta parte da uno scaffale vuoto, e invita a contare prima', testo[-190:])
+    contato('Copripiumino', 2); contato('Lenzuolo matrimoniale', 7)
+    ok(voci() == ['Copripiumino 2', 'Telo doccia 7', 'Asciugamano ospite mai contato 7', 'PROVA Tovaglia mai contato 4'] and 'Mai contati: Asciugamano ospite e PROVA Tovaglia.' in carta('.mg-ordine'),
+       'ordine alla lavanderia: la proposta cambia con il conteggio', voci())
+    # senza giorni di consegna lo dice, e c'è il link per scriverli
+    consegne([])
+    testo = carta('.mg-ordine')
+    ok('Nessun giorno di consegna fisso' in testo and 'La proposta copre una settimana, da domani' in testo and pg.inner_text('.mg-ordine [data-act=mag-regole]') == 'Scrivi i giorni della lavanderia' and len(voci()) >= 3,
+       'ordine alla lavanderia: senza giorni di consegna lo dice, con il link per scriverli', testo[:150])
+    pg.click('.mg-ordine [data-act=mag-regole]'); w(350)
+    ok(aperta() and pg.inner_text('#dlg-t') == 'Lavanderia e regole', 'ordine alla lavanderia: il link apre il foglio con i giorni della lavanderia')
+    pg.keyboard.press('Escape'); w(300)
+    # senza giorni fissi l'ordine è da fare oggi solo se, aspettando, qualcosa finisce prima di poterlo ricevere
+    urg = pg.evaluate("""(() => { const c = magContesto(), prova = extra => { const k = { ...c, dati: { ...c.dati, prenotazioni: c.dati.prenotazioni.concat(extra) } }, o = G.magazzino.ordineBiancheria(k.articoli, k.sid, k.oggi, k.regole, k.dati); return o.suRichiesta && magOrdineOggi(k, o); };
+      return [prova([]), prova([{ id: 'zz', unitaId: 'p1', arrivo: G.addDays(c.oggi, -2), partenza: G.addDays(c.oggi, 1), referente: 'PROVA Tanti', adulti: 40, stato: 'confermata' }])]; })()""")
+    ok(urg == [False, True], 'ordine alla lavanderia: senza giorni fissi diventa urgente solo se la biancheria finisce prima della prima consegna possibile', urg)
+    consegne([g(2).isoweekday()])
+    # niente prenotazioni, oppure scaffale pieno: una riga calma, senza pulsante in evidenza
+    calmo = pg.evaluate("""(() => { const c = magContesto(), el = document.createElement('div'); el.innerHTML = magCardOrdine({ ...c, dati: { ...c.dati, prenotazioni: [] } }); return [el.textContent.replace(/\\s+/g, ' '), el.querySelectorAll('.btn.primary').length, el.querySelector('[data-act=mag-ordine]').textContent]; })()""")
+    ok('Per la prossima consegna c\'è già tutto' in calmo[0] and 'non ci sono partenze' in calmo[0] and 'Consegna ' + lunga(g(2)) in calmo[0] and 'contal' in calmo[0].lower() and calmo[1] == 0 and calmo[2] == 'Prepara un ordine lo stesso',
+       'ordine alla lavanderia: senza partenze in vista una riga calma dice che c\'è già tutto', calmo[0][:170])
+
+    # "Controlla e conferma": il foglio con le quantità, il messaggio pronto, WhatsApp, "Segna come ordinato"
+    pg.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true })")
+    LINO = ['Lenzuolo matrimoniale', 'Federa grande', 'Copripiumino', 'Telo doccia', 'Asciugamano viso', 'Asciugamano ospite', 'Tappetino bagno', 'PROVA Tovaglia']
+    idd = {n: art(n)['id'] for n in LINO}
+    campo = lambda n: '#mg-q-' + idd[n]
+    qta = lambda: [pg.input_value(campo(n)) for n in LINO]
+    msg = lambda: pg.input_value('#mg-msg')
+    atteso = lambda righe: "Buongiorno Lavanderia Prova,\nvi mando l'ordine della biancheria per Residenza di prova, da consegnare %s:\n\n%s\n\nGrazie e buona giornata." % (lunga(g(2)), '\n'.join(righe))
+    nel_link = lambda: urllib.parse.unquote(pg.get_attribute('#mg-apri', 'href').split('?text=', 1)[1])
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    ok(aperta() and pg.inner_text('#dlg-t') == 'Ordine alla lavanderia' and 'Residenza di prova' in pg.inner_text('.dlg-h') and 'Consegna ' + lunga(g(2)) in pg.inner_text('.dlg-h') and pg.locator('#mag-form .mg-qr').count() == 8
+       and qta() == ['0', '0', '2', '7', '0', '7', '0', '4'] and pg.locator('#mag-form .mg-qr.zero').count() == 4 and pg.inner_text(SALVA) == 'Segna come ordinato' and pg.inner_text('#mg-tot') == 'In tutto 20 pezzi.'
+       and 'mai contato, proposti 7' in carta('.mg-qr:has-text("Asciugamano ospite")') and 'non ne servono' in carta('.mg-qr:has-text("Federa grande")'),
+       'foglio dell\'ordine: tutta la biancheria in uso con le quantità proposte, a zero quella che non serve', qta())
+    ok(msg() == atteso(['2 x Copripiumino', '7 x Telo doccia', '7 x Asciugamano ospite', '4 x PROVA Tovaglia']), 'foglio dell\'ordine: il messaggio per la lavanderia è già pronto, con il giorno di consegna scritto per intero', msg())
+    wa = pg.locator('#mg-apri')
+    ok(wa.inner_text().strip() == 'Apri WhatsApp' and wa.get_attribute('target') == '_blank' and wa.get_attribute('rel') == 'noopener' and wa.get_attribute('href').startswith('https://wa.me/390000000000?text=') and nel_link() == msg()
+       and pg.locator('#mag-form a[href^="mailto:"]').count() == 0, 'foglio dell\'ordine: il contatto è un numero, quindi c\'è il link che apre WhatsApp con il messaggio già scritto', wa.get_attribute('href')[:60])
+    pg.click('.mg-qr:has-text("Telo doccia") [data-act=mag-piu]'); w(150)
+    ok(pg.input_value(campo('Telo doccia')) == '8' and msg() == atteso(['2 x Copripiumino', '8 x Telo doccia', '7 x Asciugamano ospite', '4 x PROVA Tovaglia']) and nel_link() == msg() and pg.inner_text('#mg-tot') == 'In tutto 21 pezzi.',
+       'foglio dell\'ordine: cambiando una quantità cambiano il messaggio, il link e il totale', msg())
+    pg.fill(campo('PROVA Tovaglia'), '0'); pg.click('.mg-qr:has-text("PROVA Tovaglia") [data-act=mag-meno]'); w(150)
+    ok(pg.input_value(campo('PROVA Tovaglia')) == '0' and 'PROVA Tovaglia' not in msg() and 'zero' in pg.get_attribute('.mg-qr:has-text("PROVA Tovaglia")', 'class') and 'zero' not in pg.get_attribute('.mg-qr:has-text("Telo doccia")', 'class'),
+       'foglio dell\'ordine: una riga a zero esce dal messaggio, e non scende sotto zero')
+    pg.fill(campo('Copripiumino'), '2.5'); pg.click(SALVA); w(250)
+    ok(aperta() and 'pezzi interi' in pg.inner_text('#mg-e-q-' + idd['Copripiumino']) and ordini() == [] and pg.evaluate('document.activeElement.id') == 'mg-q-' + idd['Copripiumino'], 'foglio dell\'ordine: un numero con la virgola viene spiegato accanto al suo campo e non si salva niente', pg.inner_text('#mg-e-q-' + idd['Copripiumino']))
+    pg.fill(campo('Copripiumino'), '-3'); pg.click(SALVA); w(250)
+    ok(aperta() and 'sotto zero' in pg.inner_text('#mg-e-q-' + idd['Copripiumino']) and ordini() == [], 'foglio dell\'ordine: un numero sotto zero non passa', pg.inner_text('#mg-e-q-' + idd['Copripiumino']))
+    pg.fill(campo('Copripiumino'), '2'); pg.locator(campo('Copripiumino')).press('Enter'); w(350)
+    ok(aperta() and ordini() == [] and pg.inner_text('#mg-e-q-' + idd['Copripiumino']) == '', 'foglio dell\'ordine: Invio in un campo conferma il numero, non segna l\'ordine come mandato')
+    # il foglio si ridisegna, e intanto da un altro dispositivo arriva un conteggio: la pagina sotto cambia, le quantità scritte restano
+    pg.evaluate("riempiDlg(magFoglio()); render()"); w(150)
+    pg.evaluate("id => { applica('articoli', id, { ...S.d.articoli[id], scorte: { ...S.d.articoli[id].scorte, pal: { q: 31, quando: '%s' } } }); chiediRender(); }" % d(0), idd['Asciugamano viso']); w(300)
+    ok(aperta() and qta() == ['0', '0', '2', '8', '0', '7', '0', '0'] and '31 contato oggi' in riga('Asciugamano viso') and nel_link() == msg(), 'foglio dell\'ordine: quello che si sta scrivendo resta se il foglio si ridisegna e se arrivano dati da un altro dispositivo', qta())
+    pg.click('[data-act=mag-copia]'); w(250)
+    ok(pg.evaluate('window.__copiato') == msg() and 'Messaggio copiato' in avviso() and pg.evaluate("document.querySelector('#dlg').contains(document.querySelector('#toast'))"), 'foglio dell\'ordine: "Copia il messaggio" lo copia e lo dice, dentro il foglio')
+    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur(); document.querySelector('#dlg .dlg-b').scrollTop = 0")
+    pg.set_viewport_size({'width': 1360, 'height': 1180}); w(300)
+    pg.screenshot(path=str(ESITI / 'magazzino-ordine.png'))
+    pg.set_viewport_size({'width': 1360, 'height': 900}); w(200)
+    ok(pg.evaluate("(() => { const m = document.querySelector('#mag-form'); return m.scrollWidth <= m.clientWidth && [...m.querySelectorAll('.mg-qr')].every(r => r.scrollWidth <= r.clientWidth); })()"), 'foglio dell\'ordine: niente esce dalle righe')
+    pg.dblclick(SALVA); w(450)   # due tocchi di fila segnano un ordine solo
+    o = ordini()
+    ok(not aperta() and len(o) == 1 and [o[0][k] for k in ['tipo', 'strutturaId', 'stato', 'consegna']] == ['biancheria', 'pal', 'inviato', d(2)] and o[0]['creato'].endswith('Z') and righe_di(o[0]) == [('Copripiumino', 2), ('Telo doccia', 8), ('Asciugamano ospite', 7)]
+       and all(r['articoloId'] == idd[r['nome']] for r in o[0]['righe']) and 'arrivato' not in o[0] and 'Segnato come ordinato' in avviso(), '"Segna come ordinato": salva un ordine solo, con le quantità del foglio, e chiude', o)
+    arrivo = carta('.mg-arrivo')
+    ok(pg.locator('.mg-arrivo .mg-ord').count() == 1 and 'Biancheria dalla lavanderia' in arrivo and 'Arriva ' + sett(2) in arrivo and '2 × Copripiumino, 8 × Telo doccia, 7 × Asciugamano ospite' in arrivo and 'In ritardo' not in arrivo,
+       'in arrivo: l\'ordine confermato compare con che cosa e quando', arrivo)
+    testo = carta('.mg-ordine')
+    ok('Per ' + lunga(g(2)) + " l'ordine è già partito" in testo and 'Consegna dopo: ' + lunga(g(9)) in testo and 'Da ordinare entro ' + lunga(g(8)) in testo
+       and voci() == ['Lenzuolo matrimoniale 2', 'Federa grande 1', 'Copripiumino 1', 'Telo doccia 1', 'Asciugamano ospite mai contato 2', 'PROVA Tovaglia mai contato 5'],
+       'ordine alla lavanderia: dopo la conferma la proposta passa alla consegna dopo, e quello che è in arrivo non viene ordinato due volte', voci())
+    conta('Telo doccia'); w(350)
+    ok('Ce ne sono 8 in arrivo, non ancora segnati come arrivati' in carta('#dlg') and 'segna prima l\'arrivo' in carta('#dlg'), 'conta: se c\'è un ordine in arrivo il foglio lo ricorda, per non contare due volte gli stessi pezzi')
+    pg.keyboard.press('Escape'); w(300)
+
+    # la lista della spesa: che cosa sta per finire, quanto comprarne, il link, "Segna come comprati"
+    contato('Cialde caffè', 60)
+    ok(spesa() == ['Cialde caffè ne restano 60 100 1 confezione da 100 Finisce tra 5 giorni Apri', 'Sapone mani ne resta meno di 1 1 da comprare Scorta bassa'] and '2 prodotti stanno per finire' in carta('.mg-spesa .card-h')
+       and pg.locator('.mg-spesa [data-act=mag-spunta]:checked').count() == 2, 'lista della spesa: quanto resta, quando finisce e quanto comprare, a confezioni intere; all\'inizio sono tutti scelti', spesa())
+    apri = pg.locator('.mg-sp:has-text("Cialde caffè") a')
+    ok(apri.count() == 1 and apri.get_attribute('href') == 'https://esempio.invalid/cialde' and apri.get_attribute('target') == '_blank' and apri.get_attribute('rel') == 'noopener' and pg.locator('.mg-sp:has-text("Sapone mani") a').count() == 0,
+       'lista della spesa: "Apri" porta alla pagina del prodotto, solo per chi ha un link')
+    ok('4 prodotti non sono ancora stati contati: finché non li conti non possono entrare in lista.' in carta('.mg-spesa') and pg.is_enabled('[data-act=mag-comprati]'), 'lista della spesa: i prodotti mai contati sono detti a parte', carta('.mg-spesa')[-170:])
+    pg.click('.mg-sp:has-text("Sapone mani") [data-act=mag-spunta]'); w(200)
+    pg.evaluate('render()'); w(150)
+    ok(pg.locator('.mg-spesa [data-act=mag-spunta]:checked').count() == 1 and not pg.is_checked('.mg-sp:has-text("Sapone mani") [data-act=mag-spunta]') and '1 su 2 scelti' in carta('.mg-spesa'), 'lista della spesa: tolto il segno a un prodotto, resta così anche se la pagina si ridisegna')
+    pg.click('[data-act=mag-comprati]'); w(450)
+    comprati = [x for x in ordini() if x['tipo'] == 'prodotti']
+    ok(len(comprati) == 1 and [comprati[0][k] for k in ['strutturaId', 'stato', 'consegna']] == ['pal', 'inviato', d(3)] and righe_di(comprati[0]) == [('Cialde caffè', 100)] and comprati[0]['righe'][0]['articoloId'] == art('Cialde caffè')['id']
+       and '1 prodotto segnato come comprato' in avviso(), '"Segna come comprati": un ordine di prodotti per quelli scelti, atteso fra tre giorni', comprati)
+    arrivo = carta('.mg-arrivo')
+    ok(spesa() == ['Sapone mani ne resta meno di 1 1 da comprare Scorta bassa'] and pg.is_checked('.mg-sp:has-text("Sapone mani") [data-act=mag-spunta]') and pg.locator('.mg-arrivo .mg-ord').count() == 2
+       and 'Prodotti comprati' in arrivo and 'Arrivano ' + sett(3) in arrivo and '100 × Cialde caffè' in arrivo, 'lista della spesa: quello che è stato comprato esce dalla lista e passa tra le cose in arrivo', spesa())
+
+    # schermate della sezione intera, scura e chiara; niente deve uscire dalle righe
+    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur(); document.querySelector('#main').scrollTop = 0")
+    pg.set_viewport_size({'width': 1360, 'height': 900}); w(200)
+    pg.set_viewport_size({'width': 1360, 'height': pg.evaluate("document.querySelector('.barra').offsetHeight + document.querySelector('#vista').scrollHeight + 8")}); w(350)
     pg.screenshot(path=str(ESITI / 'magazzino.png'))
     ok(pg.evaluate("[...document.querySelectorAll('.mg-riga')].every(r => r.scrollWidth <= r.clientWidth) && document.documentElement.scrollWidth <= innerWidth"), 'elenchi: niente esce dalle righe')
+    ok(pg.evaluate("[...document.querySelectorAll('.mg-v, .mg-sp, .mg-ord, .mg-ordine .card-b, .mg-spesa .card-b')].every(r => r.scrollWidth <= r.clientWidth)"), 'riquadri: niente esce dalle righe')
     pg.evaluate("ui.tema = 'light'; applicaTema()"); w(250)
     pg.screenshot(path=str(ESITI / 'magazzino-chiaro.png'))
     pg.evaluate("ui.tema = 'dark'; applicaTema()"); pg.set_viewport_size({'width': 1360, 'height': 900}); w(250)
+
+    # "È arrivato": si confermano le quantità arrivate davvero, e la scorta sale da sola
+    pg.click('.mg-ord:has-text("Biancheria") [data-act=mag-arrivato]'); w(400)
+    arrivati = lambda n: [pg.input_value('#mg-q-%d' % i) for i in range(n)]
+    foglio = carta('#dlg')
+    ok(aperta() and pg.inner_text('#dlg-t') == 'Biancheria arrivata' and pg.locator('#mag-form .mg-qr').count() == 3 and arrivati(3) == ['2', '8', '7'] and 'ordinati 8' in foglio and pg.inner_text(SALVA) == 'Segna come arrivato'
+       and 'In tutto 17 pezzi.' in foglio and 'Oggi hai già contato Copripiumino e Telo doccia.' in foglio and 'qui scrivi zero' in foglio, '"È arrivato": il foglio parte dalle quantità ordinate e avverte se oggi si è già contato', foglio[:260])
+    pg.evaluate("document.activeElement.blur()"); pg.screenshot(path=str(ESITI / 'magazzino-arrivo.png'))
+    for i in range(3): pg.fill('#mg-q-%d' % i, '0')
+    pg.click(SALVA); w(250)
+    ok(aperta() and 'Annulla l\'ordine' in pg.inner_text('#mg-e-q-0') and ordini()[0]['stato'] == 'inviato', '"È arrivato": se non è arrivato niente non si segna un arrivo vuoto, si rimanda ad "Annulla l\'ordine"', pg.inner_text('#mg-e-q-0'))
+    pg.fill('#mg-q-0', '2'); pg.fill('#mg-q-1', '8'); pg.fill('#mg-q-2', '7')
+    pg.click('.mg-qr:has-text("Telo doccia") [data-act=mag-meno]'); pg.click('.mg-qr:has-text("Telo doccia") [data-act=mag-meno]'); w(150)
+    ok(arrivati(3) == ['2', '6', '7'] and pg.inner_text('#mg-tot') == 'In tutto 15 pezzi.' and pg.inner_text('#mg-e-q-0') == '', '"È arrivato": si corregge quello che è arrivato in meno', arrivati(3))
+    pg.click(SALVA); w(450)
+    arr1 = [x for x in ordini() if x['tipo'] == 'biancheria'][0]
+    ok(not aperta() and arr1['stato'] == 'arrivato' and arr1['arrivato'] == d(0) and arr1['arrivatoOra'].endswith('Z') and righe_di(arr1) == [('Copripiumino', 2), ('Telo doccia', 6), ('Asciugamano ospite', 7)] and arr1['consegna'] == d(2)
+       and 'Segnato come arrivato' in avviso() and pg.locator('.mg-arrivo .mg-ord').count() == 1 and 'Biancheria' not in carta('.mg-arrivo'), '"È arrivato": l\'ordine risulta arrivato oggi, con le quantità arrivate davvero', arr1)
+    ok('6 contato oggi' in riga('Telo doccia') and '4 contato oggi' in riga('Copripiumino') and 'Da contare' in riga('Asciugamano ospite') and art('Telo doccia')['scorte']['pal']['q'] == 0,
+       '"È arrivato": la scorta sale attraverso i conti, senza riscrivere il conteggio; un articolo mai contato resta da contare', riga('Telo doccia'))
+    conta('Telo doccia'); w(350)
+    ok(pg.input_value('#mg-v') == '6' and 'Ultimo conteggio: 0, oggi. Da allora ne sono arrivati 6: adesso dovrebbero essercene 6.' in carta('#dlg') and 'in arrivo' not in carta('#dlg'), 'conta: dopo un arrivo il foglio dice quanti ne sono arrivati dall\'ultimo conteggio', carta('#dlg')[:230])
+    pg.keyboard.press('Escape'); w(300)
+    pg.click('.mg-ord:has-text("Prodotti comprati") [data-act=mag-arrivato]'); w(400)
+    pg.click('[data-act=mag-piu]'); su = pg.input_value('#mg-q-0'); pg.click('[data-act=mag-meno]'); pg.click('[data-act=mag-meno]'); giu = pg.input_value('#mg-q-0'); pg.click('[data-act=mag-piu]'); w(100)
+    ok(pg.inner_text('#dlg-t') == 'Prodotti arrivati' and 'comprati 100' in carta('#dlg') and [su, giu, pg.input_value('#mg-q-0')] == ['200', '0', '100'] and pg.get_attribute('#mg-q-0', 'step') == 'any', 'arrivo dei prodotti: meno e più vanno a confezioni intere', [su, giu])
+    pg.click(SALVA); w(450)
+    ok(not aperta() and pg.locator('.mg-arrivo').count() == 0 and riga('Cialde caffè').startswith('Cialde caffè 3 per ospite a notte 160 contato oggi') and all(x['stato'] == 'arrivato' for x in ordini()),
+       'arrivo dei prodotti: la scorta sale e, senza altri ordini in attesa, il riquadro "In arrivo" sparisce', riga('Cialde caffè'))
+    # "Annulla l'ordine" chiede conferma, poi toglie l'ordine: i prodotti tornano in lista
+    pg.click('[data-act=mag-comprati]'); w(450)
+    vuota = carta('.mg-spesa')
+    ok(pg.locator('.mg-spesa .mg-sp').count() == 0 and 'Per ora non manca niente' in vuota and '4 prodotti non sono ancora stati contati' in vuota and pg.locator('[data-act=mag-comprati]').count() == 0 and pg.locator('.mg-arrivo .mg-ord').count() == 1,
+       'lista della spesa: quando non manca niente lo dice con una riga calma', vuota)
+    pg.click('[data-act=mag-annulla]'); pg.click('[data-act=mag-annulla]'); w(450)   # un doppio tocco fatto per sbaglio non conferma
+    ok(pg.inner_text('[data-act=mag-annulla]') == 'Sì, annulla l\'ordine' and len([x for x in ordini() if x['stato'] == 'inviato']) == 1, '"Annulla l\'ordine": chiede conferma')
+    pg.click('[data-act=mag-annulla]'); w(450)
+    ok(pg.locator('.mg-arrivo').count() == 0 and len(ordini()) == 2 and 'Ordine annullato' in avviso() and spesa() == ['Sapone mani ne resta meno di 1 1 da comprare Scorta bassa'], '"Annulla l\'ordine": dopo la conferma l\'ordine non c\'è più e il prodotto torna nella lista', spesa())
+
+    # in Oggi il riquadro "Magazzino" c'è solo quando c'è qualcosa da fare
+    oggi_mag = lambda: [' '.join(x.split()) for x in pg.locator('.c-magazzino .todo').all_inner_texts()]
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(oggi_mag() == ['1 prodotto sta per finire Residenza di prova: Sapone mani'] and 'Una cosa da guardare' in carta('.c-magazzino .card-h') and pg.inner_text('.c-magazzino .card-f [data-act=mag-vai]').strip() == 'Apri il magazzino',
+       'oggi: il riquadro Magazzino dice quanti prodotti stanno per finire', oggi_mag())
+    pg.click('.c-magazzino .card-f [data-act=mag-vai]'); w(400)
+    ok(pg.evaluate('location.hash') == '#magazzino' and pg.inner_text('#titolo') == 'Magazzino', 'oggi: "Apri il magazzino" porta al magazzino')
+    pg.click('[data-act=mag-comprati]'); w(450)
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(pg.locator('.c-magazzino').count() == 0, 'oggi: quando non c\'è niente da fare il riquadro Magazzino non c\'è')
+    # tre cose insieme: l'ordine alla lavanderia da mandare entro oggi (in tutte e due le strutture), un prodotto finito, un ordine in ritardo
+    pg.goto(page_url + '#magazzino'); w(350)
+    consegne([g(1).isoweekday()])
+    contato('Detersivo lavatrice', 0)
+    pg.evaluate("(() => { const id = Object.keys(S.d.ordini).find(k => S.d.ordini[k].stato === 'inviato'); return salva('ordini', id, { ...S.d.ordini[id], consegna: '%s' }); })()" % d(-1)); w(350)
+    ok('Da ordinare entro oggi' in carta('.mg-ordine') and pg.locator('.mg-ordine .mg-cons .oggi').count() == 1 and 'In ritardo' in carta('.mg-arrivo') and 'Dovevano arrivare ieri' in carta('.mg-arrivo') and pg.locator('.mg-arrivo .pill.warn').count() == 1,
+       'magazzino: l\'ultimo giorno per ordinare è messo in evidenza, e un ordine che doveva già essere arrivato è segnato "In ritardo"', carta('.mg-arrivo'))
+    pg.goto(page_url + '#oggi'); w(400)
+    v = oggi_mag()
+    ok(len(v) == 4 and v[0].startswith('Ordine alla lavanderia da mandare entro oggi Residenza di prova: consegna ' + lunga(g(1)) + ', ') and v[1] == '1 prodotto sta per finire Residenza di prova: Detersivo lavatrice'
+       and v[2] == 'Un ordine è in ritardo Residenza di prova: i prodotti comprati dovevano arrivare ieri' and v[3].startswith('Ordine alla lavanderia da mandare entro oggi Seconda struttura: consegna ' + lunga(g(1))) and '4 cose da guardare' in carta('.c-magazzino .card-h'),
+       'oggi: l\'ordine da mandare entro oggi, i prodotti che stanno per finire e l\'ordine in ritardo, struttura per struttura', v)
+    pg.evaluate("document.querySelector('.c-magazzino').scrollIntoView({ block: 'center' })"); w(250)
+    pg.screenshot(path=str(ESITI / 'oggi-magazzino.png'))
+    # toccando una riga si apre il magazzino di quella struttura; lì si sistema tutto, e il riquadro in Oggi se ne va
+    pg.click('.c-magazzino .todo >> nth=3'); w(400)
+    ok(pg.evaluate('location.hash') == '#magazzino' and pg.get_attribute('#vista .chip[aria-pressed=true]', 'data-v') == 'fon' and 'Da ordinare entro oggi' in carta('.mg-ordine'), 'oggi: una riga del riquadro apre il magazzino della sua struttura')
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    ok('Seconda struttura' in pg.inner_text('.dlg-h') and 'per Seconda struttura, da consegnare ' + lunga(g(1)) in msg(), 'foglio dell\'ordine: è quello della struttura scelta', msg()[:120])
+    pg.click(SALVA); w(450)
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(len(oggi_mag()) == 3 and 'Seconda struttura' not in carta('.c-magazzino'), 'oggi: segnato l\'ordine, la sua riga sparisce', oggi_mag())
+    pg.click('.c-magazzino .card-f [data-act=mag-vai]'); w(400)
+    ok(pg.get_attribute('#vista .chip[aria-pressed=true]', 'data-v') == 'pal', 'oggi: "Apri il magazzino" apre la struttura che ha qualcosa da fare')
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400); pg.click(SALVA); w(450)
+    pg.click('.mg-ord:has-text("In ritardo") [data-act=mag-arrivato]'); w(400); pg.click(SALVA); w(450)
+    contato('Detersivo lavatrice', 5)
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(pg.locator('.c-magazzino').count() == 0, 'oggi: mandato l\'ordine, arrivato quello in ritardo e ricontato il prodotto, il riquadro Magazzino sparisce')
+
+    # in Pulizie, sotto ogni cambio ancora da fare, la biancheria da portare
+    pg.goto(page_url + '#pulizie'); w(350)
+    porta = lambda chi: ' '.join(pg.inner_text('.riga:has-text("%s") .mg-porta' % chi).split())
+    ok(porta('PROVA Quattro') == 'Da portare: 3 lenzuola matrimoniali, 3 federe grandi, 2 copripiumini, 3 teli doccia, 3 asciugamani viso, 3 asciugamani ospite, 1 tappetino bagno, 2 PROVA Tovaglia'
+       and porta('PROVA Uno') == 'Da portare: 2 lenzuola matrimoniali, 2 federe grandi, 1 copripiumino, 2 teli doccia, 2 asciugamani viso, 2 asciugamani ospite, 1 tappetino bagno, 1 PROVA Tovaglia',
+       'pulizie: sotto ogni cambio la biancheria da portare, contata sul soggiorno che finisce', porta('PROVA Quattro'))
+    ok(pg.locator('.mg-porta').count() == pg.locator('#vista input[data-act=pulizia]:not(:checked)').count() >= 4 and pg.evaluate("[...document.querySelectorAll('.riga')].every(r => r.scrollWidth <= r.clientWidth)"), 'pulizie: una riga per ogni cambio ancora da fare, dentro la sua riga', pg.locator('.mg-porta').count())
+    pg.evaluate("document.querySelector('#toast').classList.remove('on')"); pg.screenshot(path=str(ESITI / 'pulizie-da-portare.png'))
+    pg.click('#vista input[data-act=pulizia][data-id=e]'); w(350)
+    ok(pg.locator('.riga:has-text("PROVA Quattro") .mg-porta').count() == 0 and pg.is_checked('#vista input[data-act=pulizia][data-id=e]'), 'pulizie: fatta la pulizia, la riga con la biancheria da portare non serve più')
+    pg.goto(page_url + '#magazzino'); w(350)
+
+    # schermate: il foglio per contare, il foglio di un articolo, lo schermo molto largo
+    pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.activeElement.blur()")
     conta('Federa'); w(400)
     pg.screenshot(path=str(ESITI / 'magazzino-conta.png'))
     pg.keyboard.press('Escape'); w(300)
@@ -625,6 +836,35 @@ with sync_playwright() as p:
     pg.evaluate("ui.tema = 'light'; applicaTema()"); w(250)
     pg.screenshot(path=str(ESITI / 'magazzino-telefono-chiaro.png'))
     pg.evaluate("ui.tema = 'dark'; applicaTema()"); w(200)
+    # i riquadri in cima: la proposta per la lavanderia e la lista della spesa stanno nello schermo, con pulsanti larghi quanto il riquadro
+    r = pg.evaluate("[document.querySelectorAll('.mg-ordine .mg-v').length, document.querySelectorAll('.mg-spesa .mg-sp').length, [...document.querySelectorAll('.mg-v, .mg-sp, .mg-ordine .card-b, .mg-spesa .card-b')].every(x => x.scrollWidth <= x.clientWidth), [...document.querySelectorAll('[data-act=mag-ordine], [data-act=mag-comprati]')].every(x => x.getBoundingClientRect().height >= 44 && x.getBoundingClientRect().width >= 300)]")
+    ok(r == [6, 1, True, True] and 'Nessun giorno di consegna fisso' in pg.inner_text('.mg-ordine') and 'Finisce tra 3 giorni' in pg.inner_text('.mg-spesa') and '1 confezione da 50' in pg.inner_text('.mg-spesa') and not pg.evaluate(largo),
+       'telefono: l\'ordine alla lavanderia e la lista della spesa stanno nello schermo, con pulsanti comodi', r)
+    alto = pg.evaluate("document.querySelector('.barra').offsetHeight + document.querySelector('#vista').scrollHeight + document.querySelector('.tabs').offsetHeight")
+    pg.set_viewport_size({'width': 390, 'height': alto}); w(350)
+    pg.screenshot(path=str(ESITI / 'magazzino-telefono-lungo.png'))
+    pg.set_viewport_size({'width': 390, 'height': 844}); w(250)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    foglio = "(() => { const f = document.querySelector('.dlg-f').getBoundingClientRect(), m = document.querySelector('#mag-form'); return [Math.round(f.bottom) <= innerHeight + 1, m.scrollWidth <= m.clientWidth, [...m.querySelectorAll('.mg-qr, .mg-passo, .mg-msg')].every(x => { const b = x.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), [...m.querySelectorAll('.mg-pm, .dlg-f .btn, .mg-manda .btn')].every(x => x.getBoundingClientRect().height >= 40)]; })()"
+    r = pg.evaluate(foglio)
+    ok(all(r) and pg.locator('#mag-form .mg-qr').count() == 7 and pg.locator('#mg-apri').count() == 0 and 'Lavanderia e regole' in pg.inner_text('#dlg') and pg.inner_text(SALVA) == 'Segna come ordinato' and not pg.evaluate(largo),
+       'telefono: il foglio dell\'ordine sta nello schermo, con meno e più comodi; senza un contatto della lavanderia dice dove scriverlo', r)
+    pg.screenshot(path=str(ESITI / 'magazzino-ordine-telefono.png'))
+    pg.keyboard.press('Escape'); w(300)
+    # se il contatto della lavanderia è un indirizzo email, il messaggio si apre nella posta
+    pg.evaluate("salva('impostazioni', 'magazzino', { lavanderia: { nome: 'Lavanderia Prova', contatto: 'lavanderia@example.com', giorni: [], anticipo: 1 }, giorniSpesa: 14, copertura: 30 })"); w(300)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    posta = pg.locator('#mg-apri'); href = posta.get_attribute('href') or ''
+    ok(posta.inner_text().strip() == "Scrivi un'email" and href.startswith('mailto:lavanderia@example.com?subject=Ordine%20della%20biancheria') and urllib.parse.unquote(href.split('&body=', 1)[1]) == pg.input_value('#mg-msg').replace('\n', '\r\n')
+       and posta.get_attribute('target') is None and pg.input_value('#mg-msg').startswith('Buongiorno Lavanderia Prova,'), 'foglio dell\'ordine: con un indirizzo email il messaggio si apre già scritto nella posta', href[:70])
+    pg.click(SALVA); w(450)
+    r = pg.evaluate("(() => { const o = document.querySelector('.mg-ord'); return [!!o && o.scrollWidth <= o.clientWidth, [...document.querySelectorAll('.mg-ord-az button')].every(x => x.getBoundingClientRect().height >= 40)]; })()")
+    ok(all(r) and 'Arriva domani' in pg.inner_text('.mg-arrivo') and "l'ordine è già partito" in pg.inner_text('.mg-ordine') and not pg.evaluate(largo), 'telefono: l\'ordine segnato compare tra le cose in arrivo, dentro lo schermo', r)
+    pg.click('[data-act=mag-arrivato]'); w(450)
+    r = pg.evaluate(foglio)
+    ok(all(r) and pg.inner_text('#dlg-t') == 'Biancheria arrivata' and pg.inner_text(SALVA) == 'Segna come arrivato' and not pg.evaluate(largo), 'telefono: il foglio dell\'arrivo sta nello schermo', r)
+    pg.screenshot(path=str(ESITI / 'magazzino-arrivo-telefono.png'))
+    pg.keyboard.press('Escape'); w(300)
     pg.click('.mg-riga:has-text("Cialde caffè") .mg-nome'); w(400)
     r = pg.evaluate("(() => { const f = document.querySelector('.dlg-f').getBoundingClientRect(), m = document.querySelector('#mag-form'); return [Math.round(f.bottom) <= innerHeight + 1, m.scrollWidth <= m.clientWidth, Math.round(f.right) <= innerWidth]; })()")
     pg.click('[data-act=mag-elimina]'); w(100)

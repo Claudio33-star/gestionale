@@ -867,7 +867,7 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
 .mg-sp-chi small{display:block;font-size:13px;color:var(--muted)}
 .mg-sp .mg-d{padding-left:31px}
 @container (min-width:641px){
-  .mg-sp,.mg-sp.senza{grid-template-columns:minmax(0,1fr) 180px 144px 80px;grid-template-areas:"chi d q az";padding-top:10px;padding-bottom:10px}
+  .mg-sp,.mg-sp.senza{grid-template-columns:minmax(0,1fr) 214px 144px 80px;grid-template-areas:"chi d q az";padding-top:10px;padding-bottom:10px}
   .mg-sp .mg-d{padding-left:0}
 }
 /* In arrivo: che cosa e quando a sinistra, "È arrivato" a destra; stretto, i pulsanti scendono sotto */
@@ -3071,8 +3071,10 @@ async function algAppartamenti(sid) {
 /* ----- Magazzino -----
    La biancheria (a noleggio: la lavanderia porta quella pulita e ritira quella usata) e i prodotti di consumo, struttura per struttura.
    Di ogni articolo si conta quanti ce ne sono: da lì in poi i conti li fa G.magazzino (in 00-logica.js) con le prenotazioni,
-   e dice quanti ne restano adesso e quando finiscono. Qui ci sono la sezione e i suoi fogli: contare, aggiungere o cambiare un articolo,
-   la lavanderia e le regole. L'app non ordina e non compra niente: prepara, e poi fa tutto chi gestisce le case. */
+   e dice quanti ne restano adesso e quando finiscono. Qui ci sono la sezione, con i suoi tre riquadri (l'ordine alla lavanderia, la lista
+   della spesa, quello che deve arrivare) e i due elenchi, e i suoi fogli: contare, aggiungere o cambiare un articolo, la lavanderia e le regole,
+   l'ordine da controllare e confermare, l'arrivo. Da qui escono anche il riquadro "Magazzino" di Oggi e la riga "Da portare" delle Pulizie.
+   L'app non ordina e non compra niente: prepara, e poi fa tutto chi gestisce le case. */
 const MAG_ORIZZONTE = 30; /* quanti giorni avanti si guarda per dire quanto dura un articolo */
 const MAG_PER = { cambio: 'A ogni cambio', ospite: 'Per ogni ospite', notte: 'Per ogni ospite, ogni notte' };
 const MAG_GIORNI = [['Lun', 'il lunedì'], ['Mar', 'il martedì'], ['Mer', 'il mercoledì'], ['Gio', 'il giovedì'], ['Ven', 'il venerdì'], ['Sab', 'il sabato'], ['Dom', 'la domenica']];
@@ -3203,9 +3205,11 @@ const magCalmo = t => `<p class="mg-calmo">${icona('check')}<span>${t}</span></p
 /* Una nota che chiede attenzione, senza alzare la voce. */
 const magAvv = t => `<p class="mg-avv">${icona('allerta')}<span>${t}</span></p>`;
 /* L'ordine alla lavanderia non può aspettare domani? Con i giorni di consegna fissi: oggi è l'ultimo giorno utile per la prossima consegna.
-   Senza giorni fissi un ultimo giorno non c'è: conta solo se, aspettando, qualcosa finisce prima di poterlo ricevere. */
+   Senza giorni fissi un ultimo giorno non c'è: conta solo se, aspettando, qualcosa finisce prima di poterlo ricevere.
+   È quello che fa comparire il magazzino in Oggi e che mette in evidenza la scadenza nel riquadro dell'ordine. */
 function magOrdineOggi(c, o) {
-  if (!o.righe.length) return false;
+  /* Una proposta fatta solo di biancheria mai contata non è un promemoria: prima va contata. */
+  if (!o.righe.some(r => !r.daContare)) return false;
   if (!o.suRichiesta) return o.entro === c.oggi;
   if (o.gia) return false;
   const giorni = G.diffDays(c.oggi, o.consegna);
@@ -3235,7 +3239,7 @@ function magCardOrdine(c) {
   if (!o.righe.length) {
     const cambi = M.cambi(c.dati.prenotazioni, c.dati.unita, c.sid, G.addDays(c.oggi, 1), ultimo).length;
     const basta = cambi ? 'c\'è abbastanza per ' + (cambi === 1 ? 'la partenza' : 'le ' + cambi + ' partenze') + ' fino a ' + dataLunga(ultimo) : 'fino a ' + dataLunga(ultimo) + ' non ci sono partenze';
-    return card({ ...testa, h: `<div class="card-b">${gia}${magCalmo(o.gia ? 'Per la consegna dopo, per ora, non serve altro' : 'Per la prossima consegna c\'è già tutto')}
+    return card({ ...testa, h: `<div class="card-b">${gia}${magCalmo(o.gia ? 'Per la consegna dopo, per ora, non serve altro' : cambi ? 'Per la prossima consegna c\'è già tutto' : 'Per ora non c\'è niente da ordinare')}
       <p class="muted small">${esc(o.suRichiesta ? maiuscola(basta) + '. Non c\'è un giorno di consegna fisso: la proposta guarda una settimana alla volta.' : (o.gia ? 'Consegna dopo: ' : 'Consegna ') + dataLunga(o.consegna) + ': ' + basta + '.')}</p>
       ${nota}<div class="tools">${o.suRichiesta ? '<button type="button" class="testo-link" data-act="mag-regole">Scrivi i giorni della lavanderia</button>' : ''}<button type="button" class="testo-link" data-act="mag-ordine">Prepara un ordine lo stesso</button></div></div>` });
   }
@@ -3255,7 +3259,7 @@ function magCardSpesa(c) {
   const nota = n ? magAvv(esc((n > 3 ? n + ' prodotti non sono ancora stati contati' : 'Da contare: ' + magElenca(l.daContare.map(magNomeArt))) + (n === 1 ? '. Finché non lo conti non può entrare in lista.' : (n > 3 ? ': finché' : '. Finché') + ' non li conti non possono entrare in lista.'))) : '';
   if (!l.righe.length) return card({ ...testa, s: 'Quello che sta per finire', h: `<div class="card-b">${n === prodotti.length
     ? '<p class="mg-cons"><b>I prodotti non sono ancora stati contati</b></p><p class="muted small">Conta quanti ce ne sono: qui compare che cosa comprare, e quando.</p>'
-    : magCalmo('Per ora non manca niente') + `<p class="muted small">Nei prossimi ${plur(c.regole.giorniSpesa, 'giorno', 'giorni')} nessun prodotto scende sotto la sua scorta minima.</p>` + nota}</div>` });
+    : magCalmo('Per ora non manca niente') + `<p class="muted small">${c.regole.giorniSpesa > 1 ? 'Nei prossimi ' + c.regole.giorniSpesa + ' giorni nessun prodotto scende' : c.regole.giorniSpesa === 1 ? 'Da qui a domani nessun prodotto scende' : 'Nessun prodotto è'} sotto la sua scorta minima.</p>` + nota}</div>` });
   const riga = r => {
     const nome = magNomeArt(r), conf = magConf(S.d.articoli[r.articoloId]), q = magQuanto(r.resta);
     const resta = r.resta > 0 ? (q.n === '1' ? 'ne resta ' : 'ne restano ') + q.t : 'non ne restano più';
@@ -3735,16 +3739,19 @@ function magApriArrivo(id) {
   }).filter(Boolean);
   if (!righe.length) { toast('Questo ordine è vuoto: puoi solo annullarlo.'); return; }
   const b = {}; righe.forEach(r => { b[r.k] = String(r.chiesti); });
-  magApri({ tipo: 'arrivo', id, sid: o.strutturaId, lino, consegna: magGiornoValido(o.consegna) ? o.consegna : '', righe, b, err: {} });
+  const consegna = magGiornoValido(o.consegna) ? o.consegna : '', fatto = new Date(o.creato), comprato = isNaN(fatto) ? '' : fatto.getFullYear() + '-' + G.pad2(fatto.getMonth() + 1) + '-' + G.pad2(fatto.getDate());
+  /* "dal": il giorno da cui un conteggio può avere già dentro questi pezzi. La biancheria arriva nel giorno di consegna; i prodotti comprati in negozio sono sullo scaffale già il giorno dell'acquisto. */
+  magApri({ tipo: 'arrivo', id, sid: o.strutturaId, lino, consegna, dal: lino ? consegna : comprato, righe, b, err: {} });
 }
 MAG_FOGLI.arrivo = {
   html(f) {
     const s = S.d.strutture[f.sid] || {}, oggi = G.todayStr(), piu = magStrutture().length > 1 && s.nome;
-    /* Chi ha contato oggi può avere già contato anche i pezzi appena arrivati: segnandoli qui finirebbero nei conti due volte. */
-    const contati = f.righe.filter(r => { const x = ((S.d.articoli[r.articoloId] || {}).scorte || {})[f.sid]; return x && x.quando === oggi; }).map(r => r.nome);
+    /* Chi ha contato oggi, o comunque da quando questi pezzi potevano essere già sullo scaffale, può averli già contati: segnandoli qui finirebbero nei conti due volte. */
+    const conteggio = r => ((S.d.articoli[r.articoloId] || {}).scorte || {})[f.sid] || {}, dopo = f.righe.filter(r => { const q = conteggio(r).quando; return magGiornoValido(q) && (q === oggi || (f.dal && q >= f.dal)); });
+    const contati = dopo.map(r => r.nome), tuttiOggi = dopo.every(r => conteggio(r).quando === oggi);
     const attesa = !f.consegna ? '' : f.consegna < oggi ? (f.lino ? 'Doveva arrivare ' : 'Dovevano arrivare ') + magGiornoDetto(f.consegna, oggi) : (f.lino ? 'Attesa per ' : 'Attesi per ') + magQuando(f.consegna, oggi);
     return magGuscio({ ico: 'furgone', col: 'indaco', t: f.lino ? 'Biancheria arrivata' : 'Prodotti arrivati', s: (piu ? pill(s.nome) : '') + `<span class="muted small">${esc(attesa)}</span>`, salva: 'Segna come arrivato',
-      h: (contati.length ? `<div class="avviso">${icona('allerta')}<span>Oggi hai già contato ${esc(magElenca(contati))}. Se nel conteggio c'erano già i pezzi arrivati, qui scrivi zero: altrimenti finirebbero nei conti due volte.</span></div>` : '')
+      h: (contati.length ? `<div class="avviso">${icona('allerta')}<span>${tuttiOggi ? 'Oggi hai già contato ' : f.lino ? 'Dal giorno in cui questo ordine era atteso hai già contato ' : 'Dopo l\'acquisto hai già contato '}${esc(magElenca(contati))}. Se nel conteggio c'erano già i pezzi arrivati, qui scrivi zero: altrimenti finirebbero nei conti due volte.</span></div>` : '')
         + bloccoDlg('check', 'Quanti ne sono arrivati', `<p class="muted small">Se è arrivato tutto basta confermare. Se manca qualcosa, correggi il numero.</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, f.lino)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, f.lino))}</p>`)
         + '<p class="muted small mg-centro">Da adesso questi pezzi contano nella scorta: non serve contare di nuovo.</p>' });
