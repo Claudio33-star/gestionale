@@ -69,10 +69,30 @@ def pagina_ospiti():
     return testo
 
 
+def pagina_chat():
+    """La pagina pubblica della chat con l'assistente: un file solo, con i suoi testi e il suo script.
+
+    Non contiene dati: si apre con il link di una struttura e parla solo con la funzione "assistente" del server."""
+    conf = json.loads((RADICE / 'config.json').read_text(encoding='utf-8'))
+    url, chiave = conf['url'].rstrip('/'), conf['key']
+    assert chiave.startswith('sb_publishable_') and url.startswith('https://')
+    cartella = SRC / 'chat'
+    leggi = lambda p: (cartella / p).read_text(encoding='utf-8')
+    app = ''.join(leggi('js/' + m) for m in sorted(p.name for p in (cartella / 'js').glob('*.js')))
+    testo = leggi('pagina.html')
+    for segno, valore in (('{{STILE}}', leggi('stile.css')), ('{{APP}}', app)):
+        assert testo.count(segno) == 1, 'in chat/pagina.html il segnaposto %s deve comparire una volta sola' % segno
+        testo = testo.replace(segno, valore)
+    testo = (testo.replace('%%SUPABASE_HOST%%', url[len('https://'):])
+                  .replace('%%SUPABASE_URL%%', url).replace('%%SUPABASE_KEY%%', chiave))
+    assert '%%SUPABASE' not in testo and '{{' not in testo
+    return testo
+
+
 def file_previsti():
     """Tutti i file di docs/ con il loro contenuto: le pagine più i file di contorno copiati così come sono."""
     testo = pagina()
-    previsti = {'index.html': testo.encode('utf-8'), 'risposte.html': pagina_risposte(testo).encode('utf-8'), 'checkin.html': pagina_ospiti().encode('utf-8')}
+    previsti = {'index.html': testo.encode('utf-8'), 'risposte.html': pagina_risposte(testo).encode('utf-8'), 'checkin.html': pagina_ospiti().encode('utf-8'), 'chat.html': pagina_chat().encode('utf-8')}
     for f in sorted((SRC / 'statici').iterdir()):
         if f.is_file():
             previsti[f.name] = f.read_bytes()
