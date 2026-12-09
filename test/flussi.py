@@ -611,8 +611,11 @@ with sync_playwright() as p:
     consegne([g(2).isoweekday()])
     # niente prenotazioni, oppure scaffale pieno: una riga calma, senza pulsante in evidenza
     calmo = pg.evaluate("""(() => { const c = magContesto(), el = document.createElement('div'); el.innerHTML = magCardOrdine({ ...c, dati: { ...c.dati, prenotazioni: [] } }); return [el.textContent.replace(/\\s+/g, ' '), el.querySelectorAll('.btn.primary').length, el.querySelector('[data-act=mag-ordine]').textContent]; })()""")
-    ok('Per la prossima consegna c\'è già tutto' in calmo[0] and 'non ci sono partenze' in calmo[0] and 'Consegna ' + lunga(g(2)) in calmo[0] and 'contal' in calmo[0].lower() and calmo[1] == 0 and calmo[2] == 'Prepara un ordine lo stesso',
-       'ordine alla lavanderia: senza partenze in vista una riga calma dice che c\'è già tutto', calmo[0][:170])
+    ok('Per ora non c\'è niente da ordinare' in calmo[0] and 'non ci sono partenze' in calmo[0] and 'Consegna ' + lunga(g(2)) in calmo[0] and 'contal' in calmo[0].lower() and calmo[1] == 0 and calmo[2] == 'Prepara un ordine lo stesso',
+       'ordine alla lavanderia: senza partenze in vista una riga calma dice che non c\'è niente da ordinare', calmo[0][:170])
+    pieno = pg.evaluate("""(() => { const c = magContesto(), el = document.createElement('div'); el.innerHTML = magCardOrdine({ ...c, articoli: c.articoli.map(a => ({ ...a, scorte: { ...a.scorte, [c.sid]: { q: 999, quando: c.oggi } } })) }); return [el.textContent.replace(/\\s+/g, ' '), el.querySelectorAll('.btn.primary').length]; })()""")
+    ok('Per la prossima consegna c\'è già tutto' in pieno[0] and 'c\'è abbastanza per' in pieno[0] and 'Mai contat' not in pieno[0] and pieno[1] == 0,
+       'ordine alla lavanderia: con lo scaffale pieno una riga calma dice che c\'è già tutto', pieno[0][:170])
 
     # "Controlla e conferma": il foglio con le quantità, il messaggio pronto, WhatsApp, "Segna come ordinato"
     pg.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true })")
@@ -781,9 +784,13 @@ with sync_playwright() as p:
     # in Pulizie, sotto ogni cambio ancora da fare, la biancheria da portare
     pg.goto(page_url + '#pulizie'); w(350)
     porta = lambda chi: ' '.join(pg.inner_text('.riga:has-text("%s") .mg-porta' % chi).split())
-    ok(porta('PROVA Quattro') == 'Da portare: 3 lenzuola matrimoniali, 3 federe grandi, 2 copripiumini, 3 teli doccia, 3 asciugamani viso, 3 asciugamani ospite, 1 tappetino bagno, 2 PROVA Tovaglia'
-       and porta('PROVA Uno') == 'Da portare: 2 lenzuola matrimoniali, 2 federe grandi, 1 copripiumino, 2 teli doccia, 2 asciugamani viso, 2 asciugamani ospite, 1 tappetino bagno, 1 PROVA Tovaglia',
-       'pulizie: sotto ogni cambio la biancheria da portare, contata sul soggiorno che finisce', porta('PROVA Quattro'))
+    # la camera si prepara per chi arriva dopo: in Appartamento 1 escono in tre e ne arrivano due, in Camera 1 escono in due e ne arrivano tre
+    ok(porta('PROVA Quattro') == 'Da portare per 2 ospiti: 2 lenzuola matrimoniali, 2 federe grandi, 1 copripiumino, 2 teli doccia, 2 asciugamani viso, 2 asciugamani ospite, 1 tappetino bagno, 1 PROVA Tovaglia'
+       and porta('PROVA Uno') == 'Da portare per 3 ospiti: 3 lenzuola matrimoniali, 3 federe grandi, 2 copripiumini, 3 teli doccia, 3 asciugamani viso, 3 asciugamani ospite, 1 tappetino bagno, 2 PROVA Tovaglia',
+       'pulizie: sotto ogni cambio la biancheria da portare, contata su chi arriva dopo', porta('PROVA Quattro'))
+    # dopo PROVA Due in Camera 1 non arriva nessuno: si rimette la biancheria di chi parte (erano in tre)
+    ok('Nessun arrivo in vista' in pg.inner_text('.riga:has-text("PROVA Due")') and porta('PROVA Due').startswith('Da portare per 3 ospiti: 3 lenzuola matrimoniali, 3 federe grandi, 2 copripiumini,'),
+       'pulizie: senza arrivi in vista la biancheria da portare è quella di chi parte', porta('PROVA Due'))
     ok(pg.locator('.mg-porta').count() == pg.locator('#vista input[data-act=pulizia]:not(:checked)').count() >= 4 and pg.evaluate("[...document.querySelectorAll('.riga')].every(r => r.scrollWidth <= r.clientWidth)"), 'pulizie: una riga per ogni cambio ancora da fare, dentro la sua riga', pg.locator('.mg-porta').count())
     pg.evaluate("document.querySelector('#toast').classList.remove('on')"); pg.screenshot(path=str(ESITI / 'pulizie-da-portare.png'))
     pg.click('#vista input[data-act=pulizia][data-id=e]'); w(350)

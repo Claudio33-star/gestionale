@@ -118,6 +118,6 @@ function rigaPulizia(t) {
   const p = t.p, stesso = t.pross && t.pross.arrivo === t.data;
   return `<div class="riga"><label class="riga-chi check"><input type="checkbox" data-act="pulizia" data-id="${esc(p.id)}" ${p.puliziaFatta ? 'checked' : ''}>
     <span><b>${esc(nomeUnita(p.unitaId))}</b><small>Esce ${esc(nomeP(p))}</small></span></label>
-    <div class="riga-dx">${stesso ? pill('Arrivo lo stesso giorno', 'warn') : `<span class="muted small">${t.pross ? 'Prossimo arrivo ' + esc(dataBreve(t.pross.arrivo)) : 'Nessun arrivo in vista'}</span>`}${p.puliziaFatta ? pill('Fatta', 'ok') : ''}</div>${p.puliziaFatta ? '' : magDaPortare(p)}</div>`;
+    <div class="riga-dx">${stesso ? pill('Arrivo lo stesso giorno', 'warn') : `<span class="muted small">${t.pross ? 'Prossimo arrivo ' + esc(dataBreve(t.pross.arrivo)) : 'Nessun arrivo in vista'}</span>`}${p.puliziaFatta ? pill('Fatta', 'ok') : ''}</div>${p.puliziaFatta ? '' : magDaPortare(p, t.pross)}</div>`;
 }
 

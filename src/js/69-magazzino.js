@@ -265,10 +265,15 @@ function magCardOggi() {
     h: voci.map(v => `<button type="button" class="todo" data-act="mag-vai" data-v="${esc(v.sid)}"><span class="tile" style="--c:var(--${v.col})">${icona(v.ico)}</span><span><b>${esc(v.t)}</b><small>${esc(v.s)}</small></span><span class="freccia">${icona('dx')}</span></button>`).join(''),
     f: `<button type="button" class="btn" data-act="mag-vai" data-v="${esc(voci[0].sid)}">${icona('magazzino')}Apri il magazzino</button>` });
 }
-/* In Pulizie, sotto ogni cambio: la biancheria da portare, calcolata sul soggiorno che finisce. Senza articoli di biancheria non c'è niente da dire. */
-function magDaPortare(p) {
-  const pezzi = G.magazzino.corredo(arr('articoli'), { ospiti: G.magazzino.ospitiDi(p, S.d.unita[p.unitaId]), notti: notti(p) });
-  return pezzi.length ? `<p class="mg-porta">Da portare: ${esc(pezzi.map(x => G.magazzino.pezzi(x.q, x.nome)).join(', '))}</p>` : '';
+/* In Pulizie, sotto ogni cambio: la biancheria da portare per rifare la camera. La camera si prepara per chi arriva dopo, quando si sa già
+   chi è (pross: la prossima prenotazione dell'unità); senza arrivi in vista si rimette quella di chi parte. Il numero degli ospiti è detto,
+   così chi prepara vede su che cosa è fatto il conto. I conti della scorta restano quelli di G.magazzino (ogni soggiorno usa i suoi pezzi
+   il giorno in cui finisce): fra due soggiorni con un numero diverso di ospiti la differenza si pareggia al cambio dopo.
+   Senza articoli di biancheria non c'è niente da dire. */
+function magDaPortare(p, pross) {
+  const chi = pross || p, ospiti = G.magazzino.ospitiDi(chi, S.d.unita[chi.unitaId]);
+  const pezzi = G.magazzino.corredo(arr('articoli'), { ospiti, notti: notti(chi) });
+  return pezzi.length ? `<p class="mg-porta">Da portare per ${plur(ospiti, 'ospite', 'ospiti')}: ${esc(pezzi.map(x => G.magazzino.pezzi(x.q, x.nome)).join(', '))}</p>` : '';
 }
 
 /* Una riga per articolo: nome e regola (toccandoli si cambia l'articolo), quanti ce ne sono, quanto dura, il pulsante per contare. */
