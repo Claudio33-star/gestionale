@@ -21,7 +21,7 @@ const C = n => String(n).repeat(32).slice(0, 32), CONV = n => 'conv' + String(n)
 const INFO = { firma: 'Lo staff di prova', telefono: '+39 000 0000000', indirizzo: 'Via di Prova 1, Verona', checkinDa: '15:00', checkinA: '20:00', checkoutEntro: '10:30', ingresso: 'persona',
   colazione: 'no', wifiNome: 'Rete-Prova', wifiPassword: 'segreta-di-prova', parcheggioNome: 'Parcheggio di Prova', parcheggioPrezzo: 18, tassaPagamento: 'struttura', tassaAirbnb: 'compresa',
   bagagli: true, ztl: true, altro: 'Secondo piano senza ascensore.', chatCodice: C('a'), chatNote: 'Il mercato è il sabato.', privacyTitolare: 'Prova S.r.l.' };
-let docs, chiave, contati;
+let docs, chiave, contati, cercati = 0;   /* cercati: quante volte un codice è stato cercato nell'archivio */
 function azzera(o) {
   docs = { strutture: { s1: { nome: 'Palazzo di Prova', tassa: 3.5 }, s2: { nome: 'Seconda di Prova', tassa: 0 } },
     impostazioni: { generale: { tassaMaxNotti: 4 }, 'ospiti-s1': JSON.parse(JSON.stringify(INFO)), 'ospiti-s2': { chatCodice: C('b') }, assistente: { attivo: true, modello: 'claude-haiku-5-5', maxGiorno: 5, ...(o || {}) } },
@@ -31,7 +31,7 @@ function azzera(o) {
 let versione = 0;
 const archivio = {
   struttura: async sid => docs.strutture[sid] ? { id: sid, nome: docs.strutture[sid].nome, tassa: docs.strutture[sid].tassa, tassaMaxNotti: docs.impostazioni.generale.tassaMaxNotti, info: docs.impostazioni['ospiti-' + sid] || {} } : null,
-  strutturaDelCodice: async codice => { const k = Object.keys(docs.impostazioni).filter(id => id.startsWith('ospiti-') && docs.impostazioni[id].chatCodice === codice); return k.length === 1 ? archivio.struttura(k[0].slice(7)) : null; },
+  strutturaDelCodice: async codice => { cercati++; const k = Object.keys(docs.impostazioni).filter(id => id.startsWith('ospiti-') && docs.impostazioni[id].chatCodice === codice); return k.length === 1 ? archivio.struttura(k[0].slice(7)) : null; },
   regole: async () => docs.impostazioni.assistente,
   chiave: async () => chiave,
   conversazione: async id => docs.conversazioni[id] ? { doc: JSON.parse(JSON.stringify(docs.conversazioni[id].doc)), versione: docs.conversazioni[id].v } : null,
@@ -74,10 +74,11 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   /* --- chi può chiamare --- */
   let r = await chiama({ a: 'cancella' });
   ok(r.stato === 400 && r.corpo.motivo === 'richiesta', 'un\'azione che non esiste viene rifiutata');
-  r = await chiama({ a: 'apri', c: 'corto' });
-  ok(r.stato === 404 && r.corpo.motivo === 'non-valido' && !viste.length, 'un codice malformato non è valido');
+  cercati = 0;
+  for (const c of ['corto', '', null, C('a') + 'x', C('a').slice(1) + '-', { toString: () => C('a') + "' or 1=1" }]) { r = await chiama({ a: 'apri', c }); if (r.stato !== 404 || r.corpo.motivo !== 'non-valido') cercati = -99; }
+  ok(cercati === 0 && !viste.length, 'un codice malformato non è valido, e non viene nemmeno cercato nell\'archivio', cercati);
   r = await chiama({ a: 'apri', c: C('z') });
-  ok(r.stato === 404 && r.corpo.motivo === 'non-valido', 'un codice sconosciuto non è valido');
+  ok(r.stato === 404 && r.corpo.motivo === 'non-valido' && cercati === 1, 'un codice ben fatto ma sconosciuto viene cercato, e non è valido', cercati);
   r = await chiama({ a: 'apri', c: C('a') });
   ok(r.stato === 200 && r.corpo.ok && r.corpo.struttura === 'Palazzo di Prova' && r.corpo.firma === 'Lo staff di prova' && r.corpo.telefono === '+39 000 0000000' && r.corpo.attivo === true && !viste.length
     && Object.keys(r.corpo).sort().join() === 'attivo,firma,ok,struttura,telefono', 'apri: nome della struttura e contatti, niente altro, e nessuna richiesta al servizio', Object.keys(r.corpo));
