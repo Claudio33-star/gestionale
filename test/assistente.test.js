@@ -81,7 +81,9 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   ok(r.stato === 404 && r.corpo.motivo === 'non-valido' && cercati === 1, 'un codice ben fatto ma sconosciuto viene cercato, e non è valido', cercati);
   r = await chiama({ a: 'apri', c: C('a') });
   ok(r.stato === 200 && r.corpo.ok && r.corpo.struttura === 'Palazzo di Prova' && r.corpo.firma === 'Lo staff di prova' && r.corpo.telefono === '+39 000 0000000' && r.corpo.attivo === true && !viste.length
-    && Object.keys(r.corpo).sort().join() === 'attivo,firma,ok,struttura,telefono', 'apri: nome della struttura e contatti, niente altro, e nessuna richiesta al servizio', Object.keys(r.corpo));
+    && Object.keys(r.corpo).sort().join() === 'attivo,email,firma,ok,struttura,telefono,titolare' && r.corpo.titolare === 'Prova S.r.l.' && r.corpo.email === '', 'apri: nome della struttura, contatti e chi tratta i dati, niente altro, e nessuna richiesta al servizio', Object.keys(r.corpo));
+  r = await chiama({ a: 'apri', c: C('b') });
+  ok(r.corpo.titolare === 'Seconda di Prova' && !('chatCodice' in r.corpo) && !JSON.stringify(r.corpo).includes(C('b')), 'apri: se chi tratta i dati non è indicato vale il nome della struttura; il codice non torna mai indietro', r.corpo);
   for (const a of ['bozza', 'prova']) { r = await chiama({ a, struttura: 's1', testo: 'ciao' }); ok(r.stato === 401 && r.corpo.motivo === 'non-autorizzato' && !viste.length, a + ': senza accesso non si entra'); }
 
   /* --- una domanda, una risposta --- */
@@ -219,6 +221,18 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   ok(h.headers.get('Access-Control-Allow-Origin') === null, 'a una pagina di un altro sito il browser non lascia leggere la risposta');
   h = await servi(richiestaHttp('GET', ''));
   ok(h.status === 405, 'solo richieste POST');
+
+  /* --- i testi della chat: le cinque lingue hanno le stesse voci, e la nota sulla privacy ha la stessa forma in tutte --- */
+  const TESTI = new Function(fs.readFileSync(path.join(__dirname, '..', 'src', 'chat', 'js', '10-testi.js'), 'utf8') + '; return TESTI;')();
+  const voci = Object.keys(TESTI.it).sort().join(), lingue = Object.keys(TESTI);
+  ok(lingue.sort().join() === 'de,en,es,fr,it' && lingue.every(l => Object.keys(TESTI[l]).sort().join() === voci), 'testi della chat: cinque lingue con le stesse voci', lingue.filter(l => Object.keys(TESTI[l]).sort().join() !== voci));
+  for (const l of lingue) {
+    const t = TESTI[l], nota = Array.isArray(t.privacy) ? t.privacy : [], resto = nota.slice(1).map(x => x.join(' ')).join(' ');
+    ok(nota.length === 4 && nota.every(x => Array.isArray(x) && x.length === 2 && x[0] && x[1]) && nota[0][1] === '{c}.{e}' && !/[{}]/.test(resto) && /Anthropic/.test(resto) && /garanteprivacy\.it/.test(resto) && /\{x\}/.test(t.contatto),
+      'nota sulla privacy in ' + l + ': quattro capoversi, chi tratta i dati per primo, chi scrive le risposte, a chi reclamare', nota.map(x => x[0]));
+    const altri = Object.entries(t).filter(([k]) => k !== 'privacy').map(([, v]) => [].concat(v).join(' ')).join(' ');
+    ok(t.domande.length === 4 && (altri.match(/\{\w*\}/g) || []).every(s => ['{s}', '{f}', '{t}', '{x}'].includes(s)), 'testi della chat in ' + l + ': quattro domande pronte e solo segnaposto conosciuti', (altri.match(/\{\w*\}/g) || []).join());
+  }
 
   console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
   process.exit(fail ? 1 : 0);

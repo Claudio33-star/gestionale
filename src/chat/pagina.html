@@ -24,9 +24,10 @@
   <footer class="fondo" id="fondo" hidden>
     <div class="chips" id="chips"></div>
     <form class="scrivi" id="scrivi"><label class="nascosta" for="t" id="t-et"></label><textarea id="t" rows="1" maxlength="1200" enterkeyhint="send" autocomplete="off"></textarea><button type="submit" id="invia" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/></svg></button></form>
-    <p class="nota" id="nota"></p>
+    <p class="nota"><span id="nota"></span> <button type="button" class="link" id="privacy-apri"></button></p>
   </footer>
 </div>
+<dialog id="privacy" aria-labelledby="privacy-t"><div class="inf-h"><h2 id="privacy-t"></h2><button type="button" id="privacy-chiudi"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="inf-b" id="privacy-b"></div></dialog>
 <noscript><p style="padding:24px;font:16px/1.5 system-ui;color:#f5f5f7">Per usare l'assistente serve JavaScript. JavaScript is needed to use the assistant.</p></noscript>
 
 <script>

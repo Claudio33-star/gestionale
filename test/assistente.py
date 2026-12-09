@@ -18,7 +18,7 @@ CODICE = 'AbCdEfGhJkLmNpQrStUvWxYz23456789'
 E = Esito(); ok = E.ok
 
 # ---------- La pagina della chat ----------
-srv = {'attivo': True, 'chiedi': 'ok', 'risposta': 'Il check-in è dalle 15:00 alle 20:00.', 'persona': False, 'rete': True, 'ricevute': [], 'fuori': [], 'telefono': '+39 045 000000'}
+srv = {'attivo': True, 'chiedi': 'ok', 'risposta': 'Il check-in è dalle 15:00 alle 20:00.', 'persona': False, 'rete': True, 'ricevute': [], 'fuori': [], 'telefono': '+39 045 000000', 'titolare': 'Prova S.r.l.', 'email': 'privacy@example.com'}
 def finta_funzione(route):
     """Risponde come la funzione "assistente" del server, secondo quello che la prova ha deciso in srv."""
     if not srv['rete']:
@@ -26,7 +26,7 @@ def finta_funzione(route):
     corpo = json.loads(route.request.post_data or '{}'); srv['ricevute'].append((corpo, dict(route.request.headers)))
     a, stato, contatti = corpo.get('a'), 200, {'struttura': 'Residenza di prova', 'firma': 'Lo staff di prova', 'telefono': srv['telefono']}
     if corpo.get('c') != CODICE: stato, out = 404, {'ok': False, 'motivo': 'non-valido'}
-    elif a == 'apri': out = dict(contatti, ok=True, attivo=srv['attivo'])
+    elif a == 'apri': out = dict(contatti, ok=True, attivo=srv['attivo'], titolare=srv['titolare'] or contatti['struttura'], email=srv['email'])
     elif a == 'chiedi':
         m = srv['chiedi']
         if m == 'ok': out = {'ok': True, 'risposta': srv['risposta'], 'persona': srv['persona']}
@@ -71,6 +71,15 @@ with sync_playwright() as p:
     csp = pg.get_attribute('meta[http-equiv="Content-Security-Policy"]', 'content')
     ok("default-src 'none'" in csp and conf['url'].split('//')[1] in csp and pg.locator('script[src], link[rel=stylesheet], img[src^=http]').count() == 0, 'chat: la pagina non carica niente da altri siti')
     pg.screenshot(path=str(ESITI / 'chat-tel.png'))
+    # la nota sulla privacy: chi tratta i dati, chi scrive le risposte, a chi rivolgersi
+    pg.click('#privacy-apri'); w(400)
+    nota = ' '.join(pg.inner_text('#privacy').split())
+    ok(pg.evaluate("document.querySelector('#privacy').open") and 'Prova S.r.l. Contatto: privacy@example.com.' in nota and 'Anthropic' in nota and 'intelligenza artificiale' in nota and 'garanteprivacy.it' in nota and pg.locator('#privacy-b h3').count() == 4,
+       'chat: la nota sulla privacy dice chi tratta i dati, che risponde un\'intelligenza artificiale e a chi rivolgersi', nota[:140])
+    ok('{' not in nota and '}' not in nota and '..' not in nota and 'undefined' not in nota, 'chat: nella nota sulla privacy non resta nessun segnaposto, e un nome che finisce con il punto non ne prende due', nota[:140])
+    pg.screenshot(path=str(ESITI / 'chat-privacy-tel.png'))
+    pg.click('#privacy-chiudi'); w(300)
+    ok(not pg.evaluate("document.querySelector('#privacy').open"), 'chat: la nota sulla privacy si chiude')
 
     # una domanda pronta: parte, arriva la risposta
     pg.click('.chip >> nth=0'); w(500)
@@ -129,12 +138,30 @@ with sync_playwright() as p:
 
     # in un'altra lingua: i testi della pagina seguono il telefono dell'ospite
     te = pagina_chat(b, lingua='de-DE'); te.goto(chat_url + '#' + CODICE); te.wait_for_timeout(600)
+    te.click('#privacy-apri'); te.wait_for_timeout(350); tedesco = te.inner_text('#privacy'); te.click('#privacy-chiudi'); te.wait_for_timeout(250)
+    ok('Datenschutz' in tedesco and 'Prova S.r.l. Kontakt: privacy@example.com.' in tedesco and 'künstlicher Intelligenz' in tedesco, 'chat: anche la nota sulla privacy è nella lingua del telefono', tedesco[:80])
     ok('Hallo! Ich bin der Assistent von Residenza di prova' in te.inner_text('#msg') and te.get_attribute('#t', 'placeholder') == 'Ihre Frage' and te.inner_text('.chip >> nth=0') == 'Wann ist der Check-in?' and te.evaluate('document.documentElement.lang') == 'de',
        'chat: su un telefono in tedesco la pagina è in tedesco', te.inner_text('#msg')[:60])
     te.close()
     gia = pagina_chat(b, lingua='ja-JP'); gia.goto(chat_url + '#' + CODICE); gia.wait_for_timeout(600)
     ok('Hi! I\'m the assistant of Residenza di prova' in gia.inner_text('#msg'), 'chat: una lingua che non c\'è passa all\'inglese')
     gia.close()
+    # la nota sulla privacy nelle altre lingue; se la struttura non ha indicato chi tratta i dati vale il suo nome, con il telefono
+    srv['titolare'], srv['email'] = '', ''
+    for codice_lingua, titolo, frase, contatto in (('en-GB', 'Privacy', 'artificial intelligence', 'Residenza di prova. Contact: +39 045 000000.'), ('fr-FR', 'Confidentialité', 'intelligence artificielle', 'Residenza di prova. Contact : +39 045 000000.'), ('es-ES', 'Privacidad', 'inteligencia artificial', 'Residenza di prova. Contacto: +39 045 000000.')):
+        al = pagina_chat(b, lingua=codice_lingua); al.goto(chat_url + '#' + CODICE); al.wait_for_timeout(600)
+        al.click('#privacy-apri'); al.wait_for_timeout(350); nota = ' '.join(al.inner_text('#privacy').split())
+        ok(al.inner_text('#privacy-apri') == titolo and nota.startswith(titolo) and frase in nota and contatto in nota and 'Anthropic' in nota and 'garanteprivacy.it' in nota and '{' not in nota and '..' not in nota and al.locator('#privacy-b h3').count() == 4,
+           'chat: la nota sulla privacy in ' + codice_lingua[:2] + ', con il nome della struttura e il telefono quando non c\'è altro', nota[:120])
+        al.keyboard.press('Escape'); al.wait_for_timeout(250)
+        ok(not al.evaluate("document.querySelector('#privacy').open"), 'chat: la nota sulla privacy si chiude anche con Esc (' + codice_lingua[:2] + ')')
+        al.close()
+    srv['titolare'], srv['email'], srv['telefono'] = '', '', ''
+    al = pagina_chat(b); al.goto(chat_url + '#' + CODICE); al.wait_for_timeout(600)
+    al.click('#privacy-apri'); al.wait_for_timeout(350); nota = ' '.join(al.inner_text('#privacy-b').split())
+    ok(nota.startswith('Chi tratta i dati Residenza di prova. Che cosa, e perché') and 'Contatto' not in nota, 'chat: senza nessun contatto la nota dice solo chi tratta i dati', nota[:90])
+    al.close()
+    srv['titolare'], srv['email'], srv['telefono'] = 'Prova S.r.l.', 'privacy@example.com', '+39 045 000000'
     # su uno schermo largo la colonna resta stretta e leggibile
     la = pagina_chat(b, 1280, 800, tocco=False); la.goto(chat_url + '#' + CODICE); la.wait_for_timeout(600)
     la.fill('#t', 'Dove parcheggio?'); la.press('#t', 'Enter'); la.wait_for_timeout(500)

@@ -215,7 +215,8 @@ async function esegui(archivio, corpo, x) {
   if (troppe(codice + ':' + a, adesso, a === 'chiedi' ? 240 : 600)) return no(429, 'troppe');
   const reg = regole(await archivio.regole()), chiave = reg.attivo ? await archivio.chiave() : '';
   const contatti = { struttura: riga(c.nome, 120), firma: riga((c.info || {}).firma, 80), telefono: riga((c.info || {}).telefono, 40) };
-  if (a === 'apri') return { stato: 200, corpo: { ok: true, ...contatti, attivo: !!chiave } };
+  /* Per la nota sulla privacy della chat: chi tratta i dati (se non è indicato, la struttura) e a chi scrivere. */
+  if (a === 'apri') return { stato: 200, corpo: { ok: true, ...contatti, titolare: riga((c.info || {}).privacyTitolare, 120) || contatti.struttura, email: riga((c.info || {}).privacyEmail, 120), attivo: !!chiave } };
   if (!chiave) return no(503, 'spento', contatti);
   const conv = String(corpo.conv || '');
   if (!/^[A-Za-z0-9]{20,40}$/.test(conv)) return no(400, 'richiesta');

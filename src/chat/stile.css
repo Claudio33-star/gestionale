@@ -71,4 +71,16 @@ svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .scrivi button:disabled{opacity:.35;cursor:default}
 .scrivi button:not(:disabled):active{transform:scale(.92)}
 .nota{font-size:12px;line-height:1.4;color:var(--faint);text-align:center;padding:0 6px;text-wrap:balance}
-@media (prefers-reduced-motion: reduce){.m,.puntini i,.schel{animation:none}.msg{scroll-behavior:auto}}
+.link{border:0;background:none;padding:0;color:var(--muted);font-size:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}
+/* La nota sulla privacy: un foglio che sale dal basso */
+dialog#privacy{border:0;padding:0;margin:auto auto 0;width:min(640px,100%);max-width:100%;max-height:86dvh;border-radius:22px 22px 0 0;background:var(--surface);color:var(--ink);box-shadow:0 -1px 0 rgba(255,255,255,.08),0 -20px 60px rgba(0,0,0,.6)}
+dialog#privacy[open]{display:flex;flex-direction:column;animation:sale .28s cubic-bezier(.2,.85,.2,1)}
+dialog#privacy::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+@keyframes sale{from{transform:translateY(8%);opacity:.4}to{transform:none;opacity:1}}
+.inf-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--line)}
+.inf-h h2{margin:0;font:650 18px/1.25 var(--font);letter-spacing:-.018em}
+.inf-h button{width:38px;height:38px;border-radius:50%;border:0;background:var(--fill);display:grid;place-items:center;flex:none}
+.inf-b{padding:16px 20px calc(22px + env(safe-area-inset-bottom));overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.inf-b h3{margin:0 0 3px;font:650 15px/1.3 var(--font)}
+.inf-b p{color:var(--muted);font-size:14.5px;line-height:1.5}
+@media (prefers-reduced-motion: reduce){.m,.puntini i,.schel,dialog#privacy[open]{animation:none}.msg{scroll-behavior:auto}}

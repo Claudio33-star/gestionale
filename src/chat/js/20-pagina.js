@@ -8,7 +8,7 @@ const MEMORIA = 'chat-' + CODICE.slice(0, 10), MAX_TESTO = 1200, GIORNI = 30;
 const $ = s => document.querySelector(s);
 let lingua = (navigator.languages && navigator.languages.length ? Array.from(navigator.languages) : [navigator.language || 'en']).map(x => String(x).slice(0, 2).toLowerCase()).find(x => TESTI[x]) || 'en';
 let T = TESTI[lingua];
-const S = { struttura: '', firma: '', telefono: '', attivo: false, conv: '', messaggi: [], inCorso: false };
+const S = { struttura: '', firma: '', telefono: '', titolare: '', email: '', attivo: false, conv: '', messaggi: [], inCorso: false };
 const testo = (k, o) => String(T[k] || TESTI.en[k] || '').replace(/\{(\w)\}/g, (_, c) => (o || {})[c] || '');
 const nuovoNumero = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', v = new Uint8Array(24); crypto.getRandomValues(v); return Array.from(v, x => A[x % A.length]).join(''); };
 function ricorda() { try { localStorage.setItem(MEMORIA, JSON.stringify({ v: 1, conv: S.conv, quando: Date.now(), messaggi: S.messaggi.slice(-60) })); } catch (e) { /* senza memoria si va avanti lo stesso */ } }
@@ -97,6 +97,7 @@ function scriviTesti() {
   $('#t').placeholder = testo('scrivi'); $('#t-et').textContent = testo('scrivi'); $('#invia').setAttribute('aria-label', testo('invia'));
   $('#nuova').textContent = testo('nuova');
   $('#nota').textContent = testo('nota', { f: S.firma || testo('chi') });
+  $('#privacy-apri').textContent = testo('privacyApri'); $('#privacy-chiudi').setAttribute('aria-label', testo('chiudi'));
   const c = $('#chips'); c.textContent = '';
   for (const q of T.domande) { const b = el('button', 'chip', q); b.type = 'button'; b.addEventListener('click', () => manda(q)); c.appendChild(b); }
 }
@@ -108,13 +109,30 @@ async function avvia() {
     if (r.motivo === 'non-valido') { tuttaPagina('nonValido', 'nonValidoT'); return; }
     const m = $('#msg'); m.textContent = ''; avviso(testo(r.motivo === 'rete' ? 'rete' : 'errore')); const b = el('button', '', testo('riprova')); b.type = 'button'; b.addEventListener('click', () => location.reload()); $('.m.err').appendChild(b); return;
   }
-  S.struttura = String(r.struttura || ''); S.firma = String(r.firma || ''); S.telefono = String(r.telefono || ''); S.attivo = r.attivo === true;
+  S.struttura = String(r.struttura || ''); S.firma = String(r.firma || ''); S.telefono = String(r.telefono || ''); S.titolare = String(r.titolare || ''); S.email = String(r.email || ''); S.attivo = r.attivo === true;
   scriviTesti();
   if (!S.attivo) { tuttaPagina('spento', 'spentoT'); return; }
   ritrova();
   $('#fondo').hidden = false;
   disegna();
 }
+/* La nota sulla privacy: chi tratta i dati è quello indicato dalla struttura (se manca, la struttura stessa), con il contatto che ha dato. */
+function apriPrivacy() {
+  const d = $('#privacy'), b = $('#privacy-b'), contatto = S.email || S.telefono;
+  /* Un nome che finisce già con il punto ("S.r.l.") non ne prende un secondo. */
+  const dati = { c: String(S.titolare || S.struttura).replace(/\.+$/, ''), e: contatto ? testo('contatto', { x: contatto }) : '' };
+  $('#privacy-t').textContent = testo('privacyT'); b.textContent = '';
+  for (const [titolo, corpo] of (T.privacy || TESTI.en.privacy)) {
+    const blocco = el('div'); blocco.appendChild(el('h3', '', titolo));
+    blocco.appendChild(el('p', '', corpo.replace(/\{([ce])\}/g, (_, k) => dati[k])));
+    b.appendChild(blocco);
+  }
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+const chiudiPrivacy = () => { const d = $('#privacy'); if (d.close) d.close(); else d.removeAttribute('open'); };
+$('#privacy-apri').addEventListener('click', apriPrivacy);
+$('#privacy-chiudi').addEventListener('click', chiudiPrivacy);
+$('#privacy').addEventListener('click', e => { if (e.target.id === 'privacy') chiudiPrivacy(); });
 const campo = $('#t');
 /* Il campo cresce con il testo, fino a cinque righe. Invio manda il messaggio; Maiusc+Invio va a capo. */
 campo.addEventListener('input', () => { campo.style.height = 'auto'; campo.style.height = Math.min(132, campo.scrollHeight) + 'px'; $('#invia').disabled = S.inCorso || !campo.value.trim(); });
