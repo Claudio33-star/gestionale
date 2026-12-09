@@ -70,7 +70,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length };
 }
-const VERSIONE = 'Versione 16';
+const VERSIONE = 'Versione 17';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -91,10 +91,44 @@ function render() {
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }
     : ({ oggi: vOggi, planning: vPlanning, prenotazioni: vPrenotazioni, pulizie: vPulizie, magazzino: vMagazzino, risposte: vRisposte, schedine: vSchedine, prezzi: vPrezzi, impostazioni: vImpostazioni, altro: vAltro })[v]();
   $('#titolo').textContent = out.t; $('#sotto').textContent = out.s || '';
-  el.classList.toggle('entra', !caricando && ui.anima); if (!caricando) ui.anima = false;
+  const anima = !caricando && ui.anima; if (!caricando) ui.anima = false;
+  /* La sezione aperta, per lo stile: ogni sezione tinge lo sfondo con il colore della sua icona (vedi stile.css, versione 17). */
+  main.dataset.v = caricando ? '' : v;
+  el.classList.toggle('entra', anima);
+  /* Cambiando sezione il titolo si dissolve in quello nuovo: la classe va tolta e rimessa perché l'animazione riparta. */
+  if (anima) { const bt = $('.barra-t'); bt.classList.remove('cambia'); void bt.offsetWidth; bt.classList.add('cambia'); }
   el.innerHTML = avvisiHtml() + out.h;
   const sc2 = $('.plan-scroll'); if (sc2 && sl != null) sc2.scrollLeft = sl;
   main.scrollTop = st;
+  segnaNav(); segnaSeg();
+}
+/* Il segno della sezione scelta è uno solo (#nav::before nella colonna, .tabs::before nella barra del telefono) e scivola da una voce all'altra:
+   qui gli si dice dove sta la voce scelta. Le voci vengono ridisegnate a ogni render, il segno no: per questo può muoversi.
+   La prima volta si mette al suo posto senza movimento ("pronto" arriva un attimo dopo). */
+function segnaNav() {
+  const nav = $('#nav'), a = nav.querySelector('a[aria-current="page"]'), tabs = $('#tabs'), i = [...tabs.children].findIndex(x => x.hasAttribute('aria-current'));
+  nav.style.setProperty('--on', a ? 1 : 0);
+  if (a) { nav.style.setProperty('--y', a.offsetTop + 'px'); nav.style.setProperty('--h', a.offsetHeight + 'px'); }
+  tabs.style.setProperty('--on', i < 0 ? 0 : 1);
+  if (i >= 0) tabs.style.setProperty('--i', i);
+  if (!nav.classList.contains('pronto')) requestAnimationFrame(() => requestAnimationFrame(() => { nav.classList.add('pronto'); tabs.classList.add('pronto'); }));
+}
+/* Nei selettori a più voci (.seg) la voce scelta scivola dalla vecchia posizione alla nuova. Il selettore viene ridisegnato a ogni render:
+   si ricorda dov'era la voce scelta (sezione per sezione, selettore per selettore), la si rimette lì e un attimo dopo la si manda al posto nuovo.
+   Vale solo per i selettori della pagina, che cambiano con un render: quelli dentro una finestra restano come sono (vedi stile.css, .seg.scorre). */
+const segPrima = {};
+function segnaSeg(fermo) {
+  const v = vistaCorrente();
+  document.querySelectorAll('#vista .seg').forEach((seg, n) => {
+    seg.classList.add('scorre');
+    const b = seg.querySelector('button[aria-pressed="true"]'), k = v + ':' + n, prima = segPrima[k];
+    if (!b) { seg.classList.remove('scorre'); return; }
+    const ora = { x: b.offsetLeft, w: b.offsetWidth }, metti = o => { seg.style.setProperty('--x', o.x + 'px'); seg.style.setProperty('--w', o.w + 'px'); };
+    segPrima[k] = ora;
+    if (fermo || !prima || (prima.x === ora.x && prima.w === ora.w)) { metti(ora); return; }
+    metti(prima);
+    requestAnimationFrame(() => requestAnimationFrame(() => { seg.classList.add('via'); metti(ora); }));
+  });
 }
 
 function statoSch(p) {

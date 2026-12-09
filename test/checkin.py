@@ -242,7 +242,7 @@ with sync_playwright() as p:
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     doc = lambda i: pg.evaluate("window.__finto.docs().find(r => r.coll === 'prenotazioni' && r.id === '%s').data" % i)
     pg.goto(app_url + '#prenotazioni'); w(1000)
-    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 16', 'gestionale: dentro, versione 16')
+    ok(not pg.is_visible('#accesso') and pg.inner_text('.versione') == 'Versione 17', 'gestionale: dentro, versione 17')
 
     # il link per gli ospiti
     pg.click('[data-act=apri][data-id=a]'); w(400)
