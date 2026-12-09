@@ -84,7 +84,19 @@ svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .scrivi button:disabled{opacity:.35;cursor:default}
 .scrivi button:not(:disabled):active{transform:scale(.92)}
 .nota{font-size:12px;line-height:1.4;color:var(--faint);text-align:center;padding:0 6px;text-wrap:balance}
-@media (prefers-reduced-motion: reduce){.m,.puntini i,.schel{animation:none}.msg{scroll-behavior:auto}}
+.link{border:0;background:none;padding:0;color:var(--muted);font-size:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}
+/* La nota sulla privacy: un foglio che sale dal basso */
+dialog#privacy{border:0;padding:0;margin:auto auto 0;width:min(640px,100%);max-width:100%;max-height:86dvh;border-radius:22px 22px 0 0;background:var(--surface);color:var(--ink);box-shadow:0 -1px 0 rgba(255,255,255,.08),0 -20px 60px rgba(0,0,0,.6)}
+dialog#privacy[open]{display:flex;flex-direction:column;animation:sale .28s cubic-bezier(.2,.85,.2,1)}
+dialog#privacy::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+@keyframes sale{from{transform:translateY(8%);opacity:.4}to{transform:none;opacity:1}}
+.inf-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--line)}
+.inf-h h2{margin:0;font:650 18px/1.25 var(--font);letter-spacing:-.018em}
+.inf-h button{width:38px;height:38px;border-radius:50%;border:0;background:var(--fill);display:grid;place-items:center;flex:none}
+.inf-b{padding:16px 20px calc(22px + env(safe-area-inset-bottom));overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.inf-b h3{margin:0 0 3px;font:650 15px/1.3 var(--font)}
+.inf-b p{color:var(--muted);font-size:14.5px;line-height:1.5}
+@media (prefers-reduced-motion: reduce){.m,.puntini i,.schel,dialog#privacy[open]{animation:none}.msg{scroll-behavior:auto}}
 </style>
 </head>
 <body>
@@ -98,20 +110,24 @@ svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-wid
   <footer class="fondo" id="fondo" hidden>
     <div class="chips" id="chips"></div>
     <form class="scrivi" id="scrivi"><label class="nascosta" for="t" id="t-et"></label><textarea id="t" rows="1" maxlength="1200" enterkeyhint="send" autocomplete="off"></textarea><button type="submit" id="invia" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/></svg></button></form>
-    <p class="nota" id="nota"></p>
+    <p class="nota"><span id="nota"></span> <button type="button" class="link" id="privacy-apri"></button></p>
   </footer>
 </div>
+<dialog id="privacy" aria-labelledby="privacy-t"><div class="inf-h"><h2 id="privacy-t"></h2><button type="button" id="privacy-chiudi"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="inf-b" id="privacy-b"></div></dialog>
 <noscript><p style="padding:24px;font:16px/1.5 system-ui;color:#f5f5f7">Per usare l'assistente serve JavaScript. JavaScript is needed to use the assistant.</p></noscript>
 
 <script>
 /* I testi della chat, nelle cinque lingue del gestionale. {s} è il nome della struttura, {f} chi la gestisce, {t} il telefono.
-   La lingua della pagina è quella del telefono dell'ospite; l'assistente risponde comunque nella lingua in cui gli si scrive. */
+   La lingua della pagina è quella del telefono dell'ospite; l'assistente risponde comunque nella lingua in cui gli si scrive.
+   "privacy" è la nota sulla privacy: breve, e dice solo cose vere per ogni struttura ({c} è chi tratta i dati, {e} come contattarlo).
+   L'ha scritta chi ha fatto il programma, non un avvocato: va fatta leggere al consulente della struttura. */
 const TESTI = {
   it: { sotto: 'Assistente, risponde a ogni ora', ciao: 'Ciao! Sono l\'assistente di {s}. Chiedimi quello che vuoi sul soggiorno: orari, come arrivare, parcheggio, Wi-Fi.', scrivi: 'Scrivi la tua domanda', invia: 'Invia',
     domande: ['A che ora è il check-in?', 'Dove posso parcheggiare?', 'Come funziona il Wi-Fi?', 'Quanto è la tassa di soggiorno?'],
     nota: 'Sono un assistente automatico (intelligenza artificiale) e posso sbagliare: per le cose importanti chiedi conferma a {f}. Non scrivere documenti o numeri di carta.',
     persona: 'Per parlare subito con una persona:', chiama: 'Chiama {t}', chi: 'chi ti ospita', nuova: 'Ricomincia', staScrivendo: 'L\'assistente sta scrivendo', riprova: 'Riprova',
     nonValido: 'Questo link non è valido', nonValidoT: 'Chiedi a chi ti ospita di mandarti di nuovo il link.', spento: 'L\'assistente non è attivo in questo momento', spentoT: 'Per qualsiasi domanda contatta direttamente chi ti ospita.',
+    privacyT: 'Privacy', privacyApri: 'Privacy', chiudi: 'Chiudi', privacy: [['Chi tratta i dati', '{c}.{e}'], ['Che cosa, e perché', 'I messaggi che scrivi in questa chat, per rispondere alle tue domande sul soggiorno. Non servono documenti, numeri di carta o altri dati delicati: non scriverli.'], ['Chi risponde', 'Le risposte le scrive un assistente automatico basato su intelligenza artificiale (Claude, di Anthropic, una società con sede negli Stati Uniti), che riceve i messaggi di questa chat per scrivere la risposta. Chi gestisce la struttura può leggere la conversazione per aiutarti.'], ['Per quanto tempo, e i tuoi diritti', 'La conversazione resta a disposizione della struttura finché non viene cancellata, e resta su questo dispositivo finché non premi «Ricomincia». Puoi chiedere di vedere o di far cancellare i tuoi messaggi contattando chi tratta i dati, e puoi presentare un reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).']], contatto: ' Contatto: {x}.',
     errore: 'Non sono riuscito a rispondere. Riprova tra poco.', rete: 'Non riesco a collegarmi. Controlla la connessione e riprova.', troppe: 'Hai fatto molte domande in poco tempo. Riprova tra qualche minuto.',
     pieno: 'Per oggi ho finito le risposte. Per qualsiasi cosa contatta chi ti ospita.', lunga: 'Questa conversazione è diventata lunga. Per il resto contatta chi ti ospita, oppure ricomincia.', lungo: 'Il messaggio è troppo lungo: accorcialo un po\'.' },
   en: { sotto: 'Assistant, replies at any time', ciao: 'Hi! I\'m the assistant of {s}. Ask me anything about your stay: times, how to get here, parking, Wi-Fi.', scrivi: 'Type your question', invia: 'Send',
@@ -119,6 +135,7 @@ const TESTI = {
     nota: 'I\'m an automated assistant (artificial intelligence) and I can make mistakes: for important things, please check with {f}. Don\'t share documents or card numbers.',
     persona: 'To talk to a person right away:', chiama: 'Call {t}', chi: 'your host', nuova: 'Start over', staScrivendo: 'The assistant is typing', riprova: 'Try again',
     nonValido: 'This link is not valid', nonValidoT: 'Please ask your host to send you the link again.', spento: 'The assistant is not active right now', spentoT: 'For any question, please contact your host directly.',
+    privacyT: 'Privacy', privacyApri: 'Privacy', chiudi: 'Close', privacy: [['Who handles your data', '{c}.{e}'], ['What, and why', 'The messages you write in this chat, to answer your questions about your stay. No documents, card numbers or other sensitive data are needed: please don\'t write them.'], ['Who answers', 'The answers are written by an automated assistant based on artificial intelligence (Claude, by Anthropic, a company based in the United States), which receives the messages of this chat in order to write the reply. The people who run the property can read the conversation to help you.'], ['For how long, and your rights', 'The conversation stays available to the property until it is deleted, and stays on this device until you tap “Start over”. You can ask to see or delete your messages by contacting the data controller, and you can lodge a complaint with the Italian Data Protection Authority (garanteprivacy.it).']], contatto: ' Contact: {x}.',
     errore: 'I couldn\'t answer. Please try again in a moment.', rete: 'I can\'t connect. Check your connection and try again.', troppe: 'That\'s a lot of questions in a short time. Please try again in a few minutes.',
     pieno: 'I\'ve run out of answers for today. For anything else, please contact your host.', lunga: 'This conversation has become long. For anything else, please contact your host, or start over.', lungo: 'The message is too long: please shorten it a little.' },
   de: { sotto: 'Assistent, antwortet rund um die Uhr', ciao: 'Hallo! Ich bin der Assistent von {s}. Fragen Sie mich alles zu Ihrem Aufenthalt: Zeiten, Anreise, Parken, WLAN.', scrivi: 'Ihre Frage', invia: 'Senden',
@@ -126,6 +143,7 @@ const TESTI = {
     nota: 'Ich bin ein automatischer Assistent (künstliche Intelligenz) und kann mich irren: Wichtiges bitte bei {f} bestätigen lassen. Bitte keine Ausweis- oder Kartennummern schreiben.',
     persona: 'Um sofort mit einer Person zu sprechen:', chiama: '{t} anrufen', chi: 'Ihrem Gastgeber', nuova: 'Neu beginnen', staScrivendo: 'Der Assistent schreibt', riprova: 'Erneut versuchen',
     nonValido: 'Dieser Link ist nicht gültig', nonValidoT: 'Bitten Sie Ihren Gastgeber, Ihnen den Link noch einmal zu schicken.', spento: 'Der Assistent ist gerade nicht aktiv', spentoT: 'Bei Fragen wenden Sie sich bitte direkt an Ihren Gastgeber.',
+    privacyT: 'Datenschutz', privacyApri: 'Datenschutz', chiudi: 'Schließen', privacy: [['Wer die Daten verarbeitet', '{c}.{e}'], ['Was und warum', 'Die Nachrichten, die Sie in diesem Chat schreiben, um Ihre Fragen zum Aufenthalt zu beantworten. Ausweise, Kartennummern oder andere sensible Daten sind nicht nötig: bitte schreiben Sie sie nicht.'], ['Wer antwortet', 'Die Antworten schreibt ein automatischer Assistent auf Basis künstlicher Intelligenz (Claude von Anthropic, einem Unternehmen mit Sitz in den USA), der die Nachrichten dieses Chats erhält, um die Antwort zu schreiben. Die Betreiber der Unterkunft können das Gespräch lesen, um Ihnen zu helfen.'], ['Wie lange, und Ihre Rechte', 'Das Gespräch bleibt für die Unterkunft verfügbar, bis es gelöscht wird, und auf diesem Gerät, bis Sie auf „Neu beginnen“ tippen. Sie können Auskunft über Ihre Nachrichten oder deren Löschung verlangen, indem Sie sich an den Verantwortlichen wenden, und Sie können Beschwerde bei der italienischen Datenschutzbehörde einlegen (garanteprivacy.it).']], contatto: ' Kontakt: {x}.',
     errore: 'Ich konnte nicht antworten. Bitte versuchen Sie es gleich noch einmal.', rete: 'Keine Verbindung. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.', troppe: 'Das waren viele Fragen in kurzer Zeit. Bitte versuchen Sie es in ein paar Minuten noch einmal.',
     pieno: 'Für heute sind meine Antworten aufgebraucht. Bitte wenden Sie sich an Ihren Gastgeber.', lunga: 'Dieses Gespräch ist lang geworden. Für alles Weitere wenden Sie sich bitte an Ihren Gastgeber, oder beginnen Sie neu.', lungo: 'Die Nachricht ist zu lang: bitte etwas kürzen.' },
   fr: { sotto: 'Assistant, répond à toute heure', ciao: 'Bonjour ! Je suis l\'assistant de {s}. Posez-moi vos questions sur le séjour : horaires, accès, parking, Wi-Fi.', scrivi: 'Votre question', invia: 'Envoyer',
@@ -133,6 +151,7 @@ const TESTI = {
     nota: 'Je suis un assistant automatique (intelligence artificielle) et je peux me tromper : pour les choses importantes, demandez confirmation à {f}. N\'écrivez pas de documents ni de numéros de carte.',
     persona: 'Pour parler tout de suite à une personne :', chiama: 'Appeler le {t}', chi: 'votre hôte', nuova: 'Recommencer', staScrivendo: 'L\'assistant écrit', riprova: 'Réessayer',
     nonValido: 'Ce lien n\'est pas valide', nonValidoT: 'Demandez à votre hôte de vous renvoyer le lien.', spento: 'L\'assistant n\'est pas actif en ce moment', spentoT: 'Pour toute question, contactez directement votre hôte.',
+    privacyT: 'Confidentialité', privacyApri: 'Confidentialité', chiudi: 'Fermer', privacy: [['Qui traite les données', '{c}.{e}'], ['Quoi, et pourquoi', 'Les messages que vous écrivez dans ce chat, pour répondre à vos questions sur le séjour. Aucun document, numéro de carte ou autre donnée sensible n\'est nécessaire : ne les écrivez pas.'], ['Qui répond', 'Les réponses sont écrites par un assistant automatique fondé sur l\'intelligence artificielle (Claude, d\'Anthropic, société établie aux États-Unis), qui reçoit les messages de ce chat pour écrire la réponse. Les personnes qui gèrent l\'établissement peuvent lire la conversation pour vous aider.'], ['Combien de temps, et vos droits', 'La conversation reste à la disposition de l\'établissement jusqu\'à sa suppression, et sur cet appareil jusqu\'à ce que vous appuyiez sur « Recommencer ». Vous pouvez demander à consulter ou à faire supprimer vos messages en contactant le responsable du traitement, et déposer une réclamation auprès de l\'autorité italienne de protection des données (garanteprivacy.it).']], contatto: ' Contact : {x}.',
     errore: 'Je n\'ai pas pu répondre. Réessayez dans un instant.', rete: 'Connexion impossible. Vérifiez votre connexion et réessayez.', troppe: 'Beaucoup de questions en peu de temps. Réessayez dans quelques minutes.',
     pieno: 'Je n\'ai plus de réponses pour aujourd\'hui. Pour toute demande, contactez votre hôte.', lunga: 'Cette conversation est devenue longue. Pour la suite, contactez votre hôte, ou recommencez.', lungo: 'Le message est trop long : raccourcissez-le un peu.' },
   es: { sotto: 'Asistente, responde a cualquier hora', ciao: '¡Hola! Soy el asistente de {s}. Pregúntame lo que quieras sobre la estancia: horarios, cómo llegar, aparcamiento, wifi.', scrivi: 'Escribe tu pregunta', invia: 'Enviar',
@@ -140,6 +159,7 @@ const TESTI = {
     nota: 'Soy un asistente automático (inteligencia artificial) y puedo equivocarme: para lo importante, confirma con {f}. No escribas documentos ni números de tarjeta.',
     persona: 'Para hablar ahora con una persona:', chiama: 'Llamar al {t}', chi: 'tu anfitrión', nuova: 'Empezar de nuevo', staScrivendo: 'El asistente está escribiendo', riprova: 'Reintentar',
     nonValido: 'Este enlace no es válido', nonValidoT: 'Pide a tu anfitrión que te envíe de nuevo el enlace.', spento: 'El asistente no está activo en este momento', spentoT: 'Para cualquier pregunta, contacta directamente con tu anfitrión.',
+    privacyT: 'Privacidad', privacyApri: 'Privacidad', chiudi: 'Cerrar', privacy: [['Quién trata los datos', '{c}.{e}'], ['Qué, y por qué', 'Los mensajes que escribes en este chat, para responder a tus preguntas sobre la estancia. No hacen falta documentos, números de tarjeta ni otros datos sensibles: no los escribas.'], ['Quién responde', 'Las respuestas las escribe un asistente automático basado en inteligencia artificial (Claude, de Anthropic, una empresa con sede en Estados Unidos), que recibe los mensajes de este chat para escribir la respuesta. Las personas que gestionan el alojamiento pueden leer la conversación para ayudarte.'], ['Cuánto tiempo, y tus derechos', 'La conversación queda a disposición del alojamiento hasta que se borre, y en este dispositivo hasta que pulses «Empezar de nuevo». Puedes pedir ver o borrar tus mensajes contactando con el responsable del tratamiento, y presentar una reclamación ante la autoridad italiana de protección de datos (garanteprivacy.it).']], contatto: ' Contacto: {x}.',
     errore: 'No he podido responder. Inténtalo de nuevo en un momento.', rete: 'No puedo conectarme. Comprueba la conexión e inténtalo de nuevo.', troppe: 'Son muchas preguntas en poco tiempo. Inténtalo de nuevo en unos minutos.',
     pieno: 'Por hoy se me han acabado las respuestas. Para cualquier cosa, contacta con tu anfitrión.', lunga: 'Esta conversación se ha hecho larga. Para lo demás, contacta con tu anfitrión, o empieza de nuevo.', lungo: 'El mensaje es demasiado largo: acórtalo un poco.' },
 };
@@ -153,7 +173,7 @@ const MEMORIA = 'chat-' + CODICE.slice(0, 10), MAX_TESTO = 1200, GIORNI = 30;
 const $ = s => document.querySelector(s);
 let lingua = (navigator.languages && navigator.languages.length ? Array.from(navigator.languages) : [navigator.language || 'en']).map(x => String(x).slice(0, 2).toLowerCase()).find(x => TESTI[x]) || 'en';
 let T = TESTI[lingua];
-const S = { struttura: '', firma: '', telefono: '', attivo: false, conv: '', messaggi: [], inCorso: false };
+const S = { struttura: '', firma: '', telefono: '', titolare: '', email: '', attivo: false, conv: '', messaggi: [], inCorso: false };
 const testo = (k, o) => String(T[k] || TESTI.en[k] || '').replace(/\{(\w)\}/g, (_, c) => (o || {})[c] || '');
 const nuovoNumero = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', v = new Uint8Array(24); crypto.getRandomValues(v); return Array.from(v, x => A[x % A.length]).join(''); };
 function ricorda() { try { localStorage.setItem(MEMORIA, JSON.stringify({ v: 1, conv: S.conv, quando: Date.now(), messaggi: S.messaggi.slice(-60) })); } catch (e) { /* senza memoria si va avanti lo stesso */ } }
@@ -242,6 +262,7 @@ function scriviTesti() {
   $('#t').placeholder = testo('scrivi'); $('#t-et').textContent = testo('scrivi'); $('#invia').setAttribute('aria-label', testo('invia'));
   $('#nuova').textContent = testo('nuova');
   $('#nota').textContent = testo('nota', { f: S.firma || testo('chi') });
+  $('#privacy-apri').textContent = testo('privacyApri'); $('#privacy-chiudi').setAttribute('aria-label', testo('chiudi'));
   const c = $('#chips'); c.textContent = '';
   for (const q of T.domande) { const b = el('button', 'chip', q); b.type = 'button'; b.addEventListener('click', () => manda(q)); c.appendChild(b); }
 }
@@ -253,13 +274,30 @@ async function avvia() {
     if (r.motivo === 'non-valido') { tuttaPagina('nonValido', 'nonValidoT'); return; }
     const m = $('#msg'); m.textContent = ''; avviso(testo(r.motivo === 'rete' ? 'rete' : 'errore')); const b = el('button', '', testo('riprova')); b.type = 'button'; b.addEventListener('click', () => location.reload()); $('.m.err').appendChild(b); return;
   }
-  S.struttura = String(r.struttura || ''); S.firma = String(r.firma || ''); S.telefono = String(r.telefono || ''); S.attivo = r.attivo === true;
+  S.struttura = String(r.struttura || ''); S.firma = String(r.firma || ''); S.telefono = String(r.telefono || ''); S.titolare = String(r.titolare || ''); S.email = String(r.email || ''); S.attivo = r.attivo === true;
   scriviTesti();
   if (!S.attivo) { tuttaPagina('spento', 'spentoT'); return; }
   ritrova();
   $('#fondo').hidden = false;
   disegna();
 }
+/* La nota sulla privacy: chi tratta i dati è quello indicato dalla struttura (se manca, la struttura stessa), con il contatto che ha dato. */
+function apriPrivacy() {
+  const d = $('#privacy'), b = $('#privacy-b'), contatto = S.email || S.telefono;
+  /* Un nome che finisce già con il punto ("S.r.l.") non ne prende un secondo. */
+  const dati = { c: String(S.titolare || S.struttura).replace(/\.+$/, ''), e: contatto ? testo('contatto', { x: contatto }) : '' };
+  $('#privacy-t').textContent = testo('privacyT'); b.textContent = '';
+  for (const [titolo, corpo] of (T.privacy || TESTI.en.privacy)) {
+    const blocco = el('div'); blocco.appendChild(el('h3', '', titolo));
+    blocco.appendChild(el('p', '', corpo.replace(/\{([ce])\}/g, (_, k) => dati[k])));
+    b.appendChild(blocco);
+  }
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+const chiudiPrivacy = () => { const d = $('#privacy'); if (d.close) d.close(); else d.removeAttribute('open'); };
+$('#privacy-apri').addEventListener('click', apriPrivacy);
+$('#privacy-chiudi').addEventListener('click', chiudiPrivacy);
+$('#privacy').addEventListener('click', e => { if (e.target.id === 'privacy') chiudiPrivacy(); });
 const campo = $('#t');
 /* Il campo cresce con il testo, fino a cinque righe. Invio manda il messaggio; Maiusc+Invio va a capo. */
 campo.addEventListener('input', () => { campo.style.height = 'auto'; campo.style.height = Math.min(132, campo.scrollHeight) + 'px'; $('#invia').disabled = S.inCorso || !campo.value.trim(); });
