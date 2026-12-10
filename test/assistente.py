@@ -34,8 +34,7 @@ def finta_funzione(route):
     else: stato, out = 400, {'ok': False, 'motivo': 'richiesta'}
     route.fulfill(status=stato, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps(out))
 
-def pagina_chat(browser, larghezza=390, altezza=844, lingua='it-IT', tocco=True):
-    pg = browser.new_page(viewport={'width': larghezza, 'height': altezza}, locale=lingua, timezone_id='Europe/Rome', has_touch=tocco, is_mobile=tocco)
+def instrada(pg):
     # Niente esce verso internet: tutto fermato, tranne il server locale; la funzione del server è finta.
     def tutto(r):
         if r.request.url.startswith('http://127.0.0.1:'): r.continue_()
@@ -44,6 +43,9 @@ def pagina_chat(browser, larghezza=390, altezza=844, lingua='it-IT', tocco=True)
     pg.route(FUNZIONE, finta_funzione)
     E.ascolta(pg, anche=('status of 4', 'status of 5'))
     return pg
+
+def pagina_chat(browser, larghezza=390, altezza=844, lingua='it-IT', tocco=True):
+    return instrada(browser.new_page(viewport={'width': larghezza, 'height': altezza}, locale=lingua, timezone_id='Europe/Rome', has_touch=tocco, is_mobile=tocco))
 
 with sync_playwright() as p:
     b = apri_browser(p)
@@ -117,6 +119,7 @@ with sync_playwright() as p:
     srv['chiedi'] = 'ok'; n = len(chieste())
     pg.click('.m.err button'); w(500)
     ok(bolle()[-2:] == ['o:C\'è la colazione?', 'a:Certo.'] and len(chieste()) == n + 1 and chieste()[-1]['testo'] == 'C\'è la colazione?' and pg.locator('.m.err').count() == 0, 'chat: «Riprova» rimanda la stessa domanda senza doverla riscrivere', bolle()[-2:])
+    ok(pg.locator('.persona').count() == 0, 'chat: dopo un «Riprova» riuscito non resta la riga con il numero da chiamare, come se la risposta rimandasse a una persona', pg.locator('.persona').count())
     srv['rete'] = False
     pg.fill('#t', 'E il parcheggio?'); pg.click('#invia'); w(600)
     ok(bolle()[-1].startswith('e:Non riesco a collegarmi') and pg.locator('.m.err button').count() == 1, 'chat: senza rete lo dice e si può riprovare', bolle()[-1])
@@ -125,12 +128,20 @@ with sync_playwright() as p:
         srv['chiedi'] = motivo
         pg.fill('#t', 'ancora'); pg.click('#invia'); w(450)
         ok(frase in bolle()[-1] and pg.locator('.m.err button').count() == 0, 'chat: ' + motivo + ', lo dice con parole semplici e non offre di riprovare subito', bolle()[-1])
+    ok(pg.locator('.m.err').count() == 1 and pg.locator('.persona').count() == 1, 'chat: dopo più tentativi andati male resta un solo avviso e una sola riga con il numero', [pg.locator('.m.err').count(), pg.locator('.persona').count()])
     srv['chiedi'] = 'spento'
     pg.fill('#t', 'ci sei?'); pg.click('#invia'); w(450)
-    ok('L\'assistente non è attivo in questo momento' in testo() and not pg.is_visible('#fondo') and pg.locator('.stato .tel').count() == 1, 'chat: se l\'assistente viene spento la pagina lo dice e dà il numero', testo()[:120])
+    ok('L\'assistente non è attivo in questo momento' in testo() and not pg.is_visible('#scrivi') and not pg.is_visible('#chips') and pg.locator('.stato .tel').count() == 1, 'chat: se l\'assistente viene spento la pagina lo dice e dà il numero', testo()[:120])
+    copia = "localStorage.getItem('chat-' + location.hash.slice(1, 11))"
+    ok(pg.inner_text('#sotto').strip() == '' and pg.is_visible('#privacy-apri') and not pg.is_visible('#nota') and pg.is_visible('#nuova') and 'C\'è la colazione?' in (pg.evaluate(copia) or ''),
+       'chat: ad assistente spento restano la voce «Privacy» e «Ricomincia», e sopra non c\'è più scritto che risponde a ogni ora', [pg.inner_text('#sotto'), pg.is_visible('#nuova')])
+    pg.click('#privacy-apri'); w(350)
+    ok(pg.evaluate("document.querySelector('#privacy').open") and 'Prova S.r.l.' in pg.inner_text('#privacy'), 'chat: la nota sulla privacy si apre anche ad assistente spento')
+    pg.click('#privacy-chiudi'); w(250); pg.click('#nuova'); w(300)
+    ok(pg.evaluate(copia) is None and not pg.is_visible('#nuova') and 'L\'assistente non è attivo in questo momento' in testo(), 'chat: ad assistente spento «Ricomincia» toglie la conversazione dal dispositivo, e la pagina resta com\'è', pg.evaluate(copia))
     srv['chiedi'] = 'ok'; srv['attivo'] = False
     pg.reload(); w(600)
-    ok('L\'assistente non è attivo in questo momento' in testo() and not pg.is_visible('#fondo') and pg.get_attribute('.stato .tel', 'href') == 'tel:+39045000000', 'chat: assistente spento, la pagina dice di contattare la struttura', testo()[:120])
+    ok('L\'assistente non è attivo in questo momento' in testo() and not pg.is_visible('#scrivi') and pg.is_visible('#privacy-apri') and not pg.is_visible('#nuova') and pg.get_attribute('.stato .tel', 'href') == 'tel:+39045000000', 'chat: assistente spento, la pagina dice di contattare la struttura', testo()[:120])
     pg.screenshot(path=str(ESITI / 'chat-spento-tel.png'))
     srv['attivo'] = True
     ok(not srv['fuori'], 'chat: niente è uscito verso altri siti', srv['fuori'][:3])
@@ -162,6 +173,70 @@ with sync_playwright() as p:
     ok(nota.startswith('Chi tratta i dati Residenza di prova. Che cosa, e perché') and 'Contatto' not in nota, 'chat: senza nessun contatto la nota dice solo chi tratta i dati', nota[:90])
     al.close()
     srv['titolare'], srv['email'], srv['telefono'] = 'Prova S.r.l.', 'privacy@example.com', '+39 045 000000'
+    # ---- altri casi della chat, su una pagina nuova ----
+    cz = pagina_chat(b); wz = lambda ms=300: cz.wait_for_timeout(ms)
+    bz_ = lambda: cz.locator('#msg .m').evaluate_all("l => l.map(x => (x.classList.contains('o') ? 'o:' : x.classList.contains('err') ? 'e:' : 'a:') + x.firstChild.textContent)")
+    srv['ricevute'].clear(); srv['risposta'], srv['persona'] = 'Certo.', False
+    cz.goto(chat_url + '#' + CODICE); wz(600)
+    # il numero da chiamare: il campo del telefono è testo libero
+    casi = {'+39 045 000000': '+39045000000', '045 8000000 (9-20)': '0458000000', '333 1234567 - 24h': '3331234567', '+39 333 1234567 ore 9-20': '+393331234567', '045/8000000': '0458000000', 'Chiara 333 1234567': '3331234567',
+            '045 8000000 / 333 1234567': '0458000000', '0039 045 8000000': '00390458000000', 'Interno 2: 045 8000000': '0458000000', '12345': '', '': '', 'chiedi in portineria': '',
+            '+39 333 1234567 24h': '+393331234567', '045 8001234 9-18': '0458001234', '345 1234567 7 giorni su 7': '3451234567', '(+39) 345 1234567': '+393451234567', '+39 (0)45 8001234': '+390458001234',
+            '+1 (212) 555-0100': '+12125550100', '045 800 12 34': '0458001234', '333 1234567, ore 9-20': '3331234567', '333 1234567 Chiara': '3331234567', '045.8001234': '0458001234', '045-8001234': '0458001234',
+            'Tel. 333 1234567 (Chiara)': '3331234567', '333 1234567 o 045 8000000': '3331234567', '+39 333 1234567 +39 045 8000000': '+393331234567'}
+    usciti = cz.evaluate("casi => casi.map(c => { const prima = S.telefono; S.telefono = c; const n = telefonoPulito(); S.telefono = prima; return n; })", list(casi))
+    ok(usciti == list(casi.values()), 'chat: il pulsante «Chiama» compone solo il numero, anche se nel campo c\'è un orario o altro; se non si capisce, il pulsante non c\'è', [x for x in zip(casi, usciti) if casi[x[0]] != x[1]])
+    srv['telefono'], srv['persona'] = '045 8000000 (9-20)', True
+    cz.reload(); wz(600); cz.fill('#t', 'Mi serve una persona'); cz.click('#invia'); wz(500)
+    ok(cz.get_attribute('.persona .tel', 'href') == 'tel:0458000000' and cz.inner_text('.persona .tel').strip() == 'Chiama 045 8000000', 'chat: con un orario scritto accanto al telefono il pulsante chiama il numero giusto, e mostra il numero che compone', [cz.get_attribute('.persona .tel', 'href'), cz.inner_text('.persona .tel')])
+    srv['telefono'], srv['persona'] = '+39 045 000000', False
+    # Invio: anche sui telefoni vecchi (senza requestSubmit), e mai per il tasto che conferma una parola in composizione
+    cz.evaluate("HTMLFormElement.prototype.requestSubmit = undefined"); n = len(srv['ricevute'])
+    cz.fill('#t', 'Con il tasto Invio'); cz.press('#t', 'Enter'); wz(500)
+    ok(bz_()[-2:] == ['o:Con il tasto Invio', 'a:Certo.'] and cz.input_value('#t') == '', 'chat: il tasto Invio manda il messaggio anche dove il browser non ha requestSubmit', bz_()[-2:])
+    n = len(srv['ricevute']); cz.fill('#t', 'parola in composizione')
+    cz.evaluate("document.querySelector('#t').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, which: 229, bubbles: true, cancelable: true }))"); wz(350)
+    ok(len(srv['ricevute']) == n and cz.input_value('#t') == 'parola in composizione', 'chat: il tasto che conferma una parola in composizione non manda il messaggio a metà')
+    cz.fill('#t', '')
+    # quando si apre la tastiera lo spazio si accorcia: l'ultima risposta resta in vista
+    for i in range(4):
+        cz.fill('#t', 'Domanda numero %d, abbastanza lunga da occupare un paio di righe sullo schermo del telefono' % i); cz.click('#invia'); wz(350)
+    cz.focus('#t'); cz.set_viewport_size({'width': 390, 'height': 430}); wz(400)
+    ok(cz.evaluate("(() => { const m = document.querySelector('#msg'); return m.scrollHeight - m.scrollTop - m.clientHeight; })()") < 4, 'chat: aprendo la tastiera l\'ultima risposta resta in vista')
+    cz.set_viewport_size({'width': 390, 'height': 844}); wz(300)
+    # due schede sullo stesso link continuano la stessa conversazione
+    stesso = b.new_context(viewport={'width': 390, 'height': 844}, locale='it-IT', timezone_id='Europe/Rome', has_touch=True, is_mobile=True)
+    una = instrada(stesso.new_page()); una.goto(chat_url + '#' + CODICE); una.wait_for_timeout(600)
+    due = instrada(stesso.new_page()); due.goto(chat_url + '#' + CODICE); due.wait_for_timeout(600)   # aperta prima che la prima scriva
+    righe_una = lambda: una.locator('#msg .m').evaluate_all("l => l.map(x => x.firstChild.textContent)")
+    ok(una.evaluate('S.conv') == due.evaluate('S.conv') and len(una.evaluate('S.conv')) == 24, 'chat: due schede aperte sullo stesso link hanno lo stesso numero di conversazione già prima di scrivere')
+    una.fill('#t', 'Dalla prima scheda'); una.click('#invia'); una.wait_for_timeout(600)
+    mia = [c for c, _ in srv['ricevute'] if c.get('a') == 'chiedi'][-1]['conv']
+    due.fill('#t', 'Dalla seconda scheda'); due.click('#invia'); due.wait_for_timeout(600); una.wait_for_timeout(300)
+    ok([c for c, _ in srv['ricevute'] if c.get('a') == 'chiedi'][-1]['conv'] == mia and righe_una()[-4:] == ['Dalla prima scheda', 'Certo.', 'Dalla seconda scheda', 'Certo.'],
+       'chat: due schede aperte sullo stesso link continuano la stessa conversazione, e ognuna vede quello che scrive l\'altra', righe_una()[-4:])
+    # domande sovrapposte: la risposta della prima scheda arriva dopo quella della seconda, e niente si perde
+    una.evaluate("(() => { const f = window.fetch; window.fetch = (u, o) => (o && String(o.body || '').includes('domanda lenta') ? new Promise(r => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o)); })()")
+    una.fill('#t', 'domanda lenta'); una.click('#invia'); una.wait_for_timeout(200)
+    due.fill('#t', 'domanda veloce'); due.click('#invia'); due.wait_for_timeout(2200); una.wait_for_timeout(300)
+    righe_due = due.locator('#msg .m').evaluate_all("l => l.map(x => x.firstChild.textContent)")
+    memoria = json.loads(una.evaluate("localStorage.getItem('chat-' + location.hash.slice(1, 11))"))['messaggi']
+    ok(all(any(m['t'] == x for m in memoria) for x in ['domanda lenta', 'domanda veloce']) and len([m for m in memoria if m['d'] == 'a']) == len([m for m in memoria if m['d'] == 'o'])
+       and 'domanda veloce' in righe_una() and 'domanda lenta' in righe_due and len(righe_una()) == len(righe_due),
+       'chat: con due schede che aspettano insieme, la risposta che arriva per ultima non cancella la domanda e la risposta dell\'altra', [x['t'] for x in memoria][-5:])
+    stesso.close()
+    # una copia vecchia più di trenta giorni non resta nel dispositivo
+    cz.evaluate("localStorage.setItem('chat-' + location.hash.slice(1, 11), JSON.stringify({ v: 1, conv: 'v'.repeat(24), quando: Date.now() - 31 * 86400000, messaggi: [{ d: 'o', t: 'domanda di un mese fa' }] }))")
+    cz.reload(); wz(600)
+    ok(len(bz_()) == 1 and 'domanda di un mese fa' not in (cz.evaluate("localStorage.getItem('chat-' + location.hash.slice(1, 11))") or ''), 'chat: una conversazione più vecchia di trenta giorni viene tolta dal dispositivo')
+    # un link che non vale più: quello che era rimasto nel dispositivo viene tolto
+    cz.evaluate("localStorage.setItem('chat-ZZZZZZZZZZ', JSON.stringify({ v: 1, conv: 'z'.repeat(24), quando: Date.now(), messaggi: [{ d: 'o', t: 'domanda sul vecchio link' }] }))")
+    cz.goto(chat_url + '#' + 'Z' * 32); wz(700)
+    ok('Questo link non è valido' in ' '.join(cz.inner_text('#pagina').split()) and cz.evaluate("localStorage.getItem('chat-ZZZZZZZZZZ')") is None and not cz.is_visible('#nuova') and cz.inner_text('#sotto').strip() == '',
+       'chat: se il link non vale più, la conversazione rimasta nel dispositivo viene tolta', cz.evaluate("localStorage.getItem('chat-ZZZZZZZZZZ')"))
+    ok(not srv['fuori'], 'chat: niente è uscito verso altri siti nemmeno in questi casi', srv['fuori'][:3])
+    cz.close()
+
     # su uno schermo largo la colonna resta stretta e leggibile
     la = pagina_chat(b, 1280, 800, tocco=False); la.goto(chat_url + '#' + CODICE); la.wait_for_timeout(600)
     la.fill('#t', 'Dove parcheggio?'); la.press('#t', 'Enter'); la.wait_for_timeout(500)
@@ -185,17 +260,18 @@ with sync_playwright() as p:
     carta = lambda sel='#assistente': ' '.join(pg.inner_text(sel).split())
     toast = lambda: pg.inner_text('#toast')
     CHIAVE = 'sk-ant-chiave-di-prova-0123456789'
+    nota_ast = lambda: pg.inner_text('#ast-nota') if pg.locator('#ast-nota').count() else ''   # la riga sopra la risposta, o niente se non c'è
     pg.goto(app_url + '#impostazioni'); w(1100)
 
     # finché la parte sul server non è stata attivata l'app lo dice, e non fa scrivere una chiave che non si potrebbe salvare
-    pg.evaluate("window.__astManca = true; leggiAssistente()"); w(500)
+    pg.evaluate("window.__astManca = true; leggiAssistente(true)"); w(500)
     ok('manca l\'ultimo passo sul server' in carta() and 'Ultimo passo da fare' in carta() and pg.locator('#ast-chiave').count() == 0 and pg.locator('#ast-attivo').count() == 0 and pg.locator('[data-act=ast-link]').count() == 0,
        'impostazioni: se il server non conosce ancora l\'assistente, il riquadro lo dice e non chiede la chiave', carta()[:200])
     pg.evaluate("document.querySelector('#assistente').scrollIntoView()"); w(300); pg.screenshot(path=str(ESITI / 'assistente-ultimo-passo.png'))
     pg.goto(app_url + '#risposte'); w(500)
     ok(pg.locator('[data-act=ast-bozza]').count() == 0 and pg.locator('[data-act=risp-claude]').count() == 1 and pg.locator('.c-chat').count() == 0, 'risposte: senza la parte sul server resta tutto com\'era')
     pg.goto(app_url + '#impostazioni'); w(500)
-    pg.evaluate("window.__astManca = false; leggiAssistente()"); w(500)
+    pg.evaluate("window.__astManca = false; leggiAssistente(true)"); w(500)
 
     # da collegare: si spiega che cosa serve, e l'assistente non si può accendere
     ok('Assistente per gli ospiti' in carta() and 'Da collegare' in carta() and 'console.anthropic.com' in carta() and pg.is_disabled('#ast-attivo') and 'rpc:assistente_stato' in chiamate(), 'impostazioni: l\'assistente è da collegare, e finché manca la chiave non si accende', carta()[:120])
@@ -212,6 +288,14 @@ with sync_playwright() as p:
     pg.select_option('#ast-modello', 'claude-haiku-5-5'); w(400); pg.fill('#ast-max', '40'); pg.press('#ast-max', 'Tab'); w(450)
     r = doc('impostazioni', 'assistente')
     ok(r == {'attivo': True, 'modello': 'claude-haiku-5-5', 'maxGiorno': 40} and pg.input_value('#ast-modello') == 'claude-haiku-5-5' and 'Economica' in carta(), 'impostazioni: qualità e limite al giorno si salvano', r)
+    for sbagliato in ['', '0', '-5', '2.5', '1.000', '5000']:
+        pg.fill('#ast-max', sbagliato); pg.press('#ast-max', 'Tab'); w(400)
+        ok(doc('impostazioni', 'assistente')['maxGiorno'] == 40 and pg.input_value('#ast-max') == '40' and 'da 1 a 2000' in toast(), 'impostazioni: il limite al giorno «' + sbagliato + '» non si salva, e il campo torna com\'era', [doc('impostazioni', 'assistente'), pg.input_value('#ast-max')])
+    # un cambio fatto su un altro dispositivo e non ancora arrivato qui non viene annullato da chi scrive un altro campo
+    pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'impostazioni', 'id': 'assistente', 'data': {'attivo': True, 'modello': 'claude-sonnet-5-5', 'maxGiorno': 40}})
+    pg.fill('#ast-max', '41'); pg.press('#ast-max', 'Tab'); w(500)
+    ok(doc('impostazioni', 'assistente') == {'attivo': True, 'modello': 'claude-sonnet-5-5', 'maxGiorno': 41}, 'impostazioni: cambiando il limite non si annulla la qualità scelta nel frattempo su un altro dispositivo', doc('impostazioni', 'assistente'))
+    pg.select_option('#ast-modello', 'claude-haiku-5-5'); w(450); pg.fill('#ast-max', '40'); pg.press('#ast-max', 'Tab'); w(450)
     # il link della chat, struttura per struttura
     blocco = '#assistente .alg-str:has-text("Residenza di prova")'
     ok(pg.locator(blocco + ' [data-act=ast-link]').count() == 1 and 'Senza link' in carta(blocco), 'impostazioni: una struttura parte senza link')
@@ -231,6 +315,15 @@ with sync_playwright() as p:
     pg.click(blocco + ' input[type=checkbox]'); w(400); pg.fill('#ast-note-pal', 'Il mercato è il sabato.'); pg.press('#ast-note-pal', 'Tab'); w(450)
     info = doc('impostazioni', 'ospiti-pal')
     ok(info.get('chatWifi') is True and info.get('chatNote') == 'Il mercato è il sabato.' and info['chatCodice'] == cod2, 'impostazioni: la scelta sul Wi-Fi e le note per l\'assistente si salvano', [info.get('chatWifi'), info.get('chatNote')])
+    pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'impostazioni', 'id': 'ospiti-pal', 'data': dict(info, firma='Firma cambiata altrove', telefono='+39 045 111111')})
+    pg.fill('#ast-note-pal', 'Il mercato è il sabato mattina.'); pg.press('#ast-note-pal', 'Tab'); w(500)
+    info = doc('impostazioni', 'ospiti-pal')
+    ok(info['firma'] == 'Firma cambiata altrove' and info['telefono'] == '+39 045 111111' and info['chatNote'] == 'Il mercato è il sabato mattina.' and info['chatCodice'] == cod2,
+       'impostazioni: scrivendo le note per l\'assistente non si annullano le informazioni cambiate nel frattempo su un altro dispositivo', [info.get('firma'), info.get('chatNote')])
+    pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'impostazioni', 'id': 'ospiti-pal', 'data': dict(info, firma='Lo staff di prova', telefono='+39 045 000000')})
+    pg.click(blocco + ' [data-act=ast-link-nuovo]'); w(450); pg.click(blocco + ' [data-act=ast-link-nuovo]'); w(500)
+    info = doc('impostazioni', 'ospiti-pal'); cod2 = info['chatCodice']
+    ok(info['firma'] == 'Lo staff di prova' and info['chatNote'] == 'Il mercato è il sabato mattina.' and len(cod2) == 32, 'impostazioni: anche il link nuovo si scrive senza annullare le informazioni cambiate altrove', info.get('firma'))
     ok('quasi vuote' in carta('#assistente .alg-str:has-text("Seconda struttura")') and 'quasi vuote' not in carta(blocco), 'impostazioni: avvisa quando le informazioni per gli ospiti di una struttura sono quasi vuote')
     ok(pg.evaluate("document.querySelector('#main').scrollWidth <= document.querySelector('#main').clientWidth"), 'impostazioni: il riquadro non esce di lato')
     pg.evaluate("document.querySelector('#toast').classList.remove('on'); document.querySelector('#assistente').scrollIntoView()"); w(300)
@@ -254,14 +347,51 @@ with sync_playwright() as p:
     pg.screenshot(path=str(ESITI / 'assistente-conversazione.png'))
     remoto('UPDATE', 'pal-c1', dict(conv, aggiornata=d(0) + 'T08:09:00.000Z', n=3, messaggi=conv['messaggi'] + [{'d': 'o', 't': 'Mi chiamo PROVA Due', 'q': d(0) + 'T08:09:00.000Z'}])); w(500)
     ok(pg.evaluate("document.querySelector('#dlg').open") and pg.locator('#dlg .ch-m').count() == 5 and 'Mi chiamo PROVA Due' in carta('#dlg .ch-msg'), 'conversazione: un messaggio che arriva mentre è aperta compare da solo')
+    # nel database è arrivato un altro messaggio, ma questo dispositivo non lo sa ancora: segnarla come vista non lo deve cancellare
+    ancora = dict(conv, aggiornata=d(0) + 'T08:12:00.000Z', n=4, messaggi=conv['messaggi'] + [{'d': 'o', 't': 'Mi chiamo PROVA Due', 'q': d(0) + 'T08:09:00.000Z'}, {'d': 'o', 't': 'Ci sei?', 'q': d(0) + 'T08:12:00.000Z'}])
+    pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'conversazioni', 'id': 'pal-c1', 'data': ancora})
     pg.click('#dlg [data-act=ast-vista]'); w(700)
     c1 = doc('conversazioni', 'pal-c1')
-    ok(c1['vista'] is True and c1['daGuardare'] is False and len(c1['messaggi']) == 5 and not pg.evaluate("document.querySelector('#dlg').open") and pg.locator('#nav a[href="#risposte"] .cnt').count() == 0 and 'Serve una persona' not in carta('.c-chat'),
+    ok(c1['vista'] is False and c1['daGuardare'] is True and len(c1['messaggi']) == 6 and pg.evaluate("document.querySelector('#dlg').open") and 'Ci sei?' in carta('#dlg .ch-msg') and 'Sono arrivati altri messaggi' in toast(),
+       'conversazione: se nel frattempo è arrivato un messaggio, non viene segnata come vista e il messaggio compare', [c1['vista'], len(c1['messaggi']), toast()])
+    # lo stesso, con un messaggio arrivato nello stesso istante dell'ultimo (la data dell'aggiornamento non cambia, i messaggi sì)
+    stessa = dict(ancora, n=5, messaggi=ancora['messaggi'] + [{'d': 'o', 't': 'Arrivato nello stesso istante', 'q': d(0) + 'T08:12:00.000Z'}])
+    pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'conversazioni', 'id': 'pal-c1', 'data': stessa})
+    pg.click('#dlg [data-act=ast-vista]'); w(700)
+    c1 = doc('conversazioni', 'pal-c1')
+    ok(c1['vista'] is False and len(c1['messaggi']) == 7 and 'Arrivato nello stesso istante' in carta('#dlg .ch-msg'), 'conversazione: anche un messaggio arrivato nello stesso istante non viene cancellato da «Segna come vista»', [c1['vista'], len(c1['messaggi'])])
+    pg.click('#dlg [data-act=ast-vista]'); w(700)
+    c1 = doc('conversazioni', 'pal-c1')
+    ok(c1['vista'] is True and c1['daGuardare'] is False and len(c1['messaggi']) == 7 and not pg.evaluate("document.querySelector('#dlg').open") and pg.locator('#nav a[href="#risposte"] .cnt').count() == 0 and 'Serve una persona' not in carta('.c-chat'),
        'conversazione: segnata come vista, il numero sparisce e i messaggi restano', [c1['vista'], len(c1['messaggi'])])
     pg.click('.c-chat .todo >> nth=1'); w(450); pg.click('#dlg [data-act=ast-elimina]'); w(450)
     ok(doc('conversazioni', 'pal-c2') is not None, 'conversazione: per eliminarla serve un secondo tocco di conferma')
     pg.click('#dlg [data-act=ast-elimina]'); w(800)
     ok(doc('conversazioni', 'pal-c2') is None and pg.locator('.c-chat .todo').count() == 1 and 'Conversazione eliminata' in toast(), 'conversazione: eliminata, sparisce anche dal database')
+    # eliminata da un altro dispositivo mentre qui è aperta
+    remoto('INSERT', 'pal-c3', dict(conv, aggiornata=d(0) + 'T09:00:00.000Z')); w(500)
+    pg.click('.c-chat .todo >> nth=0'); w(450)
+    pg.evaluate("r => window.__finto.zitto(r, true)", {'coll': 'conversazioni', 'id': 'pal-c3'})
+    pg.click('#dlg [data-act=ast-vista]'); w(700)
+    ok(doc('conversazioni', 'pal-c3') is None and not pg.evaluate("document.querySelector('#dlg').open") and 'non c\'è più' in toast() and pg.locator('.c-chat .todo').count() == 1,
+       'conversazione: se è stata eliminata altrove, «Segna come vista» non la fa rinascere', [doc('conversazioni', 'pal-c3') is None, toast()])
+    # una conversazione lunga: un aggiornamento che non la riguarda non riporta in cima chi la sta leggendo
+    lunga = dict(conv, daGuardare=False, motivo='', aggiornata=d(0) + 'T09:30:00.000Z', n=20, messaggi=[{'d': 'o' if i % 2 == 0 else 'a', 't': 'Messaggio numero %d, scritto abbastanza lungo da occupare un po\' di spazio nella finestra.' % i, 'q': d(0) + 'T09:00:00.000Z'} for i in range(40)])
+    remoto('INSERT', 'pal-c4', lunga); w(500)
+    pg.click('.c-chat .todo >> nth=0'); w(500)
+    giu = pg.evaluate("(() => { const b = document.querySelector('#dlg .dlg-b'); return b.scrollHeight - b.scrollTop - b.clientHeight; })()")
+    pg.evaluate("(() => { const b = document.querySelector('#dlg .dlg-b'); b.scrollTop = 300; b.__segno = 1; })()")
+    pg.evaluate("window.__finto.remoto('UPDATE', { coll: 'prenotazioni', id: 'a', data: Object.assign({}, window.__finto.docs().find(r => r.id === 'a').data, { note: 'cambiata' }) })"); w(500)
+    ok(giu < 4 and pg.evaluate("(() => { const b = document.querySelector('#dlg .dlg-b'); return b.__segno === 1 && Math.abs(b.scrollTop - 300) < 2; })()"),
+       'conversazione: si apre sull\'ultimo messaggio, e un aggiornamento che non la riguarda non la riporta in cima', giu)
+    pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(400)
+    remoto('DELETE', 'pal-c4', {}); w(300)
+    # più di trenta conversazioni: quella in cui serve una persona resta in elenco anche se è la più vecchia
+    pg.evaluate("([c, d]) => { for (let i = 0; i < 31; i++) window.__finto.remoto('INSERT', { coll: 'conversazioni', id: 'pal-m' + i, data: Object.assign({}, c, { daGuardare: false, motivo: '', aggiornata: d + 'T10:' + String(i).padStart(2, '0') + ':00.000Z' }) }); }", [conv, d(0)])
+    remoto('INSERT', 'pal-vecchia', dict(conv, aggiornata=d(-5) + 'T08:00:00.000Z', motivo='Richiesta vecchia di PROVA Cinque.')); w(600)
+    ok(pg.locator('.c-chat .todo').count() == 30 and 'Serve una persona' in carta('.c-chat .todo >> nth=0') and pg.inner_text('#nav a[href="#risposte"] .cnt') == '1' and '30 su 33' in carta('.c-chat'),
+       'conversazioni: con più di trenta, quella in cui serve una persona resta in elenco anche se è la più vecchia', [pg.locator('.c-chat .todo').count(), carta('.c-chat')[-80:]])
+    pg.evaluate("() => { for (let i = 0; i < 31; i++) window.__finto.remoto('DELETE', { coll: 'conversazioni', id: 'pal-m' + i }); window.__finto.remoto('DELETE', { coll: 'conversazioni', id: 'pal-vecchia' }); }"); w(500)
 
     # la bozza di una risposta, scritta dall'assistente per un messaggio arrivato altrove
     ok(pg.locator('[data-act=ast-bozza]').count() == 1 and pg.locator('[data-act=risp-claude]').count() == 0, 'risposte: con l\'assistente collegato c\'è «Scrivi con l\'assistente»')
@@ -272,16 +402,40 @@ with sync_playwright() as p:
     pg.evaluate("window.__astBozza = { ok: true, risposta: 'Buongiorno PROVA Uno,\\nvi confermiamo a breve.\\nLo staff di prova', controlla: true, motivo: 'L\\'arrivo dopo le 20 non è tra le informazioni.', lingua: 'it' }")
     pg.click('[data-act=ast-bozza]'); w(700)
     bz = pg.evaluate('window.__finto.bozze()')[-1]
-    ok(pg.input_value('#risp-testo') == 'Buongiorno PROVA Uno,\nvi confermiamo a breve.\nLo staff di prova' and 'Prima di mandarla controlla: L\'arrivo dopo le 20 non è tra le informazioni.' in pg.inner_text('#ast-nota'), 'bozza: la risposta dell\'assistente arriva nel riquadro, con quello che c\'è da controllare', pg.inner_text('#ast-nota'))
+    ok(pg.input_value('#risp-testo') == 'Buongiorno PROVA Uno,\nvi confermiamo a breve.\nLo staff di prova' and 'Prima di mandarla controlla: L\'arrivo dopo le 20 non è tra le informazioni.' in nota_ast(), 'bozza: la risposta dell\'assistente arriva nel riquadro, con quello che c\'è da controllare', nota_ast())
     ok(bz['struttura'] == 'pal' and bz['testo'] == 'Buongiorno, possiamo arrivare alle 23?' and bz['pren'] == {'nome': 'PROVA Uno', 'arrivo': d(2), 'partenza': d(4), 'unita': 'Camera 1', 'ospiti': 2, 'canale': 'booking'} and '000 111' not in json.dumps(bz) and 'ospite@example.com' not in json.dumps(bz),
        'bozza: al server vanno il messaggio e solo nome, date, alloggio, ospiti e canale della prenotazione', bz.get('pren'))
     pg.click('[data-act=risp-copia]'); w(350)
     ok(pg.evaluate('navigator.clipboard.readText()').startswith('Buongiorno PROVA Uno,'), 'bozza: «Copia la risposta» copia la bozza dell\'assistente')
     pg.evaluate("window.__astBozza = { ok: false, motivo: 'credito' }")
     pg.click('[data-act=ast-bozza]'); w(700)
-    ok('non c\'è credito' in pg.inner_text('#ast-nota') and pg.input_value('#risp-testo').startswith('Buongiorno PROVA Uno,'), 'bozza: se il servizio non può rispondere lo dice, e la risposta che c\'era resta', pg.inner_text('#ast-nota'))
+    ok('non c\'è credito' in nota_ast() and pg.input_value('#risp-testo').startswith('Buongiorno PROVA Uno,'), 'bozza: se il servizio non può rispondere lo dice, e la risposta che c\'era resta', nota_ast())
     pg.evaluate("window.__astBozza = null")
     pg.evaluate("document.querySelector('#toast').classList.remove('on')"); pg.screenshot(path=str(ESITI / 'assistente-risposte.png'))
+    pg.evaluate("window.__astBozza = { ok: true, risposta: 'Bozza per il messaggio di prima.', controlla: false, motivo: '', lingua: 'it' }; window.__astAttesa = 700")
+    pg.click('[data-act=ast-bozza]'); w(150); pg.fill('#risp-msg', 'Un altro messaggio: c\'è il parcheggio?'); w(1000)
+    # mentre si scrive la pagina non si ridisegna (il cursore resta dov'è): l'avviso compare uscendo dal campo
+    pg.evaluate("document.activeElement.blur()"); w(400)
+    ok(pg.input_value('#risp-testo') != 'Bozza per il messaggio di prima.' and 'Nel frattempo il messaggio' in nota_ast(), 'bozza: se mentre arriva il messaggio è cambiato, non prende il posto della risposta e lo dice', nota_ast())
+    pg.evaluate("window.__astAttesa = 0"); pg.click('[data-act=ast-bozza]'); w(700)
+    ok(pg.input_value('#risp-testo') == 'Bozza per il messaggio di prima.' and 'Bozza scritta dall\'assistente' in nota_ast(), 'bozza: chiesta di nuovo, arriva')
+    # ritoccata a mano resta una bozza dell'assistente, con la sua riga
+    pg.click('#risp-testo'); pg.keyboard.press('End'); pg.keyboard.type(' Ciao!'); pg.evaluate("document.activeElement.blur()"); w(300)
+    pg.goto(app_url + '#oggi'); w(400); pg.goto(app_url + '#risposte'); w(500)   # la pagina si ridisegna da capo
+    ok(pg.input_value('#risp-testo') == 'Bozza per il messaggio di prima. Ciao!' and 'Bozza scritta dall\'assistente' in nota_ast(), 'bozza: ritoccata a mano, la riga che dice che l\'ha scritta l\'assistente resta', pg.input_value('#risp-testo'))
+    pg.click('#risp-lingue [data-v=de]'); w(400)
+    ok(pg.input_value('#risp-testo') != 'Bozza per il messaggio di prima. Ciao!' and pg.locator('#ast-nota').count() == 0, 'bozza: cambiando la lingua torna la risposta pronta, e la riga «Bozza scritta dall\'assistente» sparisce', pg.locator('#ast-nota').count())
+    # arriva mentre si è in un'altra sezione: tornando, la bozza c'è e con lei l'avviso di che cosa controllare
+    pg.click('#risp-lingue [data-v=it]'); w(300)
+    pg.evaluate("window.__astBozza = { ok: true, risposta: 'Bozza arrivata mentre ero altrove.', controlla: true, motivo: 'L\\'orario non è tra le informazioni.', lingua: 'it' }; window.__astAttesa = 800")
+    pg.click('[data-act=ast-bozza]'); w(150); pg.goto(app_url + '#oggi'); w(1100); pg.goto(app_url + '#risposte'); w(500)
+    ok(pg.input_value('#risp-testo') == 'Bozza arrivata mentre ero altrove.' and 'Prima di mandarla controlla: L\'orario non è tra le informazioni.' in nota_ast(),
+       'bozza: arrivata mentre si era in un\'altra sezione, al ritorno c\'è insieme all\'avviso di che cosa controllare', [pg.input_value('#risp-testo'), pg.locator('#ast-nota').count()])
+    pg.goto(app_url + '#oggi'); w(400); pg.goto(app_url + '#risposte'); w(400)
+    ok(pg.locator('#ast-nota').count() == 1 and 'Prima di mandarla controlla' in nota_ast(), 'bozza: l\'avviso resta con la bozza anche uscendo e tornando')
+    pg.evaluate("window.__astBozza = null; window.__astAttesa = 0")
+    testi = pg.evaluate("['tetto', 'rifiutata', 'limite'].map(m => testoAssistente({ motivo: m }))")
+    ok('tetto di spesa' in testi[0] and 'Riprova tra poco' not in testi[0] and 'limite di spesa' in testi[1] and 'tetto di spesa' not in testi[2], 'risposte: il tetto di spesa e una richiesta rifiutata si spiegano con parole loro, non come un guasto passeggero', testi)
 
     # la chiave sbagliata, e poi tolta
     pg.goto(app_url + '#impostazioni'); w(700)
@@ -290,10 +444,45 @@ with sync_playwright() as p:
     pg.click('[data-act=ast-togli]'); w(450)
     ok(pg.evaluate('window.__finto.astChiave()') != '', 'impostazioni: per togliere la chiave serve un secondo tocco di conferma')
     pg.click('[data-act=ast-togli]'); w(800)
-    ok(pg.evaluate('window.__finto.astChiave()') == '' and 'Da collegare' in carta() and pg.is_disabled('#ast-attivo') and 'Chiave tolta' in toast(), 'impostazioni: tolta la chiave, l\'assistente torna da collegare', toast())
+    ok(pg.evaluate('window.__finto.astChiave()') == '' and 'Da collegare' in carta() and pg.is_disabled('#ast-attivo') and 'Chiave tolta' in toast() and 'spento' in toast() and doc('impostazioni', 'assistente')['attivo'] is False,
+       'impostazioni: tolta la chiave, l\'assistente si spegne e torna da collegare', [toast(), doc('impostazioni', 'assistente')])
+    pg.click('#ast-chiave'); pg.fill('#ast-chiave', CHIAVE); pg.click('[data-act=ast-salva]'); w(900)
+    ok(doc('impostazioni', 'assistente')['attivo'] is False and 'Spento' in carta() and not pg.is_checked('#ast-attivo') and pg.is_enabled('#ast-attivo'), 'impostazioni: rimettendo una chiave l\'assistente resta spento finché qualcuno non lo accende', doc('impostazioni', 'assistente'))
+    # acceso senza chiave, per esempio da un altro dispositivo che questo non ha ancora sentito: una chiave nuova non lo fa ripartire da solo
+    pg.evaluate("window.__finto.astMetti('')"); pg.evaluate("r => window.__finto.zitto(r)", {'coll': 'impostazioni', 'id': 'assistente', 'data': {'attivo': True, 'modello': 'claude-haiku-5-5', 'maxGiorno': 40}})
+    pg.evaluate("astLetturaIl = 0"); pg.goto(app_url + '#risposte'); w(500); pg.goto(app_url + '#impostazioni'); w(700)
+    pg.click('#ast-chiave'); pg.fill('#ast-chiave', CHIAVE); pg.click('[data-act=ast-salva]'); w(1000)
+    ok(doc('impostazioni', 'assistente')['attivo'] is False and 'Spento' in carta(), 'impostazioni: una chiave scritta mentre nel database risultava acceso senza chiave non lo fa ripartire da solo', doc('impostazioni', 'assistente'))
+    # acceso senza chiave, e questo dispositivo lo sa: la spunta si può sempre togliere
+    pg.evaluate("window.__finto.astMetti('')"); pg.evaluate("r => window.__finto.remoto('UPDATE', r)", {'coll': 'impostazioni', 'id': 'assistente', 'data': {'attivo': True, 'modello': 'claude-haiku-5-5', 'maxGiorno': 40}})
+    pg.evaluate("astLetturaIl = 0"); pg.goto(app_url + '#risposte'); w(500); pg.goto(app_url + '#impostazioni'); w(700)
+    ok('Da collegare' in carta() and pg.is_enabled('#ast-attivo') and pg.is_checked('#ast-attivo'), 'impostazioni: se risulta acceso senza chiave, la spunta si può togliere', carta()[:120])
+    pg.click('#ast-attivo'); w(500)
+    ok(doc('impostazioni', 'assistente')['attivo'] is False and pg.is_disabled('#ast-attivo'), 'impostazioni: tolta la spunta, è spento; senza chiave non si riaccende', doc('impostazioni', 'assistente'))
+    # la chiave tolta da un altro dispositivo: tornando nelle Impostazioni il riquadro lo sa
+    pg.evaluate("window.__finto.astMetti('sk-ant-chiave-di-prova-0123456789')"); pg.evaluate("astLetturaIl = 0"); pg.goto(app_url + '#risposte'); w(500); pg.goto(app_url + '#impostazioni'); w(700)
+    ok('Collegato' in carta(), 'impostazioni: una chiave scritta da un altro dispositivo si vede appena si torna qui', carta()[:120])
+    pg.evaluate("window.__finto.astMetti('')"); pg.evaluate("astLetturaIl = 0"); pg.goto(app_url + '#risposte'); w(500); pg.goto(app_url + '#impostazioni'); w(700)
+    ok('Da collegare' in carta() and 'Collegato' not in carta(), 'impostazioni: una chiave tolta da un altro dispositivo si vede appena si torna qui', carta()[:120])
     pg.goto(app_url + '#risposte'); w(600)
     ok(pg.locator('[data-act=ast-bozza]').count() == 0 and pg.locator('[data-act=risp-claude]').count() == 1, 'risposte: senza chiave torna il pulsante di prima')
+    # uscita decisa da fuori (un altro dispositivo, la sessione scaduta) con una conversazione aperta: la finestra si chiude
+    remoto('INSERT', 'pal-c5', dict(conv, aggiornata=d(0) + 'T11:00:00.000Z')); w(500)
+    pg.click('.c-chat .todo >> nth=0'); w(450)
+    ok(pg.evaluate("document.querySelector('#dlg').open"), 'conversazione aperta prima dell\'uscita')
+    pg.evaluate("sb.auth.signOut()"); w(600)
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and 'PROVA Due' not in pg.inner_text('body'), 'uscita: la conversazione aperta non resta leggibile sopra la schermata di accesso')
     pg.close()
+
+    # lo stato della chiave non si riesce a leggere: il riquadro lo dice, invece di chiedere la chiave come se mancasse
+    gu = nuova_pagina(b, E, prima=(dentro, finto_supabase(righe, d(20), d(22)), 'window.__astGuasto = true')); wg = lambda ms=300: gu.wait_for_timeout(ms)
+    gu.goto(app_url + '#impostazioni'); wg(1100)
+    cg = ' '.join(gu.inner_text('#assistente').split())
+    ok('Da verificare' in cg and 'Non riesco a sapere se la chiave c\'è' in cg and 'Da collegare' not in cg, 'impostazioni: se non si riesce a sapere se la chiave c\'è, il riquadro lo dice', cg[:160])
+    gu.evaluate("window.__astGuasto = false"); gu.click('[data-act=ast-rileggi]'); wg(500)
+    cg = ' '.join(gu.inner_text('#assistente').split())
+    ok('Da verificare' not in cg and 'Da collegare' in cg, 'impostazioni: con «Riprova» il riquadro torna a dire com\'è', cg[:120])
+    gu.close()
 
     # sul telefono: il riquadro delle impostazioni sta nello schermo, la conversazione si apre come un foglio
     tel = nuova_pagina(b, E, 390, 844, prima=(dentro, finto_supabase(righe, d(20), d(22)))); wt = lambda ms=300: tel.wait_for_timeout(ms)
@@ -304,6 +493,11 @@ with sync_playwright() as p:
     tel.goto(app_url + '#risposte'); wt(600); tel.click('.c-chat .todo >> nth=0'); wt(500)
     ok(tel.evaluate("document.querySelector('#dlg').open") and tel.locator('#dlg .ch-m').count() == 4 and tel.evaluate("[...document.querySelectorAll('#dlg .ch-m')].every(m => m.getBoundingClientRect().right <= innerWidth && m.getBoundingClientRect().left >= 0)"), 'telefono: la conversazione sta nello schermo')
     tel.screenshot(path=str(ESITI / 'assistente-conversazione-tel.png'))
+    tel.click('#dlg [data-act=dlg-chiudi] >> nth=0'); wt(400)
+    tel.evaluate("window.__finto.remoto('INSERT', { coll: 'conversazioni', id: 'pal-c8', data: %s })" % json.dumps(dict(conv, aggiornata=d(0) + 'T12:00:00.000Z', messaggi=[{'d': 'o' if i % 2 == 0 else 'a', 't': 'Messaggio numero %d, abbastanza lungo da occupare un po\' di spazio sullo schermo del telefono.' % i, 'q': d(0) + 'T12:00:00.000Z'} for i in range(30)] + [{'d': 'o', 't': 'ULTIMO MESSAGGIO', 'q': d(0) + 'T12:00:00.000Z'}]))); wt(500)
+    tel.click('.c-chat .todo >> nth=0'); wt(600)
+    ok(tel.evaluate("(() => { const m = [...document.querySelectorAll('#dlg .ch-m')].pop(), r = m.getBoundingClientRect(); return m.textContent.includes('ULTIMO MESSAGGIO') && r.bottom <= innerHeight && r.top >= 0; })()"),
+       'telefono: una conversazione lunga si apre sull\'ultimo messaggio')
     tel.close()
     b.close()
 E.chiudi()

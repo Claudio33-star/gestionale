@@ -92,7 +92,8 @@ function finteAi(req, res, url, corpo) {
   viste.ai.push({ p: url.pathname + url.search, h: req.headers, corpo: p });
   const json = (stato, o, altre) => { res.writeHead(stato, { 'Content-Type': 'application/json', 'request-id': 'req_finta', ...(altre || {}) }); res.end(JSON.stringify(o)); };
   const errore = (stato, tipo) => json(stato, { type: 'error', error: { type: tipo, message: 'errore finto ' + stato }, request_id: 'req_finta' }, stato === 429 ? { 'retry-after': '0' } : {});
-  const errori = { 401: 'authentication_error', 402: 'billing_error', 403: 'permission_error', 404: 'not_found_error', 429: 'rate_limit_error', 500: 'api_error' };
+  const errori = { 400: 'invalid_request_error', 401: 'authentication_error', 402: 'billing_error', 403: 'permission_error', 404: 'not_found_error', 429: 'rate_limit_error', 500: 'api_error' };
+  if (ai.modo === 'tetto') return json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'errore finto: tetto di spesa', details: { error_code: 'enforced_spend_limit_reached' } }, request_id: 'req_finta' }, { 'retry-after': '0' });
   if (ai.modo === 'cade') { req.socket.destroy(); return; }
   if (errori[ai.modo]) return errore(Number(ai.modo), errori[ai.modo]);
   const r = ai.risposta || { risposta: 'Il check-in è dalle 15:00 alle 20:00.', serve_persona: false, motivo: '', lingua: 'it' };
@@ -194,14 +195,16 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
   let cv = doc('conversazioni', 's1-' + CONV(1));
   ok(!!cv && cv.strutturaId === 's1' && cv.n === 1 && cv.messaggi.length === 2 && cv.messaggi[0].d === 'o' && cv.messaggi[1].d === 'a' && cv.lingua === 'it' && !cv.daGuardare && (doc('stato', 'assistente') || {}).n === 1,
     'la conversazione è salvata nel database e la richiesta è contata', [cv, doc('stato', 'assistente')]);
-  const ins = viste.db.find(x => x.m === 'POST' && x.p === '/rest/v1/docs' && /conversazioni/.test(x.corpo)), ups = viste.db.find(x => x.m === 'POST' && x.p === '/rest/v1/docs' && /"stato"/.test(x.corpo));
-  ok(!!ins && !/merge-duplicates/.test(ins.prefer) && !!ups && /resolution=merge-duplicates/.test(ups.prefer), 'la conversazione nuova è un inserimento, il conto del giorno un aggiornamento-o-inserimento', [ins && ins.prefer, ups && ups.prefer]);
+  const ins = viste.db.find(x => x.m === 'POST' && x.p === '/rest/v1/docs' && /conversazioni/.test(x.corpo)), primo = viste.db.find(x => x.m === 'POST' && x.p === '/rest/v1/docs' && /"stato"/.test(x.corpo));
+  const posto = viste.db.findIndex(x => x.m === 'POST' && /"stato"/.test(x.corpo || '')), domandaAi = viste.db.findIndex(x => x.m === 'POST' && /conversazioni/.test(x.corpo || ''));
+  ok(!!ins && !/merge-duplicates/.test(ins.prefer) && !!primo && !/merge-duplicates/.test(primo.prefer) && posto >= 0 && posto < domandaAi, 'la conversazione nuova è un inserimento; il posto nel conto del giorno si prenota con un inserimento, prima di spendere', [ins && ins.prefer, primo && primo.prefer, posto, domandaAi]);
 
   /* --- la seconda domanda rilegge la conversazione e la aggiorna solo se nessuno l'ha toccata --- */
   viste.db.length = 0; viste.ai.length = 0; ai.risposta = { risposta: 'Lo chiedo a chi gestisce la casa. Come ti chiami?', serve_persona: true, motivo: 'Chiede di partire alle 14.', lingua: 'it' };
   r = await chiama({ a: 'chiedi', c: C('a'), conv: CONV(1), testo: 'Posso partire alle 14?' });
   cv = doc('conversazioni', 's1-' + CONV(1));
-  const agg = viste.db.find(x => x.m === 'PATCH');
+  const agg = viste.db.find(x => x.m === 'PATCH' && /coll=eq\.conversazioni/.test(x.q)), aggConto = viste.db.find(x => x.m === 'PATCH' && /coll=eq\.stato/.test(x.q));
+  ok(!!aggConto && /return=representation/.test(aggConto.prefer) && String(new URLSearchParams(aggConto.q).get('updated_at')).startsWith('eq.2026-12-09T04:10:00.'), 'il conto del giorno sale solo se nel frattempo nessun altro lo ha toccato (updated_at)', aggConto && aggConto.q);
   ok(r.stato === 200 && r.corpo.persona === true && viste.ai[0].corpo.messages.length === 3 && viste.ai[0].corpo.messages[1].role === 'assistant' && cv.n === 2 && cv.messaggi.length === 4 && cv.daGuardare === true && cv.vista === false && cv.motivo === 'Chiede di partire alle 14.' && doc('stato', 'assistente').n === 2,
     'la seconda domanda porta con sé la conversazione; quando serve una persona la conversazione viene segnata', [r.corpo, cv && cv.n]);
   ok(!!agg && /return=representation/.test(agg.prefer) && String(new URLSearchParams(agg.q).get('updated_at')).startsWith('eq.2026-12-09T04:10:00.'), 'l\'aggiornamento passa solo se la scheda non è cambiata nel frattempo (updated_at)', agg && agg.q);
@@ -211,14 +214,24 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
   ai.risposta = null; viste.db.length = 0;
   r = await chiama({ a: 'chiedi', c: C('a'), conv: CONV(1), testo: 'Grazie' });
   cv = doc('conversazioni', 's1-' + CONV(1));
-  ok(r.stato === 200 && cv.messaggi.length === 6 && cv.vista === true && viste.db.filter(x => x.m === 'PATCH').length === 2, 'se nel frattempo qualcuno ha segnato la conversazione, la scrittura riprova e tiene tutte e due le cose', [cv.messaggi.length, cv.vista, viste.db.filter(x => x.m === 'PATCH').length]);
+  ok(r.stato === 200 && cv.messaggi.length === 6 && cv.vista === true && viste.db.filter(x => x.m === 'PATCH' && /coll=eq\.conversazioni/.test(x.q)).length === 2, 'se nel frattempo qualcuno ha segnato la conversazione, la scrittura riprova e tiene tutte e due le cose', [cv.messaggi.length, cv.vista, viste.db.filter(x => x.m === 'PATCH' && /coll=eq\.conversazioni/.test(x.q)).length]);
+
+  /* --- il tetto giornaliero con domande che arrivano insieme, con la libreria vera di Supabase --- */
+  const regoleDb = docs.find(x => x.coll === 'impostazioni' && x.id === 'assistente'), contoDb = () => (docs.find(x => x.coll === 'stato' && x.id === 'assistente') || {}).data || {};
+  regoleDb.data = { ...regoleDb.data, maxGiorno: contoDb().n + 4 }; viste.ai.length = 0; ai.risposta = null;
+  const insieme = await Promise.all(Array.from({ length: 40 }, (_, i) => chiama({ a: 'chiedi', c: C('a'), conv: 'insieme' + String(i).padStart(20, '0'), testo: 'domanda ' + i })));
+  ok(viste.ai.length === 4 && insieme.filter(x => x.stato === 200).length === 4 && insieme.filter(x => x.stato === 429).length === 36 && contoDb().n === regoleDb.data.maxGiorno && insieme.filter(x => x.stato === 429).every(x => x.corpo.telefono === '+39 000 0000000'),
+    'quaranta domande nello stesso istante con quattro posti rimasti: al servizio ne arrivano quattro, le altre ricevono i contatti', [viste.ai.length, insieme.map(x => x.stato).join(''), contoDb()]);
+  regoleDb.data = { ...regoleDb.data, maxGiorno: 50 }; docs.find(x => x.coll === 'stato' && x.id === 'assistente').data = { giorno: contoDb().giorno, n: 3 };
 
   /* --- quando il servizio non va: la domanda resta, la conversazione viene segnata, l'ospite riceve i contatti --- */
+  /* Quante richieste arrivano al finto servizio: la libreria riprova una volta sola; quando la connessione cade, anche chi la apre può
+     ritentare una volta per conto suo. Quindi mai più di quattro. */
   for (const [modo, minimo] of [['rifiuto', 1], ['troncata', 1], ['storto', 1], ['401', 1], ['500', 2], ['cade', 2]]) {
     viste.ai.length = 0; ai.modo = modo;
     r = await chiama({ a: 'chiedi', c: C('a'), conv: CONV(modo.length + modo), testo: 'ciao' });
     cv = doc('conversazioni', 's1-' + CONV(modo.length + modo));
-    ok(r.stato === 502 && r.corpo.motivo === 'servizio' && r.corpo.telefono === '+39 000 0000000' && viste.ai.length >= minimo && viste.ai.length <= 3 && !!cv && cv.daGuardare === true && cv.messaggi.length === 1,
+    ok(r.stato === 502 && r.corpo.motivo === 'servizio' && r.corpo.telefono === '+39 000 0000000' && viste.ai.length >= minimo && viste.ai.length <= 4 && !!cv && cv.daGuardare === true && cv.messaggi.length === 1,
       'il servizio risponde "' + modo + '": l\'ospite riceve i contatti, la domanda resta e la conversazione è segnata', [r, viste.ai.length, cv && cv.motivo]);
   }
   ai.modo = 'ok';
@@ -234,10 +247,10 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
   ai.risposta = { risposta: 'pronto', serve_persona: false, motivo: '', lingua: 'it' };
   r = await chiama({ a: 'prova' }, con(JWT_SI));
   ok(r.stato === 200 && r.corpo.ok === true && r.corpo.modello === 'claude-haiku-5-5' && viste.ai.length === 1 && viste.ai[0].corpo.output_config.format.type === 'json_schema', 'prova con l\'accesso giusto: una richiesta piccola fatta come quelle vere', r);
-  for (const [modo, motivo, minimo] of [['401', 'chiave', 1], ['403', 'chiave', 1], ['402', 'credito', 1], ['404', 'modello', 1], ['429', 'limite', 2], ['500', 'servizio', 2], ['cade', 'rete', 2]]) {
+  for (const [modo, motivo, minimo] of [['400', 'rifiutata', 1], ['tetto', 'tetto', 1], ['401', 'chiave', 1], ['403', 'chiave', 1], ['402', 'credito', 1], ['404', 'modello', 1], ['429', 'limite', 2], ['500', 'servizio', 2], ['cade', 'rete', 2]]) {
     viste.ai.length = 0; ai.modo = modo;
     r = await chiama({ a: 'prova' }, con(JWT_SI));
-    ok(r.stato === 200 && r.corpo.ok === false && r.corpo.motivo === motivo && viste.ai.length >= minimo && viste.ai.length <= 3, 'prova, il servizio risponde "' + modo + '": il motivo è "' + motivo + '"', [r.corpo, viste.ai.length]);
+    ok(r.stato === 200 && r.corpo.ok === false && r.corpo.motivo === motivo && viste.ai.length >= minimo && viste.ai.length <= 4, 'prova, il servizio risponde "' + modo + '": il motivo è "' + motivo + '"', [r.corpo, viste.ai.length]);
   }
   ai.modo = 'ok'; viste.ai.length = 0; ai.risposta = { risposta: 'Buongiorno PROVA Uno, vi aspettiamo dalle 15:00.', serve_persona: false, motivo: '', lingua: 'it' };
   r = await chiama({ a: 'bozza', struttura: 's1', testo: 'A che ora possiamo arrivare?', pren: { nome: 'PROVA Uno', arrivo: '2026-12-12', partenza: '2026-12-14', unita: 'Camera 1', ospiti: 2, canale: 'booking' } }, con(JWT_SI));
@@ -248,7 +261,7 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
   ok(r.stato === 401, 'bozza senza accesso: non si entra', r);
 
   ok(!viste.sconosciuti.length, 'nessuna richiesta imprevista verso il database o il servizio', viste.sconosciuti);
-  const resto = registri.split('\n').filter(x => x && !/^Listening on /.test(x) && !/^assistente: il servizio ha risposto \d+$/.test(x));
+  const resto = registri.split('\n').filter(x => x && !/^Listening on /.test(x) && !/^assistente: (il servizio ha risposto|richiesta rifiutata|tetto di spesa raggiunto) \d+( [\w-]+)*$/.test(x));
   ok(!resto.length, 'nei registri della funzione non c\'è niente di inatteso (e mai quello che scrivono gli ospiti)', resto.slice(0, 5));
 
   console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
