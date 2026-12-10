@@ -76,8 +76,8 @@ function ascolta() {
     if (collegato && S.mode === 'cloud') caricaTutto(false);
     collegato = true;
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); } });
-  window.addEventListener('online', () => { if (S.mode === 'cloud') caricaTutto(false); else riprovaAccesso(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(); } else riprovaAccesso(); } });
+  window.addEventListener('online', () => { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(true); } else riprovaAccesso(); });
 }
 /* Rilegge una sola scheda dal database. Serve subito prima di salvare una prenotazione aperta da un po':
    se nel frattempo è cambiata (per esempio gli ospiti hanno compilato il check-in online), non le si scrive sopra. */

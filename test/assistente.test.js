@@ -9,11 +9,13 @@ const viste = []; let prossima = null;
 class APIError extends Error { constructor(stato) { super('errore ' + stato); this.status = stato; } }
 const classe = stato => class extends APIError { constructor() { super(stato); } };
 class Finta {
-  constructor(o) { this.o = o; this.beta = { messages: { create: async p => { viste.push({ chiave: o.apiKey, opzioni: o, p }); const r = prossima ? prossima(p) : {}; if (r instanceof Error) throw r; return r; } } }; }
+  constructor(o) { this.o = o; this.beta = { messages: { create: async (p, richiesta) => { viste.push({ chiave: o.apiKey, opzioni: o, p, richiesta }); const r = prossima ? prossima(p) : {}; if (r instanceof Error) throw r; return r; } } }; }
 }
-Object.assign(Finta, { APIError, AuthenticationError: classe(401), PaymentRequiredError: classe(402), PermissionDeniedError: classe(403), NotFoundError: classe(404), RateLimitError: classe(429),
-  APIConnectionError: class extends APIError { constructor() { super(undefined); } } });
-const crea = () => new Function('Deno', 'createClient', 'Anthropic', src + '; return { esegui, regole, conoscenza, istruzioniChat, istruzioniBozza, richiesta, leggiRisposta, collegaVero, archivioSupabase, MODELLI, MAX_TESTO, MAX_DOMANDE, MAX_STORIA };')({ env: { get: () => undefined } }, () => ({}), Finta);
+Object.assign(Finta, { APIError, BadRequestError: classe(400), AuthenticationError: classe(401), PaymentRequiredError: classe(402), PermissionDeniedError: classe(403), NotFoundError: classe(404), RateLimitError: classe(429),
+  APIConnectionError: class extends APIError { constructor() { super(undefined); } }, APIUserAbortError: class extends APIError { constructor() { super(undefined); } } });
+/* Come nella libreria vera: il tetto di spesa del conto è un 429 con il suo codice, e la sua classe discende da quella dei 429. */
+Finta.EnforcedSpendLimitReachedError = class extends Finta.RateLimitError { constructor() { super(); this.errorCode = 'enforced_spend_limit_reached'; this.requestID = 'req_prova'; } };
+const crea = () => new Function('Deno', 'createClient', 'Anthropic', src + '; return { esegui, regole, conoscenza, istruzioniChat, istruzioniBozza, richiesta, leggiRisposta, collegaVero, archivioSupabase, pulito, MODELLI, MAX_TESTO, MAX_DOMANDE, MAX_STORIA, SCADENZA };')({ env: { get: () => undefined } }, () => ({}), Finta);
 let mod = crea();
 
 const OGGI = '2026-12-10', ORA = '2026-12-10T09:00:00.000Z';
@@ -36,28 +38,30 @@ const archivio = {
   chiave: async () => chiave,
   conversazione: async id => docs.conversazioni[id] ? { doc: JSON.parse(JSON.stringify(docs.conversazioni[id].doc)), versione: docs.conversazioni[id].v } : null,
   salvaConversazione: async (id, doc, v) => { const c = docs.conversazioni[id]; if ((c ? c.v : null) !== v) return false; docs.conversazioni[id] = { doc: JSON.parse(JSON.stringify(doc)), v: 'v' + (++versione) }; return true; },
-  contati: async () => contati, conta: async () => { contati++; },
+  prenota: async (oggi, massimo) => contati >= massimo ? 'pieno' : (contati++, 'ok'),   /* qui il conto è un numero solo; le richieste insieme si provano più sotto, con l'archivio vero */
 };
 const dice = (o, stop) => ({ stop_reason: stop || 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ risposta: 'Risposta di prova.', serve_persona: false, motivo: '', lingua: 'it', ...(o || {}) }) }] });
 const chiama = (corpo, altro) => mod.esegui(archivio, corpo, { oggi: OGGI, ora: ORA, membro: false, collega: mod.collegaVero, ...(altro || {}) });
 const chiedi = (testo, altro) => chiama({ a: 'chiedi', c: C('a'), conv: CONV(1), testo, ...(altro || {}) });
 const conv = n => (docs.conversazioni['s1-' + CONV(n || 1)] || {}).doc;
 
-console.error = () => {};   /* gli errori attesi (il finto servizio che risponde 500) non vanno scritti tra gli esiti */
+const registri = []; console.error = (...a) => { registri.push(a.join(' ')); };   /* gli errori attesi non vanno scritti tra gli esiti: si raccolgono, per controllare che cosa finisce nei registri */
 let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   ' : 'FAIL ') + t + (e !== undefined ? ' -> ' + JSON.stringify(e).slice(0, 300) : '')); };
 (async () => {
   azzera();
   /* --- regole e conoscenza --- */
   ok(JSON.stringify(mod.regole()) === JSON.stringify({ attivo: false, modello: 'claude-opus-5-5', maxGiorno: 150 }) && mod.regole({ attivo: 'true' }).attivo === false && mod.regole({ modello: 'gpt' }).modello === 'claude-opus-5-5'
-    && mod.regole({ modello: 'claude-haiku-5-5', maxGiorno: '20' }).maxGiorno === 20 && mod.regole({ maxGiorno: 99999 }).maxGiorno === 2000 && mod.regole({ maxGiorno: -3 }).maxGiorno === 1,
+    && mod.regole({ modello: 'claude-haiku-5-5', maxGiorno: '20' }).maxGiorno === 20 && mod.regole({ maxGiorno: 99999 }).maxGiorno === 2000 && mod.regole({ maxGiorno: 1 }).maxGiorno === 1,
     'regole: spento di partenza, modello tra quelli previsti, tetto giornaliero entro i limiti', mod.regole());
+  ok([-3, 0, '', ' ', 0.5, 'tanti', null, undefined].every(v => mod.regole({ maxGiorno: v }).maxGiorno === 150), 'regole: un limite vuoto, a zero, negativo o scritto male vale quello di partenza (150), come mostra l\'app', [-3, 0, '', 0.5].map(v => mod.regole({ maxGiorno: v }).maxGiorno));
   const sa = mod.conoscenza(await archivio.struttura('s1')).join('\n');
   ok(/Check-in: dalle 15:00 alle 20:00\./.test(sa) && /Check-out: entro le 10:30\./.test(sa) && /accolti di persona/.test(sa) && /Colazione: non compresa/.test(sa) && /Parcheggio di Prova, circa 18 euro al giorno/.test(sa)
     && /ZTL/.test(sa) && /Bagagli/.test(sa) && /Secondo piano senza ascensore/.test(sa) && /Il mercato è il sabato/.test(sa) && /Via di Prova 1, Verona/.test(sa),
     'conoscenza: tutto quello che è scritto nelle informazioni per gli ospiti', sa.slice(0, 200));
   ok(/3,50 euro a persona per notte, al massimo per 4 notti/.test(sa) && /Booking o direttamente si paga in struttura; per chi ha prenotato su Airbnb è già compresa nel prezzo/.test(sa),
     'conoscenza: la tassa di soggiorno, con come si paga secondo il canale', sa.match(/Tassa[^\n]*/));
-  ok(/Rete-Prova/.test(sa) && !/segreta-di-prova/.test(sa) && /La password non la conosci/.test(sa) && !/Prova S\.r\.l\.|aaaaaaaa/.test(sa),
+  ok(/meno di 15 anni/.test(sa) && /da 15 a 17 anni c'è una riduzione/.test(sa), 'conoscenza: la tassa dice chi non la paga, come il resto del gestionale (i ragazzi sotto i 15 anni)', sa.match(/Tassa[^\n]*/));
+  ok(/Rete-Prova/.test(sa) && !/segreta-di-prova/.test(sa) && /La password non la conosci e non sai dove sia scritta/.test(sa) && !/scritta nell'alloggio/.test(sa) && /segnala che serve una persona/.test(sa) && !/Prova S\.r\.l\.|aaaaaaaa/.test(sa),
     'conoscenza: la password del Wi-Fi non c\'è finché la struttura non lo sceglie; mai il codice del link né i dati per la privacy');
   docs.impostazioni['ospiti-s1'].chatWifi = true;
   ok(/la password è segreta-di-prova\./.test(mod.conoscenza(await archivio.struttura('s1')).join('\n')), 'conoscenza: se la struttura lo sceglie, l\'assistente può dire la password del Wi-Fi');
@@ -116,7 +120,7 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   /* --- quando il servizio non risponde bene --- */
   for (const [nome, risposta, motivo] of [['rifiuto', () => dice({}, 'refusal'), ''], ['risposta troncata', () => dice({}, 'max_tokens'), ''], ['testo che non è nel formato', () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ciao' }] }), ''],
     ['risposta vuota', () => dice({ risposta: '   ' }), ''], ['chiave rifiutata', () => new Finta.AuthenticationError(), 'chiave'], ['conto senza credito', () => new Finta.PaymentRequiredError(), 'credito'],
-    ['modello non disponibile', () => new Finta.NotFoundError(), 'modello'], ['troppe richieste', () => new Finta.RateLimitError(), 'limite'], ['rete', () => new Finta.APIConnectionError(), 'rete'], ['guasto del servizio', () => new Finta.APIError(500), 'servizio']]) {
+    ['modello non disponibile', () => new Finta.NotFoundError(), 'modello'], ['troppe richieste', () => new Finta.RateLimitError(), 'limite'], ['tetto di spesa del conto', () => new Finta.EnforcedSpendLimitReachedError(), 'tetto'], ['richiesta rifiutata', () => new Finta.BadRequestError(), 'rifiutata'], ['rete', () => new Finta.APIConnectionError(), 'rete'], ['guasto del servizio', () => new Finta.APIError(500), 'servizio']]) {
     azzera(); prossima = risposta;
     r = await chiedi('C\'è la colazione?');
     k = conv();
@@ -193,6 +197,12 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   prossima = () => new Finta.AuthenticationError();
   r = await chiama({ a: 'prova' }, { membro: true });
   ok(r.corpo.ok === false && r.corpo.motivo === 'chiave', 'prova: una chiave rifiutata viene detta', r.corpo);
+  registri.length = 0; prossima = () => new Finta.EnforcedSpendLimitReachedError();
+  r = await chiama({ a: 'prova' }, { membro: true });
+  ok(r.corpo.ok === false && r.corpo.motivo === 'tetto' && registri.join('|') === 'assistente: tetto di spesa raggiunto 429 enforced_spend_limit_reached req_prova', 'prova: il tetto di spesa del conto viene detto per quello che è, e nei registri resta il codice', [r.corpo, registri]);
+  prossima = () => new Finta.BadRequestError();
+  r = await chiama({ a: 'prova' }, { membro: true });
+  ok(r.corpo.ok === false && r.corpo.motivo === 'rifiutata', 'prova: una richiesta rifiutata (per esempio un limite di spesa fissato sul sito di Anthropic) non viene detta come un guasto passeggero', r.corpo);
   chiave = ''; viste.length = 0;
   r = await chiama({ a: 'prova' }, { membro: true });
   ok(r.corpo.ok === false && r.corpo.motivo === 'non-collegato' && !viste.length, 'prova: senza chiave non parte niente');
@@ -211,6 +221,109 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   contati = 5; viste.length = 0;
   r = await chiama({ a: 'bozza', struttura: 's1', testo: 'ciao' }, { membro: true });
   ok(r.corpo.ok === false && r.corpo.motivo === 'pieno' && !viste.length, 'bozza: anche le bozze rispettano il tetto giornaliero');
+
+  /* --- una conversazione eliminata mentre l'assistente scrive non rinasce --- */
+  azzera(); prossima = () => dice({ risposta: 'Prima.' });
+  await chiedi('uno'); await chiedi('due');
+  prossima = () => { delete docs.conversazioni['s1-' + CONV(1)]; return dice({ risposta: 'Terza.' }); };
+  r = await chiedi('tre'); k = conv();
+  ok(r.stato === 200 && k && k.messaggi.map(m => m.t).join('|') === 'tre|Terza.' && k.n === 1 && k.creata === ORA, 'una conversazione eliminata mentre l\'assistente risponde non torna con i messaggi di prima', k && k.messaggi.map(m => m.t));
+  /* --- se la conversazione non si riesce a conservare --- */
+  azzera(); registri.length = 0;
+  const salvaVera = archivio.salvaConversazione; let tentativi = 0; archivio.salvaConversazione = async () => { tentativi++; return false; };
+  prossima = () => dice({ risposta: 'Lo chiedo a chi gestisce la casa.', serve_persona: true, motivo: 'Chiede una culla.' });
+  r = await chiedi('Avete una culla? Mi chiamo PROVA Tre.');
+  ok(r.stato === 502 && r.corpo.motivo === 'servizio' && r.corpo.telefono === '+39 000 0000000' && tentativi === 3 && registri.join('|') === 'assistente: conversazione non salvata' && !/culla|PROVA Tre/.test(registri.join('|')),
+    'se la richiesta non si riesce a conservare, all\'ospite che aspetta una persona si danno i contatti, e nei registri resta solo che è successo', [r.stato, tentativi, registri]);
+  prossima = () => dice({ risposta: 'Il check-in è dalle 15:00.' }); tentativi = 0;
+  r = await chiedi('A che ora?', { conv: CONV(2) });
+  ok(r.stato === 200 && r.corpo.risposta === 'Il check-in è dalle 15:00.' && tentativi === 3, 'se non serviva una persona, la risposta arriva lo stesso', [r.stato, tentativi]);
+  archivio.salvaConversazione = salvaVera;
+  /* --- la richiesta al servizio ha una scadenza unica --- */
+  azzera(); prossima = () => dice();
+  await chiedi('ciao');
+  ok(mod.SCADENZA === 60000 && viste[0].richiesta && viste[0].richiesta.signal instanceof AbortSignal && viste[0].richiesta.signal.aborted === false, 'la richiesta al servizio parte con una scadenza per tutti i tentativi, più corta dell\'attesa della pagina (70 secondi)', mod.SCADENZA);
+  for (const [nome, errore] of [['interrotta dalla libreria', () => new Finta.APIUserAbortError()], ['scaduta', () => Object.assign(new Error('scaduta'), { name: 'TimeoutError' })], ['interrotta', () => Object.assign(new Error('interrotta'), { name: 'AbortError' })]]) {
+    azzera(); prossima = errore;
+    r = await chiedi('ciao'); k = conv();
+    ok(r.stato === 502 && k && /\(rete\)/.test(k.motivo), 'una richiesta ' + nome + ' alla scadenza diventa un problema di rete, e la conversazione viene segnata', k && k.motivo);
+  }
+  /* --- caratteri rotti: una faccina a metà farebbe rifiutare il testo al database --- */
+  ok(mod.pulito('ciao \uD83D', 100) === 'ciao' && mod.pulito('a\uDE00b', 100) === 'ab' && mod.pulito('x'.repeat(9) + '😀', 10) === 'x'.repeat(9) && mod.pulito('😀 ok', 100) === '😀 ok' && mod.pulito('x'.repeat(8) + '😀', 10).length === 10,
+    'un testo non resta mai con una faccina a metà, né quando arriva rotto né quando viene tagliato', [mod.pulito('x'.repeat(9) + '😀', 10).length]);
+  azzera(); prossima = () => dice();
+  r = await chiedi('x'.repeat(mod.MAX_TESTO - 1) + '😀');
+  ok(r.stato === 422 && r.corpo.motivo === 'lungo' && !viste.length, 'una domanda troppo lunga resta troppo lunga anche se finisce con una faccina');
+  r = await chiedi('x'.repeat(mod.MAX_TESTO) + '\uD83D\uDE00');
+  ok(r.stato === 422 && r.corpo.motivo === 'lungo' && !viste.length, 'una domanda troppo lunga non viene accorciata di nascosto quando il taglio cade su una faccina', r.stato);
+  r = await chiedi('x'.repeat(mod.MAX_TESTO - 2) + '😀');
+  ok(r.stato === 200 && conv().messaggi[0].t.endsWith('😀'), 'una domanda lunga quanto il limite, faccina compresa, parte intera');
+  prossima = () => dice({ risposta: 'y'.repeat(2499) + '😀', serve_persona: true, motivo: 'z'.repeat(299) + '😀' });
+  r = await chiedi('ciao', { conv: CONV(2) }); k = conv(2);
+  ok(r.stato === 200 && r.corpo.risposta === 'y'.repeat(2499) && k.motivo === 'z'.repeat(299) && !/[\uD800-\uDBFF]$/.test(k.messaggi[1].t), 'una risposta o un motivo tagliati al limite non finiscono con mezza faccina', [r.corpo.risposta && r.corpo.risposta.length, k.motivo.length]);
+
+  /* --- il tetto giornaliero quando le domande arrivano insieme. Qui lavora l'archivio vero della funzione (archivioSupabase), sopra un
+         database finto in cui ogni lettura e ogni scrittura impiega un po' di tempo, come su quello vero: tra il momento in cui una
+         richiesta legge il conto e quello in cui lo scrive, le altre fanno in tempo a leggere lo stesso numero. --- */
+  let seme = 7; const caso = () => { seme = (Math.imul(seme, 1103515245) + 12345) >>> 0; return seme / 4294967296; };
+  function dbFinto(massimo, conto) {
+    let orologio = 0;
+    const st = { rotto: '', righe: [{ coll: 'strutture', id: 's1', data: { nome: 'Palazzo di Prova', tassa: 3.5 } }, { coll: 'impostazioni', id: 'generale', data: { tassaMaxNotti: 4 } },
+      { coll: 'impostazioni', id: 'ospiti-s1', data: JSON.parse(JSON.stringify(INFO)) }, { coll: 'impostazioni', id: 'assistente', data: { attivo: true, modello: 'claude-haiku-5-5', maxGiorno: massimo } }]
+      .concat(conto ? [{ coll: 'stato', id: 'assistente', data: conto }] : []).map(x => ({ ...x, updated_at: 't' + (++orologio) })) };
+    const val = (x, c) => c.startsWith('data->>') ? (x.data || {})[c.slice(7)] : x[c];
+    const passa = (x, f) => f.every(([tipo, c, v]) => tipo === 'in' ? v.includes(val(x, c)) : tipo === 'like' ? new RegExp('^' + String(v).replace(/%/g, '.*') + '$').test(String(val(x, c))) : String(val(x, c)) === String(v));
+    st.conto = () => (st.righe.find(x => x.coll === 'stato' && x.id === 'assistente') || {}).data;
+    st.db = { rpc: async nome => ({ data: nome === 'assistente_chiave' ? 'chiave-di-prova' : null, error: null }),
+      from: () => {
+        const q = { az: 'leggi', f: [], dati: null, uno: false };
+        const b = { select: () => b, insert: d => { q.az = 'inserisci'; q.dati = d; return b; }, update: d => { q.az = 'aggiorna'; q.dati = d; return b; },
+          eq: (c, v) => { q.f.push(['eq', c, v]); return b; }, in: (c, v) => { q.f.push(['in', c, v]); return b; }, like: (c, v) => { q.f.push(['like', c, v]); return b; }, limit: () => b, maybeSingle: () => { q.uno = true; return b; },
+          then: (si, no) => (async () => {
+            await new Promise(f => setTimeout(f, Math.floor(caso() * 3)));
+            const sulConto = q.f.some(x => x[1] === 'coll' && x[2] === 'stato') || (q.dati && q.dati.coll === 'stato');
+            if (sulConto && (st.rotto === 'tutto' || st.rotto === q.az)) return { data: null, error: { message: 'guasto finto' } };
+            if (q.az === 'leggi') { const t = st.righe.filter(x => passa(x, q.f)).map(x => JSON.parse(JSON.stringify(x))); return { data: q.uno ? (t[0] || null) : t, error: null }; }
+            if (q.az === 'inserisci') { if (st.righe.some(x => x.coll === q.dati.coll && x.id === q.dati.id)) return { data: null, error: { code: '23505' } }; st.righe.push({ ...JSON.parse(JSON.stringify(q.dati)), updated_at: 't' + (++orologio) }); return { data: null, error: null }; }
+            const t = st.righe.filter(x => passa(x, q.f)); for (const x of t) Object.assign(x, JSON.parse(JSON.stringify(q.dati)), { updated_at: 't' + (++orologio) });
+            return { data: t.map(x => ({ id: x.id })), error: null };
+          })().then(si, no) };
+        return b;
+      } };
+    return st;
+  }
+  const domanda = (m, st, i) => m.esegui(m.archivioSupabase(st.db), { a: 'chiedi', c: C('a'), conv: 'insieme' + String(i).padStart(20, '0'), testo: 'domanda ' + i }, { oggi: OGGI, ora: ORA, membro: false, collega: m.collegaVero });
+  const conta = esiti => ({ ok: esiti.filter(x => x.stato === 200).length, pieno: esiti.filter(x => x.corpo.motivo === 'pieno').length, troppe: esiti.filter(x => x.corpo.motivo === 'troppe').length, altro: esiti.filter(x => x.stato !== 200 && x.stato !== 429).length });
+  prossima = () => dice(); viste.length = 0;
+  let st = dbFinto(5), m1 = crea(), esiti = [];
+  for (let i = 0; i < 8; i++) esiti.push(await domanda(m1, st, i));
+  let e = conta(esiti);
+  ok(e.ok === 5 && e.pieno === 3 && viste.length === 5 && st.conto().n === 5 && st.conto().giorno === OGGI, 'tetto, una domanda alla volta: ne passano quante ne concede il tetto, poi «pieno»', [e, viste.length, st.conto()]);
+  st = dbFinto(5); m1 = crea(); viste.length = 0;
+  esiti = await Promise.all(Array.from({ length: 60 }, (_, i) => domanda(m1, st, i))); e = conta(esiti);
+  ok(viste.length === 5 && e.ok === 5 && e.pieno + e.troppe === 55 && e.altro === 0 && st.conto().n === 5 && esiti.filter(x => x.stato === 429).every(x => x.corpo.telefono === '+39 000 0000000'),
+    'tetto, sessanta domande nello stesso istante: al servizio ne arrivano cinque, e le altre ricevono i contatti', [e, viste.length, st.conto()]);
+  st = dbFinto(20); m1 = crea(); const m2 = crea(); viste.length = 0;
+  esiti = await Promise.all(Array.from({ length: 400 }, (_, i) => domanda(i % 2 ? m1 : m2, st, i))); e = conta(esiti);
+  ok(viste.length <= 20 && viste.length >= 8 && e.ok === viste.length && st.conto().n === viste.length && e.altro === 0, 'tetto, due copie della funzione e quattrocento domande insieme: mai oltre il tetto, e il conto dice quante sono partite', [e, viste.length, st.conto()]);
+  st = dbFinto(1000); m1 = crea(); viste.length = 0; esiti = [];
+  for (let giro = 0; giro < 50; giro++) esiti.push(...await Promise.all([0, 1, 2, 3].map(i => domanda(m1, st, giro * 4 + i))));
+  e = conta(esiti);
+  ok(e.ok === 200 && viste.length === 200 && st.conto().n === 200, 'tetto, quattro ospiti che scrivono nello stesso istante, cinquanta volte: nessuno viene respinto per sbaglio', [e, st.conto()]);
+  for (const guasto of ['leggi', 'aggiorna', 'tutto']) {
+    st = dbFinto(50, { giorno: OGGI, n: 3 }); st.rotto = guasto; m1 = crea(); viste.length = 0;
+    r = await domanda(m1, st, 1);
+    ok(r.stato === 429 && r.corpo.motivo === 'troppe' && r.corpo.telefono === '+39 000 0000000' && viste.length === 0 && st.conto().n === 3, 'tetto, il conto non si riesce a ' + (guasto === 'leggi' ? 'leggere' : guasto === 'aggiorna' ? 'scrivere' : 'leggere né a scrivere') + ': non si spende, e il conto non viene azzerato', [r.stato, r.corpo.motivo, viste.length, st.conto()]);
+  }
+  st = dbFinto(50); st.rotto = 'inserisci'; m1 = crea(); viste.length = 0;
+  r = await domanda(m1, st, 1);
+  ok(r.stato === 429 && viste.length === 0 && !st.conto(), 'tetto, la prima scrittura del conto fallisce: non si spende', [r.stato, viste.length]);
+  st = dbFinto(50, { giorno: '2026-12-09', n: 50 }); m1 = crea(); viste.length = 0;
+  r = await domanda(m1, st, 1);
+  ok(r.stato === 200 && st.conto().giorno === OGGI && st.conto().n === 1, 'tetto: il giorno dopo il conto riparte da capo', st.conto());
+  st = dbFinto(50, { giorno: OGGI, n: 'tanti' }); m1 = crea(); viste.length = 0;
+  r = await domanda(m1, st, 1);
+  ok(r.stato === 200 && st.conto().n === 1, 'tetto: un conto scritto male vale zero, e viene rimesso a posto', st.conto());
 
   /* --- la porta d'ingresso --- */
   const servi = globalThis.__servi;

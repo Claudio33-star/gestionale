@@ -19,7 +19,13 @@ function rispCalcola() {
   return { c, lingua, arg, trovati, nota, testo: G.risposte.componi(arg, lingua, c.o) };
 }
 /* Se la risposta è stata ritoccata a mano resta quella, finché messaggio, scelte e dati non ne producono una diversa. */
-function rispTesto(k) { const r = ui.risp.ritocco; if (r && r.base === k.testo) return r.testo; ui.risp.ritocco = null; return k.testo; }
+function rispTesto(k) {
+  const r = ui.risp.ritocco; if (r && r.base === k.testo) return r.testo;
+  ui.risp.ritocco = null;
+  /* Con la bozza se ne va anche la riga che la annunciava: sopra a una risposta pronta non deve restare scritto "Bozza scritta dall'assistente". */
+  if (r && r.nota && !ui.ast.nota) { const n = $('#ast-nota'); if (n) n.remove(); }   /* se la riga mostra un avviso più recente, resta */
+  return k.testo;
+}
 const rispChip = (act, v, etichetta, scelto, trovato) => `<button type="button" class="chip${trovato ? ' trovato' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${scelto ? 'true' : 'false'}">${esc(etichetta)}</button>`;
 const rispLingueHtml = k => G.risposte.LINGUE.map(([v, l]) => rispChip('risp-lingua', v, l, v === k.lingua)).join('');
 const rispArgHtml = k => G.risposte.ARGOMENTI.map(([v, l]) => rispChip('risp-arg', v, l, k.arg.includes(v), k.trovati.includes(v))).join('');
@@ -33,6 +39,11 @@ function rispAggiorna() {
 }
 function vRisposte() {
   const r = ui.risp, oggi = G.todayStr(), k = rispCalcola(), c = k.c, info = c.o.info, str = struttureOrd();
+  const testo = rispTesto(k);   /* prima della nota: se la bozza dell'assistente viene scartata, la sua riga non deve comparire */
+  /* La riga che accompagna una bozza dell'assistente («rileggila», «prima di mandarla controlla…») sta con la bozza: resta finché c'è la bozza,
+     anche uscendo e tornando nella sezione. Un avviso più recente (un errore, «nel frattempo il messaggio è cambiato») viene prima, e vale
+     finché si resta qui. */
+  const nota = ui.ast.nota || (ui.risp.ritocco && ui.risp.ritocco.nota);
   const pren = arr('prenotazioni').filter(p => p.stato !== 'cancellata' && p.partenza >= G.addDays(oggi, -3) && !/^(chiusa|doppione)/i.test(String(p.referente || '')))
     .sort((a, b) => a.arrivo.localeCompare(b.arrivo) || String(a.referente || '').localeCompare(String(b.referente || '')));
   const ed = f => `data-edit="impostazioni:ospiti-${esc(c.sid)}:${f}"`;
@@ -53,8 +64,8 @@ function vRisposte() {
     <div class="f"><label id="risp-a-et">Argomenti, anche più di uno</label><div class="chips" id="risp-arg" role="group" aria-labelledby="risp-a-et">${rispArgHtml(k)}</div></div>` })}
   ${card({ ico: 'check', t: 'Risposta pronta', s: 'Puoi ritoccarla prima di copiarla', h: `
     <div class="avviso info" id="risp-nota"${k.nota ? '' : ' hidden'}>${icona('allerta')}<span>${esc(k.nota)}</span></div>
-    ${ui.ast.nota ? `<div class="avviso ${ui.ast.nota.k}" id="ast-nota">${icona(ui.ast.nota.k === 'ok' ? 'check' : 'allerta')}<span>${esc(ui.ast.nota.t)}</span></div>` : ''}
-    <textarea id="risp-testo" rows="12" aria-label="Testo della risposta">${esc(rispTesto(k))}</textarea>
+    ${nota ? `<div class="avviso ${nota.k}" id="ast-nota">${icona(nota.k === 'ok' ? 'check' : 'allerta')}<span>${esc(nota.t)}</span></div>` : ''}
+    <textarea id="risp-testo" rows="12" aria-label="Testo della risposta">${esc(testo)}</textarea>
     <div class="azioni"><button class="btn primary" data-act="risp-copia">${icona('check')}Copia la risposta</button>${S.ast.collegato
       ? `<button class="btn" data-act="ast-bozza"${ui.ast.bozza ? ' disabled' : ''}>${icona('risposte')}${ui.ast.bozza ? 'L\'assistente sta scrivendo…' : 'Scrivi con l\'assistente'}</button>`
       : `<a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener" data-act="risp-claude">${icona('globo')}Risposta su misura con Claude</a>`}</div>

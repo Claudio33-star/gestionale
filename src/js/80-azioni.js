@@ -95,6 +95,7 @@ document.addEventListener('click', async e => {
   /* Assistente per gli ospiti: la chiave del servizio, il link della chat, le conversazioni, la bozza di una risposta. */
   if (act === 'ast-salva') { await astSalva(); return; }
   if (act === 'ast-prova') { ui.ast.esito = null; await astProva(); return; }
+  if (act === 'ast-rileggi') { await leggiAssistente(true); return; }
   if (act === 'ast-togli') { if (confermaDue(t, 'ast-togli', 'Conferma: togli la chiave')) await astTogli(); return; }
   if (act === 'ast-link') { await astCreaLink(t.dataset.sid, false); return; }
   if (act === 'ast-link-nuovo') { if (confermaDue(t, 'ast-link-nuovo:' + t.dataset.sid, 'Conferma: il vecchio link non funzionerà più')) await astCreaLink(t.dataset.sid, true); return; }
@@ -247,7 +248,7 @@ document.addEventListener('input', e => {
   if (c.id === 'ast-chiave') { ui.ast.chiave = c.value; return; }
   if (c.dataset && c.dataset.mag) { magCampo(c); return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
-  if (c.id === 'risp-testo') { ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value }; return; }
+  if (c.id === 'risp-testo') { const prima = ui.risp.ritocco; ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value, nota: prima && prima.nota }; return; }
   if (c.id === 'cerca' || c.id === 'cerca-g') {
     ui.cerca = c.value;
     if (c.id === 'cerca') $('#cerca-g').value = c.value;
@@ -276,6 +277,14 @@ document.addEventListener('change', async e => {
     cur[f] = t.type === 'checkbox' ? t.checked : t.dataset.type === 'num' ? (Number(String(t.value).replace(',', '.')) || 0) : t.value.trim();
     if (f === 'nome' && !cur[f]) { toast('Il nome non può essere vuoto.'); render(); return; }
     if ((f === 'icalBooking' || f === 'icalAirbnb') && cur[f] && !G.linkValido(cur[f], f === 'icalBooking' ? 'booking' : 'airbnb')) { toast('Questo non sembra un link calendario di ' + (f === 'icalBooking' ? 'Booking' : 'Airbnb') + '.'); render(); return; }
+    /* Il limite di risposte al giorno protegge dalla spesa: un campo vuoto, uno zero o un numero scritto male non si salvano. */
+    if (c === 'impostazioni' && id === 'assistente' && f === 'maxGiorno') {
+      const v = String(t.value).trim(), n = Number(v);   /* solo cifre: «1.000» scritto all'italiana varrebbe 1 */
+      if (!/^\d+$/.test(v) || n < 1 || n > 2000) { toast('Scrivi il numero senza punti né virgole, da 1 a 2000.'); render(); return; }
+      cur[f] = n;
+    }
+    /* Le schede dell'assistente si scrivono un campo alla volta, partendo da quello che c'è nel database (vedi astScrivi). */
+    if (c === 'impostazioni' && (id === 'assistente' || (id.startsWith('ospiti-') && (f === 'chatWifi' || f === 'chatNote')))) { await astScrivi(id, { [f]: cur[f] }); return; }
     await salva(c, id, cur); return;
   }
   suCampo(e, true);
@@ -286,11 +295,13 @@ document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id =
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest && e.target.closest('.mg-qr')) { e.preventDefault(); e.target.blur(); } });
 /* Esc chiude con lo stesso movimento del pulsante. */
 $('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
-$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; ui.ast.aperta = ''; riempiDlg(''); });
+$('#dlg').addEventListener('close', () => { draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; ui.ast.aperta = ''; ui.ast.disegnata = ''; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
   if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; }
   if (vistaCorrente() !== 'risposte') ui.ast.nota = null;
+  /* La chiave può essere stata scritta o tolta da un altro dispositivo: entrando dove serve saperlo, lo si richiede al database. */
+  if (vistaCorrente() === 'impostazioni' || vistaCorrente() === 'risposte') leggiAssistente();
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });
