@@ -37,6 +37,13 @@ function rispAggiorna() {
   if (t) t.value = rispTesto(k);
   if (n) { n.hidden = !k.nota; n.querySelector('span').textContent = k.nota; }
 }
+/* Sotto il telefono: che cosa comporrà il pulsante «Chiama» della chat per gli ospiti. Il campo è libero, ma un orario o un secondo numero
+   scritti accanto potrebbero confondere: così chi lo scrive vede subito che cosa succede. */
+function telAnteprima(tel) {
+  if (!String(tel || '').trim()) return '';
+  const x = G.numeroDaChiamare(tel);
+  return `<p class="muted small tutta" id="ri-tel-nota">${x ? 'Nella chat il pulsante «Chiama» comporrà <b>' + esc(x.t) + '</b>.' : 'Nella chat questo telefono si leggerà, ma non si potrà chiamare con un tocco: scrivi solo il numero, e orari o altro nel campo «Altro».'}</p>`;
+}
 function vRisposte() {
   const r = ui.risp, oggi = G.todayStr(), k = rispCalcola(), c = k.c, info = c.o.info, str = struttureOrd();
   const testo = rispTesto(k);   /* prima della nota: se la bozza dell'assistente viene scartata, la sua riga non deve comparire */
@@ -77,6 +84,7 @@ function vRisposte() {
     <div class="grid">
       ${campo('firma', 'Firma dei messaggi', 'placeholder="Il tuo nome"')}
       ${campo('telefono', 'Telefono per gli ospiti', 'type="tel" placeholder="+39"')}
+      ${telAnteprima(info.telefono)}
       <div class="f tutta"><label for="ri-indirizzo">Indirizzo</label><input id="ri-indirizzo" ${ed('indirizzo')} placeholder="Via e numero, città" value="${esc(info.indirizzo || '')}"></div>
       ${campo('checkinDa', 'Check-in dalle', 'type="time"')}
       ${campo('checkinA', 'Check-in fino alle', 'type="time"')}

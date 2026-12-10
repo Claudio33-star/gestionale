@@ -52,6 +52,8 @@ svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .stato b{font-weight:700;font-size:20px;letter-spacing:-.022em;line-height:1.25;text-wrap:balance}
 .stato p{color:var(--muted);font-size:15px;text-wrap:balance}
 .stato .tel{align-self:center;margin-top:8px}
+.tel-testo{font-weight:650;color:var(--ink);user-select:all;-webkit-user-select:all}
+.stato .tel-testo{margin-top:8px}
 .schel{border-radius:20px;background:linear-gradient(90deg,var(--surface) 0%,var(--fill) 50%,var(--surface) 100%);background-size:200% 100%;animation:onda 1.3s linear infinite}
 @keyframes onda{from{background-position:200% 0}to{background-position:-200% 0}}
 

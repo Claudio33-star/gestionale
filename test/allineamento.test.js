@@ -1,7 +1,7 @@
 // Le funzioni del server contengono una copia di alcune funzioni dell'app: il server non può caricare i file dell'app.
 // - sync-portali: lettura dei calendari e decisione su cosa creare o annullare;
 // - checkin: pulizia e controllo dei dati che gli ospiti scrivono da soli.
-// In più, per l'assistente, le regole lette dall'app e dalla funzione devono dare lo stesso risultato.
+// In più, per l'assistente, le regole lette dall'app e dalla funzione devono dare lo stesso risultato, e la chat ha una copia di numeroDaChiamare.
 // Questa prova controlla che le copie siano identiche: se ne cambi una, cambia anche l'altra.
 // Uso: node test/allineamento.test.js
 const fs = require('fs'), path = require('path');
@@ -36,6 +36,12 @@ for (const [nome, c] of Object.entries(COPIE)) {
     const a = costante(app, n), b = costante(srv, n);
     ok(a && b && a === b, nome + ', aiuto ' + n + ': uguale nell\'app e nel server');
   }
+}
+// Il numero che compone il pulsante «Chiama» della chat: la pagina degli ospiti ne ha una copia, il gestionale la usa per l'anteprima.
+{
+  const chat = fs.readFileSync(path.join(__dirname, '..', 'src', 'chat', 'js', '20-pagina.js'), 'utf8');
+  const a = funzione(app, 'numeroDaChiamare'), b = funzione(chat, 'numeroDaChiamare');
+  ok(a && b && a === b, 'chat, numeroDaChiamare: uguale nel gestionale e nella pagina degli ospiti');
 }
 // Le regole dell'assistente (attivo, qualità, limite al giorno) si leggono in due posti: nell'app (astRegole) e nella funzione (regole).
 // Non sono una copia dello stesso testo, ma devono dare lo stesso risultato: altrimenti lo schermo dice una cosa e il server ne fa un'altra.
