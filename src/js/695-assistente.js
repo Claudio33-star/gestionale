@@ -243,15 +243,17 @@ async function astBozza() {
   const k = rispCalcola(), c = k.c, p = c.pren, msg = String(ui.risp.msg || '').trim();
   if (!msg) { toast('Incolla prima il messaggio dell\'ospite.'); return; }
   if (!c.sid) { toast('Scegli prima la struttura.'); return; }
-  /* Per che cosa viene chiesta: se quando arriva il messaggio, la struttura, la prenotazione o la lingua scelta sono cambiati, non è più la risposta giusta. */
-  const perChe = kk => JSON.stringify([String(ui.risp.msg || '').trim(), kk.c.sid, kk.c.pren ? kk.c.pren.id : '', ui.risp.manL ? kk.lingua : '']), chiesta = perChe(k);
+  /* Per che cosa viene chiesta: se quando arriva il messaggio, la struttura, la prenotazione, la lingua scelta o il testo della risposta (ritoccato
+     a mano nel frattempo) sono cambiati, non prende il posto di niente. */
+  const perChe = kk => JSON.stringify([String(ui.risp.msg || '').trim(), kk.c.sid, kk.c.pren ? kk.c.pren.id : '', ui.risp.manL ? kk.lingua : '', ui.risp.ritocco ? ui.risp.ritocco.testo : '']), chiesta = perChe(k);
   ui.ast.bozza = true; ui.ast.nota = null; render();
   const vera = p && String(p.referente || '').trim() && !(p.sync && p.sync.daCompletare) && !G.chiusura(p);
   const r = await chiamaAssistente({ a: 'bozza', struttura: c.sid, testo: msg, lingua: ui.risp.manL ? k.lingua : '',
     pren: p ? { nome: vera ? String(p.referente).trim() : '', arrivo: p.arrivo, partenza: p.partenza, unita: c.o.unita, ospiti: persone(p), canale: p.canale } : null });
   ui.ast.bozza = false;
   const ora = rispCalcola();
-  if (r.ok && r.risposta && perChe(ora) !== chiesta) ui.ast.nota = { k: '', t: 'Nel frattempo il messaggio o la prenotazione sono cambiati: premi di nuovo «Scrivi con l\'assistente».' };
+  /* Anche chi sta scrivendo nel riquadro della risposta: la bozza andrebbe sotto il cursore e il prossimo tasto la cancellerebbe. */
+  if (r.ok && r.risposta && (perChe(ora) !== chiesta || document.activeElement === $('#risp-testo'))) ui.ast.nota = { k: '', t: 'Nel frattempo il messaggio o la risposta sono cambiati: premi di nuovo «Scrivi con l\'assistente».' };
   else if (r.ok && r.risposta) {
     /* La bozza prende il posto della risposta pronta, come un ritocco fatto a mano: resta finché messaggio e scelte non cambiano. */
     ui.risp.ritocco = { base: ora.testo, testo: r.risposta, nota: r.controlla ? { k: '', t: 'Prima di mandarla controlla: ' + (r.motivo || 'manca un\'informazione.') } : { k: 'ok', t: 'Bozza scritta dall\'assistente: rileggila prima di mandarla.' } };

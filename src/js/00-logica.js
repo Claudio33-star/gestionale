@@ -800,7 +800,46 @@ const G = (() => {
     return 'Buongiorno' + (lavanderia ? ' ' + lavanderia : '') + ',\nvi mando l\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ', da consegnare ' + giorno : '') + ':\n\n' + voci.join('\n') + '\n\nGrazie e buona giornata.';
   }
 
-  return { pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
+  /* Il numero che compone il pulsante «Chiama» della chat per gli ospiti. Copiata identica in src/chat/js/20-pagina.js: lo controlla test/allineamento.test.js. */
+  function numeroDaChiamare(testo) {
+    /* Il campo del telefono è testo libero: «Chiara 333 1234567», «045 800 12 34 dalle 9 alle 18», «+39 (0)45 8001234», «333 1234567 / 045 8000000».
+       Si cerca il primo numero di telefono plausibile e si risponde { n: quello che si compone, t: il numero com'è scritto }, oppure null se non
+       c'è o se non si capisce dove finisce: meglio nessun pulsante che un numero sbagliato. */
+    const s = String(testo || '').replace(/[(),;]/g, ' $& ').replace(/(\d)\.(?=\s|$)/g, '$1 .').replace(/(\p{L})([.:]?)(?=[+\d])/gu, '$1$2 ');
+    const pezzi = s.match(/\S+/g) || [], cifre = x => x.replace(/\D/g, '');
+    const italiano = d => /^3\d{8,9}$/.test(d) || /^0\d{5,10}$/.test(d) || /^8\d{5,9}$/.test(d);
+    const componi = d => d.startsWith('+') ? (d.startsWith('+39') ? (italiano(d.slice(3)) ? d : '') : (/^\+\d{8,15}$/.test(d) ? d : ''))
+      : d.startsWith('00') ? componi('+' + d.slice(2)) : (italiano(d) ? d : '');
+    for (let i = 0; i < pezzi.length; i++) {
+      if (!/^\+?\d/.test(pezzi[i])) continue;
+      const presi = [];
+      let quante = 0, attacca = false;
+      for (let j = i; j < pezzi.length; j++) {
+        let x = pezzi[j], fine = false;
+        if (x === '(' || x === ')') { if (quante >= 6) break; attacca = x === ')' && presi.length > 0 && presi[presi.length - 1] === '0'; continue; }
+        if (presi.length && /\d/.test(x) && /[.:\-–—\/]/.test(x) && /^[\d.:\-–—\/]+$/.test(x) && x.match(/\d+/g).every(d => d.length <= 2)) break;   /* un orario o un intervallo: 9-18, 24/7, 8.30 */
+        /* Una barra dopo un numero già lungo separa due numeri («8000000/333 1234567»); all'inizio, dopo il prefisso, no («045/8001234»). */
+        const barra = x.indexOf('/');
+        if (barra > 0 && (presi.length || cifre(x.slice(0, barra)).length >= 6)) { x = x.slice(0, barra); fine = true; }
+        if (!(presi.length ? /^\d+(?:[.\-–—\/]\d+)*$/ : /^\+?\d+(?:[.\-–—\/]\d+)*$/).test(x)) break;
+        if (attacca) presi[presi.length - 1] += x; else presi.push(x);
+        attacca = false; quante += cifre(x).length;
+        if (fine || quante > 18) break;
+      }
+      if (!presi.length) continue;
+      let k = presi.length;
+      /* Un gruppo di una o due cifre in fondo non fa parte del numero se viene dopo un gruppo lungo o è più corto di quello prima:
+         «333 1234567 2 linee», «045 8001234 24 ore», «045 800 12 34 2». Resta se il numero è scritto a coppie: «045 800 12 34». */
+      while (k > 1 && cifre(presi[k - 1]).length <= 2 && (cifre(presi[k - 2]).length >= 4 || cifre(presi[k - 1]).length !== cifre(presi[k - 2]).length)) k--;
+      const numero = m => (presi[0].startsWith('+') ? '+' : '') + presi.slice(0, m).map(cifre).join('');
+      /* Se così non è un numero valido, si tolgono i gruppi corti in fondo: «045 8000 000 15 giorni». */
+      while (k > 1 && !componi(numero(k)) && cifre(presi[k - 1]).length <= 2) k--;
+      const n = componi(numero(k));
+      if (n) return { n, t: presi.slice(0, k).join(' ') };
+    }
+    return null;
+  }
+  return { numeroDaChiamare, pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura },
     magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio } };

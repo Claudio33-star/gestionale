@@ -179,16 +179,17 @@ with sync_playwright() as p:
     srv['ricevute'].clear(); srv['risposta'], srv['persona'] = 'Certo.', False
     cz.goto(chat_url + '#' + CODICE); wz(600)
     # il numero da chiamare: il campo del telefono è testo libero
-    casi = {'+39 045 000000': '+39045000000', '045 8000000 (9-20)': '0458000000', '333 1234567 - 24h': '3331234567', '+39 333 1234567 ore 9-20': '+393331234567', '045/8000000': '0458000000', 'Chiara 333 1234567': '3331234567',
-            '045 8000000 / 333 1234567': '0458000000', '0039 045 8000000': '00390458000000', 'Interno 2: 045 8000000': '0458000000', '12345': '', '': '', 'chiedi in portineria': '',
-            '+39 333 1234567 24h': '+393331234567', '045 8001234 9-18': '0458001234', '345 1234567 7 giorni su 7': '3451234567', '(+39) 345 1234567': '+393451234567', '+39 (0)45 8001234': '+390458001234',
-            '+1 (212) 555-0100': '+12125550100', '045 800 12 34': '0458001234', '333 1234567, ore 9-20': '3331234567', '333 1234567 Chiara': '3331234567', '045.8001234': '0458001234', '045-8001234': '0458001234',
-            'Tel. 333 1234567 (Chiara)': '3331234567', '333 1234567 o 045 8000000': '3331234567', '+39 333 1234567 +39 045 8000000': '+393331234567'}
-    usciti = cz.evaluate("casi => casi.map(c => { const prima = S.telefono; S.telefono = c; const n = telefonoPulito(); S.telefono = prima; return n; })", list(casi))
-    ok(usciti == list(casi.values()), 'chat: il pulsante «Chiama» compone solo il numero, anche se nel campo c\'è un orario o altro; se non si capisce, il pulsante non c\'è', [x for x in zip(casi, usciti) if casi[x[0]] != x[1]])
+    # tutti i modi di scrivere il telefono sono provati in test/logica.test.js; qui, che la pagina usi la stessa funzione
+    casi = {'045 8000000 (9-20)': '0458000000', '+39 333 123 45 67 WhatsApp': '+393331234567', '045 8001234, 333 1234567': '0458001234', 'Tel.333 1234567': '3331234567', 'chiedi in portineria': ''}
+    usciti = cz.evaluate("casi => casi.map(c => { const x = numeroDaChiamare(c); return x ? x.n : ''; })", list(casi))
+    ok(usciti == list(casi.values()), 'chat: il pulsante «Chiama» compone solo il numero, anche se nel campo c\'è un orario o altro; se non si capisce, il pulsante non c\'è', list(zip(casi, usciti)))
     srv['telefono'], srv['persona'] = '045 8000000 (9-20)', True
     cz.reload(); wz(600); cz.fill('#t', 'Mi serve una persona'); cz.click('#invia'); wz(500)
     ok(cz.get_attribute('.persona .tel', 'href') == 'tel:0458000000' and cz.inner_text('.persona .tel').strip() == 'Chiama 045 8000000', 'chat: con un orario scritto accanto al telefono il pulsante chiama il numero giusto, e mostra il numero che compone', [cz.get_attribute('.persona .tel', 'href'), cz.inner_text('.persona .tel')])
+    # un telefono da cui non si capisce un numero: niente pulsante, ma il testo si legge
+    srv['telefono'] = 'chiedi alla reception'
+    cz.reload(); wz(600); cz.fill('#t', 'Mi serve ancora una persona'); cz.click('#invia'); wz(500)
+    ok(cz.locator('.persona .tel').count() == 0 and cz.inner_text('.persona .tel-testo') == 'chiedi alla reception', 'chat: se dal telefono non si capisce un numero, niente pulsante ma il telefono scritto com\'è', cz.inner_text('.persona'))
     srv['telefono'], srv['persona'] = '+39 045 000000', False
     # Invio: anche sui telefoni vecchi (senza requestSubmit), e mai per il tasto che conferma una parola in composizione
     cz.evaluate("HTMLFormElement.prototype.requestSubmit = undefined"); n = len(srv['ricevute'])
@@ -224,6 +225,14 @@ with sync_playwright() as p:
     ok(all(any(m['t'] == x for m in memoria) for x in ['domanda lenta', 'domanda veloce']) and len([m for m in memoria if m['d'] == 'a']) == len([m for m in memoria if m['d'] == 'o'])
        and 'domanda veloce' in righe_una() and 'domanda lenta' in righe_due and len(righe_una()) == len(righe_due),
        'chat: con due schede che aspettano insieme, la risposta che arriva per ultima non cancella la domanda e la risposta dell\'altra', [x['t'] for x in memoria][-5:])
+    una.evaluate("(() => { const f = window.fetch; window.fetch = (u, o) => (o && String(o.body || '').includes('domanda che fallisce') ? new Promise((r, no) => setTimeout(() => no(new TypeError('rete')), 1500)) : f(u, o)); })()")
+    una.fill('#t', 'domanda che fallisce'); una.click('#invia'); una.wait_for_timeout(200)
+    due.fill('#t', 'domanda di B'); due.click('#invia'); due.wait_for_timeout(2000)
+    una.fill('#t', 'domanda dopo l\'errore'); una.click('#invia'); una.wait_for_timeout(700); due.wait_for_timeout(300)
+    memoria = [m['t'] for m in json.loads(una.evaluate("localStorage.getItem('chat-' + location.hash.slice(1, 11))"))['messaggi']]
+    righe_due = due.locator('#msg .m').evaluate_all("l => l.map(x => x.firstChild.textContent)")
+    ok('domanda di B' in memoria and 'domanda dopo l\'errore' in memoria and 'domanda di B' in righe_due and 'domanda dopo l\'errore' in righe_due,
+       'chat: dopo un errore in una scheda, la domanda successiva non cancella quello che ha scritto l\'altra', memoria[-5:])
     stesso.close()
     # una copia vecchia più di trenta giorni non resta nel dispositivo
     cz.evaluate("localStorage.setItem('chat-' + location.hash.slice(1, 11), JSON.stringify({ v: 1, conv: 'v'.repeat(24), quando: Date.now() - 31 * 86400000, messaggi: [{ d: 'o', t: 'domanda di un mese fa' }] }))")
@@ -330,6 +339,16 @@ with sync_playwright() as p:
     pg.evaluate("document.querySelectorAll('#assistente input[readonly][id^=ast-link]').forEach(x => { x.value = x.value.replace(/#.*/, '#…'); })")   # il codice del link non va nelle schermate
     pg.screenshot(path=str(ESITI / 'assistente-impostazioni.png'))
 
+    # nelle informazioni per gli ospiti, sotto il telefono: che numero comporrà il pulsante della chat
+    pg.goto(app_url + '#risposte'); w(600)
+    ok('Nella chat il pulsante «Chiama» comporrà +39 045 000000.' in pg.inner_text('#ri-tel-nota'), 'risposte: sotto il telefono si vede che numero comporrà il pulsante della chat', pg.inner_text('#ri-tel-nota'))
+    pg.fill('#ri-telefono', '045 800 12 34, 333 1234567 dalle 9'); pg.press('#ri-telefono', 'Tab'); w(500)
+    ok('comporrà 045 800 12 34.' in pg.inner_text('#ri-tel-nota'), 'risposte: con due numeri e un orario nel campo, l\'anteprima dice quale viene composto', pg.inner_text('#ri-tel-nota'))
+    pg.fill('#ri-telefono', 'chiedi alla reception'); pg.press('#ri-telefono', 'Tab'); w(500)
+    ok('non si potrà chiamare con un tocco' in pg.inner_text('#ri-tel-nota'), 'risposte: se non si capisce un numero, l\'anteprima lo dice', pg.inner_text('#ri-tel-nota'))
+    pg.fill('#ri-telefono', '+39 045 000000'); pg.press('#ri-telefono', 'Tab'); w(500)
+    pg.goto(app_url + '#impostazioni'); w(600)
+
     # le conversazioni: quelle in cui serve una persona si vedono subito
     ok(pg.locator('#nav a[href="#risposte"] .cnt').count() == 0, 'colonna: senza conversazioni da guardare la voce Risposte non ha numeri')
     conv = {'strutturaId': 'pal', 'creata': d(0) + 'T08:00:00.000Z', 'aggiornata': d(0) + 'T08:05:00.000Z', 'lingua': 'it', 'n': 2, 'daGuardare': True, 'vista': False, 'motivo': 'Chiede il late check-out: non è tra le informazioni. Si chiama PROVA Due, Camera 1.',
@@ -417,6 +436,13 @@ with sync_playwright() as p:
     # mentre si scrive la pagina non si ridisegna (il cursore resta dov'è): l'avviso compare uscendo dal campo
     pg.evaluate("document.activeElement.blur()"); w(400)
     ok(pg.input_value('#risp-testo') != 'Bozza per il messaggio di prima.' and 'Nel frattempo il messaggio' in nota_ast(), 'bozza: se mentre arriva il messaggio è cambiato, non prende il posto della risposta e lo dice', nota_ast())
+    # durante l'attesa si ritocca la risposta e si esce dal campo: il ritocco resta
+    pg.click('[data-act=ast-bozza]'); w(100); pg.click('#risp-testo'); pg.keyboard.press('End'); pg.keyboard.type(' (ritocco mio)'); pg.evaluate("document.activeElement.blur()"); w(1100)
+    ok(pg.input_value('#risp-testo').endswith(' (ritocco mio)') and 'Nel frattempo il messaggio o la risposta' in nota_ast(), 'bozza: se durante l\'attesa la risposta è stata ritoccata, il ritocco resta e la bozza non lo sostituisce', [pg.input_value('#risp-testo')[-30:], nota_ast()])
+    # quando arriva si è dentro il riquadro della risposta, anche senza aver scritto: la bozza non finisce sotto il cursore
+    prima_t = pg.input_value('#risp-testo')
+    pg.click('[data-act=ast-bozza]'); w(100); pg.click('#risp-testo'); w(1100); pg.keyboard.type('X'); pg.evaluate("document.activeElement.blur()"); w(400)
+    ok(pg.input_value('#risp-testo').startswith(prima_t[:20]) and 'Bozza per il messaggio di prima.' not in pg.input_value('#risp-testo') and 'Nel frattempo' in nota_ast(), 'bozza: se arriva mentre si è nel riquadro della risposta, non viene cancellata da un tasto né si mescola al testo', [pg.input_value('#risp-testo')[-30:], nota_ast()])
     pg.evaluate("window.__astAttesa = 0"); pg.click('[data-act=ast-bozza]'); w(700)
     ok(pg.input_value('#risp-testo') == 'Bozza per il messaggio di prima.' and 'Bozza scritta dall\'assistente' in nota_ast(), 'bozza: chiesta di nuovo, arriva')
     # ritoccata a mano resta una bozza dell'assistente, con la sua riga

@@ -40,30 +40,51 @@ async function chiama(corpo) {
 }
 const el = (tag, cls, t) => { const x = document.createElement(tag); if (cls) x.className = cls; if (t != null) x.textContent = t; return x; };
 const giu = () => { const m = $('#msg'); m.scrollTop = m.scrollHeight; };
-/* Il numero da comporre. Il campo del telefono è testo libero e può contenere altro: un nome, un orario («9-18», «24h», «7 giorni su 7»),
-   un secondo numero. Si prendono i gruppi di cifre di fila dal primo in poi, e ci si ferma a una parola, a un orario o a un altro segno.
-   Un gruppo corto seguito da una parola («7 giorni») non fa parte del numero, se il numero è già lungo quanto un numero vero.
-   Risponde { n: le cifre da comporre, t: il numero come è scritto } oppure null: se non si capisce, il pulsante non compare. */
-function numeroDaChiamare() {
-  const parti = String(S.telefono || '').replace(/[()]/g, ' ').replace(/[,;]/g, ' ').split(/\s+/).map(x => x.replace(/\.+$/, '')).filter(Boolean);
-  const gruppo = x => /^\d+(?:[.\-\/]\d+)*$/.test(x) && !/^\d{1,2}(?:\.\d{2})?-\d{1,2}(?:\.\d{2})?$/.test(x);   /* cifre, non un orario come 9-18 */
-  const cifre = a => a.join('').replace(/\D/g, '').length;
-  let i = parti.findIndex(x => gruppo(x.replace(/^\+/, '')) && (x[0] !== '+' || x.length > 1));
-  if (i < 0) return null;
-  const presi = [parti[i]];
-  for (i++; i < parti.length && gruppo(parti[i]); i++) {
-    const dopo = parti[i + 1] || '';
-    if (parti[i].replace(/\D/g, '').length <= 2 && /\p{L}/u.test(dopo) && cifre(presi) >= 9) break;
-    if (cifre(presi.concat(parti[i])) > 15) break;
-    presi.push(parti[i]);
+/* Il numero che compone il pulsante «Chiama»: è la stessa funzione del gestionale (G.numeroDaChiamare in src/js/00-logica.js), che lo mostra
+   a chi scrive il telefono; test/allineamento.test.js controlla che siano identiche. */
+function numeroDaChiamare(testo) {
+  /* Il campo del telefono è testo libero: «Chiara 333 1234567», «045 800 12 34 dalle 9 alle 18», «+39 (0)45 8001234», «333 1234567 / 045 8000000».
+     Si cerca il primo numero di telefono plausibile e si risponde { n: quello che si compone, t: il numero com'è scritto }, oppure null se non
+     c'è o se non si capisce dove finisce: meglio nessun pulsante che un numero sbagliato. */
+  const s = String(testo || '').replace(/[(),;]/g, ' $& ').replace(/(\d)\.(?=\s|$)/g, '$1 .').replace(/(\p{L})([.:]?)(?=[+\d])/gu, '$1$2 ');
+  const pezzi = s.match(/\S+/g) || [], cifre = x => x.replace(/\D/g, '');
+  const italiano = d => /^3\d{8,9}$/.test(d) || /^0\d{5,10}$/.test(d) || /^8\d{5,9}$/.test(d);
+  const componi = d => d.startsWith('+') ? (d.startsWith('+39') ? (italiano(d.slice(3)) ? d : '') : (/^\+\d{8,15}$/.test(d) ? d : ''))
+    : d.startsWith('00') ? componi('+' + d.slice(2)) : (italiano(d) ? d : '');
+  for (let i = 0; i < pezzi.length; i++) {
+    if (!/^\+?\d/.test(pezzi[i])) continue;
+    const presi = [];
+    let quante = 0, attacca = false;
+    for (let j = i; j < pezzi.length; j++) {
+      let x = pezzi[j], fine = false;
+      if (x === '(' || x === ')') { if (quante >= 6) break; attacca = x === ')' && presi.length > 0 && presi[presi.length - 1] === '0'; continue; }
+      if (presi.length && /\d/.test(x) && /[.:\-–—\/]/.test(x) && /^[\d.:\-–—\/]+$/.test(x) && x.match(/\d+/g).every(d => d.length <= 2)) break;   /* un orario o un intervallo: 9-18, 24/7, 8.30 */
+      /* Una barra dopo un numero già lungo separa due numeri («8000000/333 1234567»); all'inizio, dopo il prefisso, no («045/8001234»). */
+      const barra = x.indexOf('/');
+      if (barra > 0 && (presi.length || cifre(x.slice(0, barra)).length >= 6)) { x = x.slice(0, barra); fine = true; }
+      if (!(presi.length ? /^\d+(?:[.\-–—\/]\d+)*$/ : /^\+?\d+(?:[.\-–—\/]\d+)*$/).test(x)) break;
+      if (attacca) presi[presi.length - 1] += x; else presi.push(x);
+      attacca = false; quante += cifre(x).length;
+      if (fine || quante > 18) break;
+    }
+    if (!presi.length) continue;
+    let k = presi.length;
+    /* Un gruppo di una o due cifre in fondo non fa parte del numero se viene dopo un gruppo lungo o è più corto di quello prima:
+       «333 1234567 2 linee», «045 8001234 24 ore», «045 800 12 34 2». Resta se il numero è scritto a coppie: «045 800 12 34». */
+    while (k > 1 && cifre(presi[k - 1]).length <= 2 && (cifre(presi[k - 2]).length >= 4 || cifre(presi[k - 1]).length !== cifre(presi[k - 2]).length)) k--;
+    const numero = m => (presi[0].startsWith('+') ? '+' : '') + presi.slice(0, m).map(cifre).join('');
+    /* Se così non è un numero valido, si tolgono i gruppi corti in fondo: «045 8000 000 15 giorni». */
+    while (k > 1 && !componi(numero(k)) && cifre(presi[k - 1]).length <= 2) k--;
+    const n = componi(numero(k));
+    if (n) return { n, t: presi.slice(0, k).join(' ') };
   }
-  const n = presi.join('').replace(/[^\d+]/g, ''), quante = n.replace(/\D/g, '').length;
-  return quante >= 6 && quante <= 15 && n.lastIndexOf('+') <= 0 ? { n, t: presi.join(' ') } : null;
+  return null;
 }
-const telefonoPulito = () => { const x = numeroDaChiamare(); return x ? x.n : ''; };
-/* Sul pulsante si legge il numero che viene composto davvero, come l'ha scritto la struttura. */
+/* Sul pulsante si legge il numero che viene composto davvero, come l'ha scritto la struttura. Se dal campo non si capisce un numero sicuro,
+   niente pulsante: si mostra il telefono così come è scritto, da comporre a mano. */
 function bottoneTelefono() {
-  const x = numeroDaChiamare(); if (!x) return null;
+  const x = numeroDaChiamare(S.telefono);
+  if (!x) return String(S.telefono || '').trim() ? el('span', 'tel-testo', String(S.telefono).trim()) : null;
   const a = el('a', 'tel', testo('chiama', { t: x.t })); a.href = 'tel:' + x.n; return a;
 }
 /* Sotto una risposta che rimanda a una persona: il numero da chiamare, se la struttura lo ha indicato. */
@@ -91,7 +112,12 @@ async function manda(domanda, dinuovo) {
   if (!t || S.inCorso) return;
   if (t.length > MAX_TESTO) { avviso(testo('lungo')); return; }
   document.querySelectorAll('.m.err, .persona.dopo').forEach(x => x.remove());
-  if (!dinuovo) { S.messaggi.push({ d: 'o', t }); ricorda(); $('#msg').appendChild(el('div', 'm o', t)); }
+  if (!dinuovo) {
+    /* Si riparte da quello che c'è nel dispositivo: un'altra scheda sullo stesso link può aver scritto mentre questa aspettava. */
+    let m = null; try { m = letta(); } catch (e) { /* senza memoria si va avanti con quello che c'è qui */ }
+    if (m && m.conv === S.conv && m.messaggi.length !== S.messaggi.length) { S.messaggi = m.messaggi; disegna(); }
+    S.messaggi.push({ d: 'o', t }); ricorda(); $('#msg').appendChild(el('div', 'm o', t));
+  }
   $('#chips').hidden = true; $('#nuova').hidden = false;
   fermo(true);
   const p = el('div', 'puntini'); p.setAttribute('aria-label', testo('staScrivendo')); p.appendChild(el('i')); p.appendChild(el('i')); p.appendChild(el('i')); $('#msg').appendChild(p); giu();
