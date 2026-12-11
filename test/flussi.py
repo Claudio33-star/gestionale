@@ -5,7 +5,7 @@ Uso: python3 test/flussi.py   (prima: python3 build.py)
 """
 import json, datetime, urllib.parse
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, Esito, ESITI, oggi
+from _base import servi, apri_browser, nuova_pagina, Esito, ESITI, oggi, aspetta, testo as leggi
 ESITI.mkdir(exist_ok=True)
 page_url = servi()
 t = oggi()
@@ -53,8 +53,8 @@ with sync_playwright() as p:
     ok(pg.locator('.c-magazzino').count() == 0, 'oggi: finché il magazzino è vuoto non c\'è il suo riquadro')
     pg.click('.cam >> nth=0'); w()
     ok(pg.evaluate("document.querySelector('#dlg').open") and pg.inner_text('#dlg-t') == 'PROVA Uno', 'oggi: la scheda della camera occupata apre la sua prenotazione', pg.inner_text('#dlg-t'))
-    pg.keyboard.press('Escape'); w()
-    ok(not pg.evaluate("document.querySelector('#dlg').open") and pg.evaluate("document.querySelector('#dlg').innerHTML") == '', 'Esc chiude e svuota la scheda')
+    pg.keyboard.press('Escape')
+    ok(aspetta(pg, "!document.querySelector('#dlg').open && document.querySelector('#dlg').innerHTML === ''"), 'Esc chiude e svuota la scheda')
     pg.click('.todo:has-text("Da completare")'); w()
     ok(pg.evaluate('location.hash') == '#prenotazioni' and pg.get_attribute('.seg button[data-v=dacompletare]', 'aria-pressed') == 'true', 'da fare: porta alle prenotazioni da completare')
     ok(pg.locator('#pren-body .pr').count() == 1, 'da completare: una riga', pg.locator('#pren-body .pr').count())
@@ -108,7 +108,7 @@ with sync_playwright() as p:
     ok(pg.inner_text('#r-ospiti') == '3', 'riepilogo: gli ospiti si aggiornano mentre scrivi')
     pg.fill('#b-ad', '2'); w(100)
     pg.select_option('#b-unita', 'p1'); pg.click('#dlg-form button[type=submit]'); w()
-    ok('già occupata' in pg.inner_text('#dlg-err'), 'conflitto: errore accanto ai pulsanti', pg.inner_text('#dlg-err'))
+    ok('già occupata' in leggi(pg, '#dlg-err'), 'conflitto: errore accanto ai pulsanti', leggi(pg, '#dlg-err'))
     ok(pg.evaluate("(() => { const e = document.querySelector('#dlg-err').getBoundingClientRect(); return e.top > 0 && e.bottom <= innerHeight; })()"), 'conflitto: errore visibile senza scorrere')
     pg.select_option('#b-unita', 'p2'); pg.click('#dlg-form button[type=submit]'); w(350)
     ok(not pg.evaluate("document.querySelector('#dlg').open"), 'salvataggio: la scheda si chiude')
@@ -119,7 +119,7 @@ with sync_playwright() as p:
     pg.fill('#b-partenza', d(1)); w(150)
     ok('dopo' in pg.inner_text('#dlg-notti') and pg.inner_text('#r-notti') == '–', 'date invertite: avviso sotto le date')
     pg.click('#dlg-form button[type=submit]'); w()
-    ok(pg.evaluate("document.querySelector('#dlg').open") and 'partenza' in pg.inner_text('#dlg-err').lower(), 'date invertite: non salva')
+    ok(pg.evaluate("document.querySelector('#dlg').open") and 'partenza' in leggi(pg, '#dlg-err').lower(), 'date invertite: non salva')
     pg.click('[data-act=dlg-chiudi] >> nth=0'); w()
 
     # nuova prenotazione da casella libera
@@ -137,7 +137,7 @@ with sync_playwright() as p:
     ok(pg.evaluate("Object.keys(" + arch + ".prenotazioni).length") == prima + 1, 'nuova: salvata')
     pg.click('.barra [data-act=nuova]'); w()
     pg.click('#dlg-form button[type=submit]'); w(150)
-    ok('nome' in pg.inner_text('#dlg-err').lower(), 'nuova senza nome: chiede il nome', pg.inner_text('#dlg-err'))
+    ok('nome' in leggi(pg, '#dlg-err').lower(), 'nuova senza nome: chiede il nome', leggi(pg, '#dlg-err'))
     pg.keyboard.press('Escape'); w()
 
     # planning: comandi
@@ -270,7 +270,7 @@ with sync_playwright() as p:
     # L'avviso in basso: con un foglio aperto sta dentro il foglio (fuori resterebbe coperto), resta se il foglio si ridisegna, torna fuori alla chiusura
     pg.evaluate("toast('PROVA avviso'); riempiDlg(prezzoFoglio())"); w(120)
     r1 = pg.evaluate("[document.querySelector('#dlg').contains(document.querySelector('#toast')), document.querySelector('#toast').classList.contains('on'), document.querySelector('#toast').textContent]")
-    pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); w(250)
+    pg.click('#dlg [data-act=dlg-chiudi] >> nth=0'); aspetta(pg, "!document.querySelector('#dlg').open && document.querySelector('#dlg').innerHTML === ''")
     r2 = pg.evaluate("[document.querySelector('#toast').parentNode === document.body, document.querySelectorAll('#toast').length, document.querySelector('#dlg').innerHTML]")
     ok(r1 == [True, True, 'PROVA avviso'] and r2 == [True, 1, ''], 'avviso: con un foglio aperto sta dentro il foglio, resta se il foglio si ridisegna e torna nella pagina alla chiusura', [r1, r2])
     cella('f1', 15).click(); w(300)
@@ -379,10 +379,16 @@ with sync_playwright() as p:
     w = lambda ms=250: pg.wait_for_timeout(ms)
     pg.goto(page_url + '#planning'); w(400)
     barre = pg.locator('.plan .bar').count()
+    # su date già occupate non si chiude niente: la scheda dice perché e torna com'era, senza il segno di data chiusa
+    pg.evaluate("apriPren('', { unitaId: 'p1', arrivo: '%s' })" % d(0)); w(300)
+    pg.click('[data-act=dlg-chiudi-date]'); w(500)
+    r = pg.evaluate("[document.querySelector('#dlg').open, draft && draft.chiusa, draft && draft.referente, draft && draft.adulti]")
+    ok(r == [True, None, '', 2] and 'già occupata' in leggi(pg, '#dlg-err'), 'chiudi queste date su date occupate: lo dice e la scheda torna com\'era, senza il segno di data chiusa', [r, leggi(pg, '#dlg-err')])
+    pg.keyboard.press('Escape'); aspetta(pg, "!document.querySelector('#dlg').open && document.querySelector('#dlg').innerHTML === ''")
     pg.evaluate("apriPren('', { unitaId: 'f1', arrivo: '%s' })" % d(1)); w(300)
     ok(pg.locator('[data-act=dlg-chiudi-date]').count() == 1, 'scheda nuova: propone di chiudere le date')
     pg.click('[data-act=dlg-chiudi-date]'); w(500)
-    chiuse = pg.evaluate("Object.values(%s.prenotazioni).filter(p => p.referente === 'Chiusa' && p.arrivo === '%s' && !p.adulti).length" % (arch, d(1)))
+    chiuse = pg.evaluate("Object.values(%s.prenotazioni).filter(p => p.referente === 'Chiusa' && p.chiusa === true && p.arrivo === '%s' && !p.adulti && !p.telefono && !p.email).length" % (arch, d(1)))
     ok(chiuse == 1 and not pg.evaluate("document.querySelector('#dlg').open") and 'Date chiuse' in pg.inner_text('#toast'), 'chiudi queste date: salva una data chiusa e lo dice', chiuse)
     ok(pg.locator('.plan .bar').count() == barre + 1 and pg.locator('.plan .bar.chiusa').count() == 1 and 'Chiusa' in pg.inner_text('.plan .bar.chiusa'), 'planning: la data chiusa ha la sua barra grigia', pg.locator('.plan .bar.chiusa').count())
     pg.goto(page_url + '#pulizie'); w(300)
@@ -395,10 +401,12 @@ with sync_playwright() as p:
     ok('Data chiusa' in pg.inner_text('#pren-body'), 'prenotazioni: la data chiusa è segnata come tale')
     pg.click('#pren-body .pr:has-text("Chiusa")'); w(300)
     ok('data chiusa' in pg.inner_text('#dlg-checkin') and pg.locator('[data-act=dlg-chiudi-date]').count() == 0, 'scheda di una data chiusa: niente check-in online')
-    pg.click('[data-act=dlg-chiudi]'); w(300)
-    ok(not pg.evaluate("document.querySelector('#dlg').open") and pg.evaluate("document.querySelector('#dlg').innerHTML") == '', 'il pulsante Chiudi chiude e svuota la scheda dopo il movimento di uscita')
+    pg.click('[data-act=dlg-chiudi]')
+    ok(aspetta(pg, "!document.querySelector('#dlg').open && document.querySelector('#dlg').innerHTML === ''"), 'il pulsante Chiudi chiude e svuota la scheda dopo il movimento di uscita')
     pg.evaluate("apriPren('a')"); pg.evaluate("chiudiDlg()"); pg.evaluate("apriPren('b')"); w(400)
     ok(pg.evaluate("document.querySelector('#dlg').open") and pg.inner_text('#dlg-t') == 'PROVA Due', 'una scheda aperta mentre un\'altra sta uscendo resta aperta', pg.inner_text('#dlg-t'))
+    pg.evaluate("document.querySelector('#dlg').dispatchEvent(new Event('close'))"); w(100)
+    ok(pg.evaluate("[document.querySelector('#dlg').open, !!draft && draft.referente, !!document.querySelector('#dlg-t')]") == [True, 'PROVA Due', True], 'l\'evento di chiusura della scheda di prima, arrivato a scheda nuova già aperta, non la svuota')
     pg.keyboard.press('Escape'); w(300)
     pg.close()
 
@@ -410,7 +418,7 @@ with sync_playwright() as p:
     g = lambda n: t + datetime.timedelta(days=n)
     il_giorno = lambda x: ("l'%d" % x.day if x.day in (8, 11) else 'il %d%s' % (x.day, 'º' if x.day == 1 else '')) + ' ' + MESI_IT[x.month - 1]
     art = lambda nome: pg.evaluate("n => { const A = %s.articoli || {}, id = Object.keys(A).find(k => A[k].nome === n); return id ? { ...A[id], id } : null; }" % arch, nome)
-    riga = lambda nome: ' '.join(pg.inner_text('.mg-riga:has-text("%s")' % nome).split())
+    riga = lambda nome: ' '.join(leggi(pg, '.mg-riga:has-text("%s")' % nome).split())
     conta = lambda nome: pg.click('.mg-riga:has-text("%s") [data-act=mag-conta]' % nome)
     aperta = lambda: pg.evaluate("document.querySelector('#dlg').open")
     avviso = lambda: pg.inner_text('#toast')
@@ -476,7 +484,7 @@ with sync_playwright() as p:
     ok('3 da contare' in pg.inner_text('.mg-elenco >> nth=0 >> .card-h') and pg.inner_text('#sotto') == '16 articoli, 12 da contare', 'elenco: il conto di quelli ancora da contare scende', pg.inner_text('#sotto'))
     # i prodotti si contano anche con la virgola, e si leggono senza
     conta('Sapone mani'); w(300)
-    ok(pg.get_attribute('#mg-v', 'step') == 'any' and 'va bene anche la virgola' in pg.inner_text('#dlg'), 'conta: per un prodotto va bene anche un numero con la virgola')
+    ok(pg.get_attribute('#mg-v', 'inputmode') == 'decimal' and pg.get_attribute('#mg-v', 'type') == 'text' and 'va bene anche la virgola' in pg.inner_text('#dlg'), 'conta: per un prodotto va bene anche un numero con la virgola (un campo di testo: la virgola non la decide il browser)')
     pg.fill('#mg-v', '0.4'); pg.click(SALVA); w(450)
     contato('Detersivo lavatrice', 2.5)
     ok(art('Sapone mani')['scorte']['pal']['q'] == 0.4 and 'meno di 1 contato oggi' in riga('Sapone mani') and 'circa 3 contato oggi' in riga('Detersivo lavatrice'), 'elenco: i decimali non si mostrano, "circa 3" e "meno di 1"', riga('Detersivo lavatrice'))
@@ -577,7 +585,7 @@ with sync_playwright() as p:
     # --- Magazzino: l'ordine alla lavanderia, la lista della spesa, quello che deve arrivare, il riquadro in Oggi, la riga in Pulizie
     lunga = lambda x: GIORNI_IT[x.weekday()] + ' ' + str(x.day) + ' ' + MESI_IT[x.month - 1]
     sett = lambda n: GIORNI_IT[g(n).weekday()]
-    carta = lambda sel: ' '.join(pg.inner_text(sel).split())
+    carta = lambda sel: ' '.join(leggi(pg, sel).split())
     voci = lambda: [' '.join(x.split()) for x in pg.locator('.mg-ordine .mg-v').all_inner_texts()]
     spesa = lambda: [' '.join(x.split()) for x in pg.locator('.mg-spesa .mg-sp').all_inner_texts()]
     ordini = lambda: pg.evaluate("Object.entries(%s.ordini || {}).map(([id, o]) => ({ ...o, id }))" % arch)
@@ -727,7 +735,7 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape'); w(300)
     pg.click('.mg-ord:has-text("Prodotti comprati") [data-act=mag-arrivato]'); w(400)
     pg.click('[data-act=mag-piu]'); su = pg.input_value('#mg-q-0'); pg.click('[data-act=mag-meno]'); pg.click('[data-act=mag-meno]'); giu = pg.input_value('#mg-q-0'); pg.click('[data-act=mag-piu]'); w(100)
-    ok(pg.inner_text('#dlg-t') == 'Prodotti arrivati' and 'comprati 100' in carta('#dlg') and [su, giu, pg.input_value('#mg-q-0')] == ['200', '0', '100'] and pg.get_attribute('#mg-q-0', 'step') == 'any', 'arrivo dei prodotti: meno e più vanno a confezioni intere', [su, giu])
+    ok(pg.inner_text('#dlg-t') == 'Prodotti arrivati' and 'comprati 100' in carta('#dlg') and [su, giu, pg.input_value('#mg-q-0')] == ['200', '0', '100'] and pg.get_attribute('#mg-q-0', 'inputmode') == 'decimal', 'arrivo dei prodotti: meno e più vanno a confezioni intere', [su, giu])
     pg.click(SALVA); w(450)
     ok(not aperta() and pg.locator('.mg-arrivo').count() == 0 and riga('Cialde caffè').startswith('Cialde caffè 3 per ospite a notte 160 contato oggi') and all(x['stato'] == 'arrivato' for x in ordini()),
        'arrivo dei prodotti: la scorta sale e, senza altri ordini in attesa, il riquadro "In arrivo" sparisce', riga('Cialde caffè'))
@@ -744,8 +752,18 @@ with sync_playwright() as p:
     # in Oggi il riquadro "Magazzino" c'è solo quando c'è qualcosa da fare
     oggi_mag = lambda: [' '.join(x.split()) for x in pg.locator('.c-magazzino .todo').all_inner_texts()]
     pg.goto(page_url + '#oggi'); w(400)
-    ok(oggi_mag() == ['1 prodotto sta per finire Residenza di prova: Sapone mani'] and 'Una cosa da guardare' in carta('.c-magazzino .card-h') and pg.inner_text('.c-magazzino .card-f [data-act=mag-vai]').strip() == 'Apri il magazzino',
-       'oggi: il riquadro Magazzino dice quanti prodotti stanno per finire', oggi_mag())
+    # nella seconda struttura lenzuola e tappetini mancano già: nessuna consegna arriva prima, e Oggi lo dice
+    prossima = pg.evaluate("dataLunga(G.magazzino.consegne(magRegole().lavanderia, G.todayStr()).prossima)")
+    ok(oggi_mag() == ['1 prodotto sta per finire Residenza di prova: Sapone mani', 'Biancheria che finisce prima della consegna Seconda struttura: Lenzuolo matrimoniale e Tappetino bagno, prima della consegna di ' + prossima]
+       and '2 cose da guardare' in carta('.c-magazzino .card-h') and pg.inner_text('.c-magazzino .card-f [data-act=mag-vai]').strip() == 'Apri il magazzino',
+       'oggi: il riquadro Magazzino dice quanti prodotti stanno per finire, e la biancheria che finisce prima della prossima consegna', oggi_mag())
+    pg.click('.c-magazzino .todo >> nth=1'); w(400)
+    ok(pg.get_attribute('#vista .chip[aria-pressed=true]', 'data-v') == 'fon' and 'Prima della prossima consegna (' + prossima + '): Lenzuolo matrimoniale manca già oggi e Tappetino bagno manca già oggi.' in carta('.mg-ordine')
+       and 'chiedi alla lavanderia una consegna in più' in carta('.mg-ordine') and "c'è abbastanza" not in carta('.mg-ordine'), 'ordine alla lavanderia: la biancheria che finisce prima della prossima consegna è detta anche nel riquadro, senza dire che c\'è abbastanza', carta('.mg-ordine')[:300])
+    # ricontate, il problema non c'è più
+    pg.evaluate("ids => Promise.all(ids.map(a => salva('articoli', a, { ...S.d.articoli[a], scorte: { ...S.d.articoli[a].scorte, fon: { q: 40, quando: G.todayStr() } } })))", [art('Tappetino bagno')['id'], art('Lenzuolo matrimoniale')['id']]); w(300)
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(oggi_mag() == ['1 prodotto sta per finire Residenza di prova: Sapone mani'] and 'Una cosa da guardare' in carta('.c-magazzino .card-h'), 'oggi: ricontata la biancheria, resta solo il prodotto che sta per finire', oggi_mag())
     pg.click('.c-magazzino .card-f [data-act=mag-vai]'); w(400)
     ok(pg.evaluate('location.hash') == '#magazzino' and pg.inner_text('#titolo') == 'Magazzino', 'oggi: "Apri il magazzino" porta al magazzino')
     pg.click('[data-act=mag-comprati]'); w(450)
@@ -754,6 +772,8 @@ with sync_playwright() as p:
     # tre cose insieme: l'ordine alla lavanderia da mandare entro oggi (in tutte e due le strutture), un prodotto finito, un ordine in ritardo
     pg.goto(page_url + '#magazzino'); w(350)
     consegne([g(1).isoweekday()])
+    # nella seconda struttura le lenzuola sono finite oggi: con la consegna di domani c'è ancora tempo, quindi è un ordine e non un allarme
+    pg.evaluate("a => salva('articoli', a, { ...S.d.articoli[a], scorte: { ...S.d.articoli[a].scorte, fon: { q: 0, quando: G.todayStr() } } })", art('Lenzuolo matrimoniale')['id']); w(300)
     contato('Detersivo lavatrice', 0)
     pg.evaluate("(() => { const id = Object.keys(S.d.ordini).find(k => S.d.ordini[k].stato === 'inviato'); return salva('ordini', id, { ...S.d.ordini[id], consegna: '%s' }); })()" % d(-1)); w(350)
     ok('Da ordinare entro oggi' in carta('.mg-ordine') and pg.locator('.mg-ordine .mg-cons .oggi').count() == 1 and 'In ritardo' in carta('.mg-arrivo') and 'Dovevano arrivare ieri' in carta('.mg-arrivo') and pg.locator('.mg-arrivo .pill.warn').count() == 1,
@@ -818,6 +838,268 @@ with sync_playwright() as p:
     pg.evaluate("Promise.all(['p1', 'p2'].map(id => salva('unita', id, { ...S.d.unita[id], attiva: false })))"); w(300)
     ok('Non ci sono ancora unità attive' in pg.inner_text('#vista') and pg.locator('.mg-riga').count() == 0, 'senza unità attive il magazzino lo dice e rimanda alle impostazioni')
     pg.close()
+
+    # --- Magazzino, versione 20: le correzioni della revisione di dicembre, una prova per ognuna (pagina nuova, dati di partenza)
+    pg = nuova_pagina(b, E, prima=(LOCALE, DATI))
+    w = lambda ms=250: pg.wait_for_timeout(ms)
+    pg.goto(page_url + '#magazzino'); w(500)
+    pg.click('[data-act=mag-consigliati]'); w(500)
+    ok(quanti() == 16 and pg.evaluate("Object.keys(S.d.articoli).every(id => id.startsWith('consigliato-'))") and art('Cialde caffè')['id'] == 'consigliato-cialde-caffe', 'articoli consigliati: ognuno ha un id fisso, ricavato dal nome', art('Cialde caffè')['id'])
+    pg.evaluate("magConsigliati()"); w(400)
+    ok(quanti() == 16, 'articoli consigliati: premuti di nuovo, non ne arriva nessuno in più')
+    oggi_iso = d(0)
+    set_conta = lambda nome, q, sid='pal': pg.evaluate("([n, q, s]) => { const a = Object.entries(S.d.articoli).find(([, x]) => x.nome === n); return salva('articoli', a[0], { ...a[1], scorte: { ...(a[1].scorte || {}), [s]: { q, quando: G.todayStr() } } }); }", [nome, q, sid])
+    regole = lambda giorni, anticipo=1, nome='Lavanderia B&B #1 + Co', contatto='+39 000 0000000', spesa=14: pg.evaluate("([g, a, n, c, sp]) => salva('impostazioni', 'magazzino', { lavanderia: { nome: n, contatto: c, giorni: g, anticipo: a }, giorniSpesa: sp, copertura: 30 })", [giorni, anticipo, nome, contatto, spesa])
+    regole([g(1).isoweekday()]); w(200)
+
+    # i nomi scritti dalle persone finiscono sempre come testo, mai come HTML: in ogni posto dove compaiono
+    pg.evaluate("Promise.all([salva('articoli', 'x-html-b', { nome: 'PROVA <i>Telo</i> & \"x\"', tipo: 'biancheria', ordine: 30, attivo: true, quanto: 1, per: 'ospite', minimo: 0, confezione: 1, scorte: { pal: { q: 0, quando: G.todayStr() } } }),"
+                " salva('articoli', 'x-html-p', { nome: 'PROVA <i>Sapone</i> & \"y\"', tipo: 'prodotto', ordine: 31, attivo: true, quanto: 1, per: 'cambio', minimo: 5, confezione: 1, scorte: { pal: { q: 0, quando: G.todayStr() } } })])"); w(300)
+    TELO, SAP = 'PROVA <i>Telo</i> & "x"', 'PROVA <i>Sapone</i> & "y"'
+    nessun_html = "(() => [...document.querySelectorAll('i, b i, small i')].every(x => !/Telo|Sapone/.test(x.textContent)))()"
+    testo_di = lambda sel: pg.evaluate("s => [...document.querySelectorAll(s)].map(x => x.textContent).join(' ')", sel)
+    pg.goto(page_url + '#magazzino'); w(400)
+    ok(pg.evaluate(nessun_html) and TELO in testo_di('.mg-elenco') and SAP in testo_di('.mg-elenco') and TELO in testo_di('.mg-ordine') and SAP in testo_di('.mg-spesa'), 'nomi con < & e virgolette: nell\'elenco, nell\'ordine e nella lista della spesa restano testo')
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    ok(pg.evaluate(nessun_html) and TELO in testo_di('#mag-form .mg-qr') and TELO in pg.input_value('#mg-msg'), 'nomi con < & e virgolette: nel foglio dell\'ordine e nel messaggio restano testo')
+    # il link di WhatsApp porta il messaggio intero, anche con & # + nel nome della lavanderia: si legge come lo legge il browser
+    letto = pg.evaluate("new URL(document.querySelector('#mg-apri').href).searchParams.get('text')")
+    ok(letto == pg.input_value('#mg-msg') and 'Lavanderia B&B #1 + Co' in letto and TELO in letto, 'WhatsApp: il messaggio arriva intero, con & # + e i nomi così come sono scritti', letto[:80])
+    pg.keyboard.press('Escape'); w(300)
+    pg.click('.mg-riga:has-text("PROVA <i>Telo</i>") [data-act=mag-conta]'); w(350)
+    ok(pg.evaluate(nessun_html) and pg.inner_text('#dlg-t') == TELO, 'nomi con < & e virgolette: nel titolo del foglio per contare restano testo', pg.inner_text('#dlg-t'))
+    pg.keyboard.press('Escape'); w(300)
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(pg.evaluate(nessun_html) and SAP in testo_di('.c-magazzino'), 'nomi con < & e virgolette: nel riquadro di Oggi restano testo', testo_di('.c-magazzino')[:200])
+    pg.goto(page_url + '#pulizie'); w(400)
+    ok(pg.evaluate(nessun_html) and (' ' + TELO) in testo_di('.mg-porta'), 'nomi con < & e virgolette: in «Da portare» restano testo', testo_di('.mg-porta')[:200])
+    pg.evaluate("Promise.all([elimina('articoli', 'x-html-b'), elimina('articoli', 'x-html-p')])"); w(300)
+    pg.goto(page_url + '#magazzino'); w(400)
+
+    # in un articolo nuovo Invio porta al campo dopo e non salva con i valori di partenza; la biancheria a ogni cambio va a pezzi interi
+    pg.click('.mg-fondo [data-act=mag-nuovo]'); w(350)
+    pg.keyboard.type('PROVA Coprimaterasso'); pg.keyboard.press('Enter'); w(250)
+    ok(aperta() and art('PROVA Coprimaterasso') is None and pg.evaluate('document.activeElement.id') == 'mg-quanto' and pg.get_attribute('#mg-nome', 'enterkeyhint') == 'next', 'articolo nuovo: Invio sul nome passa al campo dopo, senza salvare', pg.evaluate('document.activeElement.id'))
+    pg.click('[data-act=mag-tipo][data-v=biancheria]'); pg.select_option('#mg-per', 'cambio'); pg.fill('#mg-quanto', '0,5'); pg.click(SALVA); w(250)
+    ok(aperta() and 'pezzi interi' in pg.inner_text('#mg-e-quanto') and art('PROVA Coprimaterasso') is None, 'articolo: la biancheria a ogni cambio non accetta mezzi pezzi', pg.inner_text('#mg-e-quanto'))
+    pg.fill('#mg-quanto', '1'); pg.click(SALVA); w(450)
+    ok(not aperta() and (art('PROVA Coprimaterasso') or {}).get('quanto') == 1, 'articolo: con un pezzo intero si salva')
+    pg.evaluate("salva('articoli', 'x-mezzo', { nome: 'PROVA Mezzo', tipo: 'biancheria', ordine: 40, attivo: true, quanto: 0.5, per: 'cambio', minimo: 0, confezione: 1 })"); w(300)
+    ok('1 a ogni cambio' in riga('PROVA Mezzo') and 'ogni 2' not in riga('PROVA Mezzo'), 'articolo salvato prima con mezzo pezzo a ogni cambio: la regola dice quello che fanno i conti, uno a ogni cambio', riga('PROVA Mezzo'))
+    # un doppione (nato da un altro dispositivo) resta modificabile: il nome uguale si segnala solo se lo si sta cambiando
+    pg.evaluate("salva('articoli', 'x-dop', { ...S.d.articoli['consigliato-federa'] })"); w(300)
+    pg.evaluate("magApriArticolo('x-dop')"); w(350)
+    pg.fill('#mg-quanto', '2'); pg.click(SALVA); w(450)
+    ok(not aperta() and pg.evaluate("S.d.articoli['x-dop'].quanto") == 2, 'articolo doppione: si cambia senza dover prima cambiare il nome')
+    pg.evaluate("Promise.all(['x-mezzo', 'x-dop'].map(id => elimina('articoli', id)).concat(elimina('articoli', Object.keys(S.d.articoli).find(k => S.d.articoli[k].nome === 'PROVA Coprimaterasso'))))"); w(300)
+
+    # le etichette della lista della spesa sono frasi intere
+    pg.click('[data-act=mag-regole]'); w(350)
+    ok(pg.inner_text('label[for=mg-giorniSpesa]') == 'Quanti giorni avanti guarda la lista' and pg.inner_text('label[for=mg-copertura]') == 'Per quanti giorni deve bastare un acquisto' and pg.get_attribute('#mg-anticipo', 'inputmode') == 'numeric',
+       'regole: le etichette della lista della spesa si leggono come frasi', pg.inner_text('label[for=mg-giorniSpesa]'))
+    pg.keyboard.press('Escape'); w(300)
+
+    # un prodotto sotto la scorta minima non è mai detto in verde nell'elenco
+    set_conta('Sapone mani', 0.5); w(300)
+    ok(pg.locator('.mg-riga:has-text("Sapone mani") .pill.ok').count() == 0 and pg.inner_text('.mg-riga:has-text("Sapone mani") .pill') == 'Sotto la scorta minima' and 'Sapone mani' in carta('.mg-spesa'),
+       'elenco: un prodotto che è nella lista della spesa ha la pillola arancione, non «Basta per più di un mese»', riga('Sapone mani'))
+    # in Oggi: fino a quattro prodotti si dicono tutti, oltre «e altri 2» (mai «e altri 1»)
+    for n in ['Cialde caffè', 'Carta igienica', 'Bagnoschiuma monodose']: set_conta(n, 0)
+    w(300); pg.goto(page_url + '#oggi'); w(400)
+    sp = [x for x in pg.locator('.c-magazzino .todo').all_inner_texts() if 'stanno per finire' in x]
+    ok(len(sp) == 1 and '4 prodotti stanno per finire' in sp[0] and 'e altri' not in sp[0] and sp[0].count(',') == 2 and ' e ' in sp[0], 'oggi: con quattro prodotti si dicono tutti e quattro', sp)
+    set_conta('Spugne', 0); w(300); pg.goto(page_url + '#oggi'); w(400)
+    sp = [x for x in pg.locator('.c-magazzino .todo').all_inner_texts() if 'stanno per finire' in x]
+    ok(len(sp) == 1 and '5 prodotti stanno per finire' in sp[0] and sp[0].rstrip().endswith('e altri 2'), 'oggi: con cinque prodotti «e altri 2»', sp)
+    pg.goto(page_url + '#magazzino'); w(400)
+
+    # i numeri rossi della barra non lampeggiano a ogni ridisegno (per esempio a ogni spunta della lista della spesa)
+    pg.evaluate("document.querySelectorAll('#nav .cnt, #tabs .cnt').forEach(x => { x.__segnato = 1; })")
+    pg.click('.mg-sp >> nth=0 >> [data-act=mag-spunta]'); w(300); pg.evaluate("render()"); w(100)
+    ok(pg.evaluate("['#nav .cnt', '#tabs .cnt'].every(s => document.querySelectorAll(s).length > 0 && [...document.querySelectorAll(s)].every(x => x.__segnato === 1))"), 'barra: un ridisegno lascia stare i numeri rossi della colonna e della barra in basso, che non ricominciano la loro animazione')
+    pg.click('.mg-sp >> nth=0 >> [data-act=mag-spunta]'); w(300)
+    pg.goto(page_url + '#oggi'); w(500); pg.evaluate("render()"); w(60)
+    ok(pg.evaluate("document.querySelectorAll('#vista .conta').length > 0 && [...document.querySelectorAll('#vista .conta')].every(x => getComputedStyle(x).animationName === 'none')"), 'oggi: i numeri dei riquadri si animano entrando nella sezione, non a ogni ridisegno')
+    pg.goto(page_url + '#magazzino'); w(400)
+
+    # senza giorni fissi il foglio dell'ordine non parla di una «consegna dopo» che nessuno ha fissato
+    regole([]); w(300)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(400)
+    t1 = carta('#dlg .blocco >> nth=0')
+    ok('per una settimana di partenze, da ' + lunga(g(1)) + ' a ' + lunga(g(7)) in t1 and 'consegna dopo' not in t1, 'ordine su richiesta: il foglio dice che copre una settimana, non una consegna dopo', t1[:200])
+    pg.keyboard.press('Escape'); w(300)
+
+    # l'ordine già mandato per la prossima consegna non basta: «Prepara l'aggiunta», con il suo messaggio, e Oggi lo dice se va mandata oggi
+    regole([g(1).isoweekday()]); set_conta('Lenzuolo matrimoniale', 0); w(300)
+    pg.evaluate("salva('ordini', 'o-poco', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-lenzuolo-matrimoniale', nome: 'Lenzuolo matrimoniale', q: 1 }] })" % d(1)); w(400)
+    testo = carta('.mg-ordine')
+    ok("L'ordine per " + lunga(g(1)) + " è già partito, ma non basta" in testo and 'Da aggiungere per ' + lunga(g(1)) in testo and 'Da mandare entro oggi' in testo and pg.locator('.mg-ordine [data-act=mag-ordine][data-v=aggiunta]').count() == 1
+       and pg.locator('.mg-ordine .mg-agg .oggi').count() == 1 and pg.locator('.mg-ordine .mg-calmo:has-text("già partito")').count() == 0, 'aggiunta: il riquadro dice che l\'ordine già mandato non basta, che cosa aggiungere ed entro quando (senza la spunta verde «già partito»)', testo[:300])
+    pg.goto(page_url + '#oggi'); w(400)
+    ok(any(x.startswith("Aggiunta all'ordine della lavanderia da mandare entro oggi") and "l'ordine per " + lunga(g(1)) + ' non basta: 1 articolo da aggiungere' in x for x in [' '.join(y.split()) for y in pg.locator('.c-magazzino .todo').all_inner_texts()]),
+       'oggi: l\'aggiunta da mandare entro oggi compare nel riquadro Magazzino', pg.locator('.c-magazzino .todo').all_inner_texts())
+    pg.goto(page_url + '#magazzino'); w(400)
+    pg.click('.mg-ordine [data-act=mag-ordine][data-v=aggiunta]'); w(400)
+    m = pg.input_value('#mg-msg')
+    ok(pg.inner_text('#dlg-t') == "Aggiunta all'ordine" and pg.inner_text(SALVA) == 'Segna come aggiunta' and "all'ordine della biancheria per Residenza di prova da consegnare " + lunga(g(1)) + ' vi chiedo di aggiungere:' in m and 'x Lenzuolo matrimoniale' in m
+       and "oltre all'ordine già mandato" in carta('#dlg'), 'aggiunta: il foglio e il messaggio dicono che è un\'aggiunta all\'ordine già mandato', m)
+    pg.click(SALVA); w(450)
+    agg = [o for o in ordini() if o['consegna'] == d(1) and o['stato'] == 'inviato']
+    ok(not aperta() and len(agg) == 2 and 'Aggiunta segnata' in avviso() and 'Da aggiungere' not in carta('.mg-ordine') and "l'ordine è già partito" in carta('.mg-ordine'), 'aggiunta: segnata, il riquadro torna tranquillo per quella consegna', [righe_di(o) for o in agg])
+    pg.evaluate("Promise.all(Object.keys(S.d.ordini).map(id => elimina('ordini', id)))"); w(300)
+    # l'aggiunta è da mandare oggi solo nell'ultimo giorno utile: con la consegna fra tre giorni Oggi non la dice
+    regole([g(3).isoweekday()]); set_conta('Lenzuolo matrimoniale', 3); w(200)
+    pg.evaluate("salva('ordini', 'o-poco', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-lenzuolo-matrimoniale', nome: 'Lenzuolo matrimoniale', q: 1 }] })" % d(3)); w(400)
+    ok('Da aggiungere per ' + lunga(g(3)) in carta('.mg-ordine') and pg.locator('.mg-ordine .mg-agg .oggi').count() == 0 and 'ggiunt' not in pg.evaluate("magCardOggi()"),
+       'aggiunta: prima dell\'ultimo giorno utile non è urgente, né nel riquadro né in Oggi', carta('.mg-ordine .mg-agg'))
+    pg.evaluate("Promise.all(Object.keys(S.d.ordini).map(id => elimina('ordini', id)))"); w(300)
+    # senza giorni fissi l'aggiunta non parla di una «consegna dopo» che nessuno ha fissato; l'email ha un oggetto suo
+    regole([], contatto='lavanderia@example.com'); w(200)
+    pg.evaluate("salva('ordini', 'o-poco', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-lenzuolo-matrimoniale', nome: 'Lenzuolo matrimoniale', q: 1 }] })" % d(1)); w(400)
+    testo = carta('.mg-ordine')
+    ok('Da aggiungere per ' + lunga(g(1)) in testo and 'consegna dopo' not in testo and 'non basta per le partenze fino a' in testo, 'aggiunta senza giorni fissi: il riquadro parla delle partenze, non di una consegna dopo', testo[:300])
+    pg.click('.mg-ordine [data-act=mag-ordine][data-v=aggiunta]'); w(400)
+    href = pg.get_attribute('#mg-apri', 'href') or ''
+    oggetto = urllib.parse.unquote(href.split('subject=', 1)[1].split('&', 1)[0]) if 'subject=' in href else ''
+    ok('consegna dopo' not in carta('#dlg .blocco >> nth=0') and oggetto == "Aggiunta all'ordine della biancheria per " + lunga(g(1)) + ', Residenza di prova', 'aggiunta senza giorni fissi: il foglio non parla di una consegna dopo, e l\'email dice che è un\'aggiunta', [carta('#dlg .blocco >> nth=0')[:160], oggetto])
+    pg.keyboard.press('Escape'); w(300)
+    pg.evaluate("Promise.all(Object.keys(S.d.ordini).map(id => elimina('ordini', id)))"); w(300)
+    regole([g(1).isoweekday()]); set_conta('Lenzuolo matrimoniale', 0); w(300)
+
+    # «È arrivato» con biancheria mai contata: non promette che la scorta è salita, chiede di contare
+    pg.evaluate("salva('ordini', 'o-mai', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-copripiumino', nome: 'Copripiumino', q: 2 }] })" % d(0)); w(300)
+    pg.click('[data-act=mag-arrivato]'); w(400)
+    ok('Copripiumino qui non è mai stato contato' in carta('#dlg') and 'non serve contare di nuovo' not in carta('#dlg'), '«È arrivato»: per la biancheria mai contata il foglio dice di contarla, non che la scorta è salita', carta('#dlg')[-200:])
+    pg.click(SALVA); w(450)
+    ok('Ora conta Copripiumino' in avviso() and 'la scorta è salita' not in avviso(), '«È arrivato»: l\'avviso chiede di contare', avviso())
+    pg.evaluate("salva('ordini', 'o-misto', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-copripiumino', nome: 'Copripiumino', q: 2 }, { articoloId: 'consigliato-lenzuolo-matrimoniale', nome: 'Lenzuolo matrimoniale', q: 4 }] })" % d(0)); w(300)
+    pg.click('[data-act=mag-arrivato]'); w(400)
+    ok('tranne quelli di Copripiumino' in carta('#dlg'), '«È arrivato»: con articoli contati e no, dice quali pezzi non entrano nei conti', carta('#dlg')[-220:])
+    pg.fill('#mag-form .mg-qr:has-text("Copripiumino") input', '0'); w(100)
+    nota0 = carta('#mg-arr-nota')
+    pg.fill('#mag-form .mg-qr:has-text("Copripiumino") input', '2'); w(100)
+    ok('Copripiumino' not in nota0 and 'Da adesso questi pezzi contano' in nota0 and 'tranne quelli di Copripiumino' in carta('#mg-arr-nota'), '«È arrivato»: la nota in fondo segue i numeri scritti (una riga a zero non c\'entra più)', nota0)
+    pg.click(SALVA); w(450)
+    ok('la scorta è salita' in avviso() and 'Conta anche Copripiumino' in avviso(), '«È arrivato»: la scorta sale, e l\'avviso ricorda di contare quello mai contato', avviso())
+    # un ordine atteso oggi non è in ritardo, né in Oggi né in «In arrivo»
+    pg.evaluate("salva('ordini', 'o-oggi', { tipo: 'prodotti', strutturaId: 'pal', creato: new Date().toISOString(), consegna: G.todayStr(), stato: 'inviato', righe: [{ articoloId: 'consigliato-spugne', nome: 'Spugne', q: 3 }] })"); w(300)
+    ok('Arrivano oggi' in carta('.mg-arrivo') and pg.locator('.mg-arrivo .pill').count() == 0, 'in arrivo: un ordine atteso oggi non è «In ritardo»', carta('.mg-arrivo'))
+    pg.goto(page_url + '#oggi'); w(400)
+    ok('ritardo' not in testo_di('.c-magazzino'), 'oggi: un ordine atteso oggi non è un ordine in ritardo', testo_di('.c-magazzino')[:200])
+    # una proposta fatta solo di biancheria mai contata, o vuota, non è «da mandare entro oggi»
+    r = pg.evaluate("[magOrdineOggi({ oggi: G.todayStr() }, { righe: [{ daContare: true }], suRichiesta: false, entro: G.todayStr() }), magOrdineOggi({ oggi: G.todayStr() }, { righe: [], suRichiesta: false, entro: G.todayStr() }), magOrdineOggi({ oggi: G.todayStr() }, { righe: [{ daContare: false }], suRichiesta: false, entro: G.todayStr() })]")
+    ok(r == [False, False, True], 'oggi: si avvisa solo per un ordine con biancheria contata, l\'ultimo giorno utile', r)
+    pg.goto(page_url + '#magazzino'); w(400)
+    pg.evaluate("Promise.all(Object.keys(S.d.ordini).map(id => elimina('ordini', id)))"); w(300)
+
+    # dove si usa un articolo, e una scorta minima diversa per struttura
+    pg.click('.mg-riga:has-text("Tappetino bagno") .mg-nome'); w(400)
+    ok(pg.locator('#mg-u-pal').is_checked() and pg.locator('#mg-u-fon').is_checked() and pg.input_value('#mg-m-pal') == '' and pg.get_attribute('#mg-m-pal', 'placeholder') == '0', 'articolo: con due strutture si sceglie dove si usa, e la scorta minima di ognuna parte vuota (vale quella dell\'articolo)')
+    pg.uncheck('#mg-u-pal'); pg.uncheck('#mg-u-fon'); pg.click(SALVA); w(250)
+    ok(aperta() and 'almeno una struttura' in pg.inner_text('#mg-e-dove'), 'articolo: non si può togliere da tutte le strutture (per quello c\'è «Questo articolo si usa»)', pg.inner_text('#mg-e-dove'))
+    pg.check('#mg-u-pal'); pg.fill('#mg-m-pal', '3'); pg.click(SALVA); w(450)
+    tap = art('Tappetino bagno')
+    ok(not aperta() and tap.get('strutture') == {'fon': False} and tap.get('minimi') == {'pal': 3} and tap['minimo'] == 0, 'articolo: salvati dove non si usa e la scorta minima della struttura', tap)
+    pr = pg.evaluate("['pal', 'fon'].map(s => G.magazzino.ordineBiancheria(arr('articoli'), s, G.todayStr(), magRegole(), magDati()).righe.some(r => r.articoloId === 'consigliato-tappetino-bagno'))")
+    ok(pr == [True, False], 'ordine: il tappetino si propone solo dove si usa', pr)
+    pg.click('#vista .chip[data-v=fon]'); w(300)
+    ok('Non si usa qui' in riga('Tappetino bagno') and pg.locator('.mg-riga:has-text("Tappetino bagno") [data-act=mag-conta]').count() == 0 and 'Tappetino' not in carta('.mg-ordine'), 'seconda struttura: il tappetino c\'è ma «Non si usa qui», senza «Conta» e fuori dall\'ordine', riga('Tappetino bagno'))
+    pg.goto(page_url + '#pulizie'); w(400)
+    ok('tappetin' not in ' '.join(pg.inner_text('.riga:has-text("PROVA Quattro") .mg-porta').split()) and 'tappetino bagno' in ' '.join(pg.inner_text('.riga:has-text("PROVA Uno") .mg-porta').split()), 'pulizie: in «Da portare» il tappetino c\'è solo dove si usa')
+    pg.goto(page_url + '#magazzino'); w(400); pg.click('#vista .chip[data-v=pal]'); w(300)
+    # riaperto, «Dove si usa» mostra quello che è salvato; togliere anche l'ultima struttura non si può
+    pg.click('.mg-riga:has-text("Tappetino bagno") .mg-nome'); w(400)
+    ok(pg.locator('#mg-u-pal').is_checked() and not pg.locator('#mg-u-fon').is_checked() and pg.input_value('#mg-m-pal') == '3', 'articolo riaperto: «Dove si usa» e la scorta minima della struttura sono quelli salvati')
+    pg.uncheck('#mg-u-pal'); pg.click(SALVA); w(250)
+    ok(aperta() and 'almeno una struttura' in leggi(pg, '#mg-e-dove') and pg.evaluate("document.activeElement.id") == 'mg-u-pal' and (art('Tappetino bagno').get('strutture') or {}) == {'fon': False},
+       'articolo riaperto: togliendo anche l\'ultima struttura non si salva, e il cursore va sulla prima casella', [leggi(pg, '#mg-e-dove'), pg.evaluate("document.activeElement.id")])
+    pg.check('#mg-u-pal')
+    # nel frattempo, altrove, cambia la scorta minima dell'altra struttura: salvando qui si scrive solo quella cambiata qui
+    pg.evaluate("S.d.articoli['consigliato-tappetino-bagno'] = { ...S.d.articoli['consigliato-tappetino-bagno'], minimi: { pal: 3, fon: 7 } }")
+    pg.fill('#mg-m-pal', '4'); pg.click(SALVA); w(450)
+    tap = art('Tappetino bagno')
+    ok(not aperta() and tap.get('minimi') == {'pal': 4, 'fon': 7} and tap.get('strutture') == {'fon': False}, 'articolo: le scorte minime per struttura si uniscono voce per voce, quella cambiata altrove resta', tap)
+    # un articolo nuovo: Invio su una casella non salva; il cursore va sul primo errore della pagina; le scelte per struttura si salvano
+    pg.click('.mg-fondo [data-act=mag-nuovo]'); w(350)
+    pg.keyboard.type('PROVA Strofinaccio')
+    pg.click('#mg-u-pal'); pg.keyboard.press('Enter'); w(250)
+    ok(aperta() and art('PROVA Strofinaccio') is None and pg.evaluate("document.activeElement.id") == 'mg-m-pal', 'articolo nuovo: Invio su una casella di «Dove si usa» passa al campo dopo, senza salvare', pg.evaluate("document.activeElement.id"))
+    if not aperta():   # salvato per sbaglio (il controllo qui sopra è già fallito): lo si toglie e si riapre, così le prove dopo continuano
+        pg.evaluate("elimina('articoli', Object.keys(S.d.articoli).find(k => S.d.articoli[k].nome === 'PROVA Strofinaccio'))"); w(300)
+        pg.click('.mg-fondo [data-act=mag-nuovo]'); w(350); pg.keyboard.type('PROVA Strofinaccio'); pg.uncheck('#mg-u-pal')
+    pg.fill('#mg-nome', ''); pg.fill('#mg-m-fon', 'abc'); pg.click(SALVA); w(250)
+    ok(aperta() and pg.evaluate("document.activeElement.id") == 'mg-nome' and 'Scrivi il nome' in leggi(pg, '#mg-e-nome') and 'Scrivi un numero, oppure lascia vuoto' in leggi(pg, '#mg-e-m-fon'),
+       'articolo: con più errori il cursore va sul primo della pagina (il nome), e una scorta minima di struttura scritta a lettere lo dice', [pg.evaluate("document.activeElement.id"), leggi(pg, '#mg-e-m-fon')])
+    pg.fill('#mg-nome', 'PROVA Strofinaccio'); pg.fill('#mg-m-fon', '2'); pg.uncheck('#mg-u-fon'); pg.click(SALVA); w(250)
+    ok(aperta() and leggi(pg, '#mg-e-dove') == 'Scegli almeno una struttura.' and pg.evaluate("document.activeElement.id") == 'mg-u-pal', 'articolo nuovo: l\'errore «Dove si usa» non parla di una casella che nel foglio non c\'è', leggi(pg, '#mg-e-dove'))
+    pg.check('#mg-u-fon'); pg.click(SALVA); w(450)
+    st = art('PROVA Strofinaccio') or {}
+    ok(not aperta() and st.get('strutture') == {'pal': False} and st.get('minimi') == {'fon': 2}, 'articolo nuovo: dove non si usa e la scorta minima di una struttura si salvano', st)
+    # numeri scritti male: a lettere, con il punto delle migliaia
+    pg.click('.mg-riga:has-text("Federa") .mg-nome'); w(350)
+    pg.fill('#mg-minimo', '5 pezzi'); pg.fill('#mg-m-fon', 'tre'); pg.click(SALVA); w(250)
+    ok(aperta() and leggi(pg, '#mg-e-minimo') == 'Scrivi un numero: va bene anche zero.' and 'Scrivi un numero' in leggi(pg, '#mg-e-m-fon') and 'pezzi' not in (pg.get_attribute('#mg-m-pal', 'placeholder') or ''),
+       'articolo: una scorta minima scritta a lettere chiede un numero (non dice «sotto zero»), e il suggerimento resta un numero', [leggi(pg, '#mg-e-minimo'), pg.get_attribute('#mg-m-pal', 'placeholder')])
+    pg.fill('#mg-minimo', '1.200'); pg.fill('#mg-m-fon', ''); pg.click(SALVA); w(250)
+    ok(aperta() and 'senza il punto delle migliaia' in leggi(pg, '#mg-e-minimo'), 'articolo: «1.200» con il punto delle migliaia non diventa 1,2', leggi(pg, '#mg-e-minimo'))
+    pg.keyboard.press('Escape'); w(300)
+    conta('Cialde caffè'); w(350)
+    for scritto, atteso in (('1.200', 'senza il punto delle migliaia'), ('1e3', 'Scrivi quanti ce ne sono'), ('1 000', 'Scrivi quanti ce ne sono')):
+        pg.fill('#mg-v', scritto); pg.click(SALVA); w(250)
+        ok(aperta() and atteso in leggi(pg, '#mg-e-v') and art('Cialde caffè')['scorte']['pal']['q'] == 0, 'conteggio: «%s» non si salva come un numero sbagliato, lo si dice' % scritto, leggi(pg, '#mg-e-v'))
+    pg.keyboard.press('Escape'); w(300)
+    # una struttura sola: la scorta minima che si vede è quella della struttura, e si cambia solo quella; un articolo che lì non si usava si può rimettere
+    pg.evaluate("Promise.all([salva('unita', 'f1', { ...S.d.unita.f1, attiva: false }), salva('articoli', 'consigliato-federa', { ...S.d.articoli['consigliato-federa'], strutture: { pal: false } })])"); w(400)
+    pg.goto(page_url + '#magazzino'); w(400)
+    ok(pg.locator('#vista .chips').count() == 0 and 'Non si usa qui' in riga('Federa'), 'una struttura sola: niente scelta della struttura, e l\'articolo segnato altrove dice «Non si usa qui»', riga('Federa'))
+    pg.click('.mg-riga:has-text("Tappetino bagno") .mg-nome'); w(350)
+    ok(pg.locator('#mg-u-pal').count() == 0 and pg.input_value('#mg-minimo') == '4', 'una struttura sola: il campo della scorta minima mostra quella della struttura', pg.input_value('#mg-minimo'))
+    pg.fill('#mg-minimo', '5'); pg.click(SALVA); w(450)
+    tap = art('Tappetino bagno')
+    ok(not aperta() and tap.get('minimi') == {'pal': 5, 'fon': 7} and tap['minimo'] == 0, 'una struttura sola: si cambia la scorta minima della struttura, non quella dell\'articolo (che vale per le altre)', tap)
+    pg.click('.mg-riga:has-text("Federa") .mg-nome'); w(350)
+    ok(pg.locator('#mg-u-pal').count() == 1 and not pg.locator('#mg-u-pal').is_checked(), 'una struttura sola: per un articolo che lì risulta non usato c\'è la casella per rimetterlo')
+    if pg.locator('#mg-u-pal').count(): pg.check('#mg-u-pal')   # se manca, il controllo qui sopra è già fallito: le prove dopo continuano
+    pg.click(SALVA); w(450)
+    ok(not aperta() and (art('Federa').get('strutture') or {}).get('pal') is not False and 'Non si usa qui' not in riga('Federa'), 'una struttura sola: rimesso, l\'articolo torna in uso lì', art('Federa').get('strutture'))
+    pg.evaluate("salva('unita', 'f1', { ...S.d.unita.f1, attiva: true })"); w(300)
+    # la lista della spesa guarda più di trenta giorni: la pillola dice lo stesso giorno della lista, non «Sotto la scorta minima»
+    regole([g(1).isoweekday()], spesa=60)
+    pg.evaluate("Promise.all([salva('articoli', 'x-lontano', { nome: 'PROVA Sapone lontano', tipo: 'prodotto', ordine: 50, attivo: true, quanto: 1, per: 'cambio', minimo: 5, confezione: 1, scorte: { fon: { q: 6, quando: G.todayStr() } } }),"
+                " salva('prenotazioni', 'x-lontana', { unitaId: 'f1', arrivo: '%s', partenza: '%s', referente: 'PROVA Lontana', adulti: 2, bambini: 0, canale: 'diretto', totale: 100, stato: 'confermata', pagato: false, ospiti: [] })])" % (d(40), d(42))); w(400)
+    pg.goto(page_url + '#magazzino'); w(300); pg.click('#vista .chip[data-v=fon]'); w(300)
+    ok('Scorta bassa tra 42 giorni' in riga('PROVA Sapone lontano') and 'Sotto la scorta minima' not in riga('PROVA Sapone lontano') and 'Scorta bassa tra 42 giorni' in carta('.mg-spesa .mg-sp:has-text("PROVA Sapone lontano")'),
+       'elenco: un prodotto che scende sotto la scorta minima fra più di trenta giorni lo dice come la lista della spesa', riga('PROVA Sapone lontano'))
+    pg.evaluate("Promise.all([elimina('articoli', 'x-lontano'), elimina('prenotazioni', 'x-lontana')])"); regole([g(1).isoweekday()]); w(300)
+    pg.click('#vista .chip[data-v=pal]'); w(300)
+    # biancheria che finisce prima della prossima consegna: lo si dice (con che cosa fare quando arriva una consegna in più) e non si dice che c'è abbastanza
+    regole([g(3).isoweekday()])
+    for n in ['Lenzuolo matrimoniale', 'Federa', 'Copripiumino', 'Telo doccia', 'Asciugamano viso', 'Asciugamano ospite', 'Tappetino bagno']: set_conta(n, 50)
+    set_conta('Lenzuolo matrimoniale', 1)
+    pg.evaluate("salva('ordini', 'o-tanto', { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: '%s', stato: 'inviato', righe: [{ articoloId: 'consigliato-lenzuolo-matrimoniale', nome: 'Lenzuolo matrimoniale', q: 40 }] })" % d(3)); w(400)
+    testo_o = carta('.mg-ordine')
+    ok('Lenzuolo matrimoniale finisce' in testo_o and 'Nessun ordine nuovo arriva in tempo' in testo_o and 'Quando arriva, conta la biancheria' in testo_o and "c'è abbastanza" not in testo_o and 'Da aggiungere' not in testo_o,
+       'prima della consegna: lo si dice, con che cosa fare se arriva una consegna in più, e non si dice che c\'è abbastanza', testo_o[:400])
+    pg.close()
+
+    # la virgola nei numeri non dipende dalla lingua del browser: con un browser in inglese «1,5» resta 1,5 (con un campo "number" diventava 15)
+    b_en = apri_browser(p, 'en-US')
+    pg = nuova_pagina(b_en, E, 390, 844, prima=(LOCALE, DATI))
+    w = lambda ms=250: pg.wait_for_timeout(ms)
+    pg.goto(page_url + '#magazzino'); w(500)
+    pg.click('[data-act=mag-consigliati]'); w(500)
+    conta('Sapone mani'); w(350)
+    pg.click('#mg-v'); pg.keyboard.type('1,5'); w(100)
+    ok(pg.input_value('#mg-v') == '1,5', 'browser in inglese: nel campo resta «1,5»', pg.input_value('#mg-v'))
+    pg.click(SALVA); w(450)
+    ok(art('Sapone mani')['scorte']['pal']['q'] == 1.5 and 'Sapone mani, 1,5' in avviso(), 'browser in inglese: «1,5» si salva 1,5, non 15', art('Sapone mani')['scorte'])
+    pg.click('.mg-riga:has-text("Detersivo lavatrice") .mg-nome'); w(350)
+    pg.fill('#mg-quanto', ''); pg.click('#mg-quanto'); pg.keyboard.type('0,05'); pg.click(SALVA); w(450)
+    ok(art('Detersivo lavatrice')['quanto'] == 0.05, 'browser in inglese: «0,05» si salva 0,05, non 5', art('Detersivo lavatrice')['quanto'])
+    conta('Sapone mani'); w(350)
+    pg.click('[data-act=mag-piu]'); w(100)
+    ok(pg.input_value('#mg-v') == '2,5', 'meno e più scrivono il numero con la virgola', pg.input_value('#mg-v'))
+    pg.close(); b_en.close()
 
     # il magazzino sul telefono: ci si arriva da "Altro"
     pg = nuova_pagina(b, E, 390, 844, prima=(LOCALE, DATI))

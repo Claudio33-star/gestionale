@@ -748,7 +748,9 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
 .chip,.seg button,.tabs a{transition:transform .1s,background .15s,border-color .15s,color .15s}
 .wg{transition:box-shadow .16s,transform .16s}
 @media (hover:hover){.wg:hover{box-shadow:var(--ombra-2);transform:translateY(-2px)}}
-.cnt,.conta{animation:compare .3s ease-out}
+/* I numeri si mettono a fuoco quando compaiono: quelli della barra solo quando cambiano (render non riscrive la barra se è uguale),
+   quelli dei riquadri solo entrando nella sezione. Un ridisegno per una spunta o per un aggiornamento dal vivo non li fa lampeggiare. */
+.cnt,#vista.entra .conta{animation:compare .3s ease-out}
 /* L'avviso breve arriva con un piccolo rimbalzo */
 #toast{transition:opacity .22s,transform .34s cubic-bezier(.3,1.4,.5,1)}
 #toast:not(.on){transform:translateY(14px) scale(.96)}
@@ -865,6 +867,15 @@ dialog#dlg[open]:not(.esce) .dlg-b>*:nth-child(n+4){animation-delay:.09s}
 @container (max-width:560px){.mg-ord{grid-template-columns:minmax(0,1fr)}.mg-ord-az{justify-content:space-between}}
 /* Fogli con una riga per articolo (l'ordine, un arrivo): il nome a sinistra, meno numero e più a destra, in piccolo */
 .mg-qta{display:flex;flex-direction:column}
+/* Dove si usa un articolo: una riga per struttura, con la spunta e la scorta minima di lì */
+.mg-dove{display:flex;flex-direction:column}
+.mg-dove-r{display:grid;grid-template-columns:minmax(0,1fr) 150px;align-items:center;gap:6px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.mg-dove-r:first-child{border-top:0;padding-top:2px}
+.mg-dove-r .check{min-width:0;overflow-wrap:anywhere}
+.mg-dove-r .f{margin:0}
+.mg-dove-r .f label{font-size:12px}
+@media (max-width:640px){.mg-dove-r{grid-template-columns:minmax(0,1fr) 120px}}
+.mg-agg{border-bottom:1px solid var(--line)}
 .mg-qr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
 .mg-qr:first-child{border-top:0;padding-top:0}
 .mg-qr:last-child{padding-bottom:2px}

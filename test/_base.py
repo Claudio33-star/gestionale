@@ -1,5 +1,5 @@
 """Attrezzi comuni alle prove che aprono l'app in un browser vero (Playwright)."""
-import datetime, functools, http.server, json, os, pathlib, shutil, socketserver, sys, threading
+import datetime, functools, http.server, json, os, pathlib, shutil, socketserver, sys, threading, time
 
 RADICE = pathlib.Path(__file__).resolve().parent.parent
 DOCS = RADICE / 'docs'
@@ -26,13 +26,18 @@ def servi(cartella=DOCS):
     return 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
 
 
-def apri_browser(p):
-    """Avvia il browser: quello indicato in CHROME, poi Chrome o Chromium di sistema, infine quello di Playwright."""
+def apri_browser(p, lingua=None):
+    """Avvia il browser: quello indicato in CHROME, poi Chrome o Chromium di sistema, infine quello di Playwright.
+
+    "lingua" (per esempio 'en-US') avvia il browser in un'altra lingua: serve a provare che quello che si scrive non dipende da lei."""
+    extra = {'args': ['--no-sandbox'] + (['--lang=' + lingua] if lingua else [])}
+    if lingua:
+        extra['env'] = dict(os.environ, LANG=lingua.replace('-', '_') + '.UTF-8', LANGUAGE=lingua.replace('-', '_'))
     candidati = [os.environ.get('CHROME'), '/usr/bin/google-chrome', shutil.which('google-chrome'), shutil.which('chromium'), shutil.which('chromium-browser')]
     for c in candidati:
         if c and os.path.exists(c):
-            return p.chromium.launch(executable_path=c, args=['--no-sandbox'])
-    return p.chromium.launch(args=['--no-sandbox'])
+            return p.chromium.launch(executable_path=c, **extra)
+    return p.chromium.launch(**extra)
 
 
 def nuova_pagina(browser, esito, larghezza=1360, altezza=900, prima=()):
@@ -46,6 +51,28 @@ def nuova_pagina(browser, esito, larghezza=1360, altezza=900, prima=()):
     for script in prima:
         pagina.add_init_script(script)
     return pagina
+
+
+def testo(pagina, sel):
+    """Il testo di un elemento, oppure '' se non c'è. Serve dentro i controlli: un elemento che manca (per esempio il messaggio
+    di errore di una finestra già chiusa) fa fallire quel controllo, non fermare per 30 secondi tutte le prove che vengono dopo."""
+    try:
+        return pagina.locator(sel).first.inner_text(timeout=500)
+    except Exception:
+        return ''
+
+
+def aspetta(pagina, condizione, ms=2000):
+    """Aspetta che una condizione (JavaScript) diventi vera, al massimo ms millisecondi: vero se lo è diventata.
+    Meglio di un'attesa fissa quando c'è un movimento di mezzo (la finestra che esce dura 170 ms più l'evento di chiusura).
+    Si chiede alla pagina ogni 30 ms: wait_for_function non si può usare, perché le regole di sicurezza della pagina (CSP) vietano eval."""
+    fine = time.monotonic() + ms / 1000
+    while True:
+        if pagina.evaluate(condizione):
+            return True
+        if time.monotonic() > fine:
+            return False
+        pagina.wait_for_timeout(30)
 
 
 class Esito:
@@ -81,7 +108,7 @@ FINTO_SUPABASE = """
   const ascolti = [], auth = [];
   const guasto = () => window.__guasto || localStorage.getItem('finto-guasto') === '1';
   const dopo = v => new Promise(r => setTimeout(() => r(v), 25));
-  const q = (tab) => { const f = []; let op = 'select', riga = null, da = 0, a = 1e9;
+  const q = (tab) => { const f = []; let op = 'select', riga = null, opzioni = {}, da = 0, a = 1e9;
     const esegui = () => { M = leggi(); M.chiamate.push(tab + ':' + op); scrivi();
       if (!M.sessione) return { data: null, error: { code: '42501', message: 'permission denied for table docs' } };
       const membro = M.membri.includes(M.sessione.user.email);
@@ -89,12 +116,14 @@ FINTO_SUPABASE = """
       if (!membro) return op === 'select' ? { data: [], error: null, count: 0 } : { error: { code: '42501', message: 'row-level security' } };
       if (guasto()) return op === 'select' ? { data: null, error: { message: 'rete' } } : { error: { message: 'rete' } };
       if (op === 'select') { const tutte = M.docs.filter(r => f.every(x => x(r))).sort((x, y) => (x.coll + '|' + x.id < y.coll + '|' + y.id ? -1 : 1)); return { data: tutte.slice(da, Math.min(a + 1, da + 3)).map(r => JSON.parse(JSON.stringify(r))), error: null, count: tutte.length }; }
-      if (op === 'upsert') { M.docs = M.docs.filter(r => !(r.coll === riga.coll && r.id === riga.id)).concat([JSON.parse(JSON.stringify(riga))]); scrivi(); return { error: null }; }
+      /* Come il database vero: più righe in una scrittura sola; con ignoreDuplicates quelle che ci sono già restano come sono. */
+      if (op === 'upsert') { for (const x of (Array.isArray(riga) ? riga : [riga])) { if (opzioni.ignoreDuplicates && M.docs.some(r => r.coll === x.coll && r.id === x.id)) continue; M.docs = M.docs.filter(r => !(r.coll === x.coll && r.id === x.id)).concat([JSON.parse(JSON.stringify(x))]); } M.scritture = (M.scritture || 0) + 1; scrivi(); return { error: null }; }
       if (op === 'delete') { M.docs = M.docs.filter(r => !f.every(x => x(r))); scrivi(); return { error: null }; }
       if (op === 'update') { const toccate = M.docs.filter(r => f.every(x => x(r))); for (const r of toccate) Object.assign(r, JSON.parse(JSON.stringify(riga))); scrivi(); return { data: toccate.map(r => ({ id: r.id })), error: null }; }
     };
     const o = { select: () => o, limit: () => o, order: () => o, range: (x, y) => { da = x; a = y; return o; }, neq: (c, v) => { f.push(r => r[c] !== v); return o; }, eq: (c, v) => { f.push(r => (c.startsWith('data->>') ? String((r.data || {})[c.slice(7)]) : r[c]) === v); return o; },
-      upsert: r => { op = 'upsert'; riga = r; return o; }, update: r => { op = 'update'; riga = r; return o; }, delete: () => { op = 'delete'; return o; }, then: (ok, ko) => dopo(null).then(() => esegui()).then(ok, ko) };
+      upsert: (r, opz) => { op = 'upsert'; riga = r; opzioni = opz || {}; return o; }, update: r => { op = 'update'; riga = r; return o; }, delete: () => { op = 'delete'; return o; }, then: (ok, ko) => new Promise(r => setTimeout(r, op === 'select' ? window.__lentoLeggi || 25 : window.__lentoScrivi || 25)).then(() => esegui()).then(ok, ko) };
+    /* Rete lenta: window.__lentoScrivi rallenta le scritture (così una lettura partita dopo una scrittura arriva prima), window.__lentoLeggi le letture. */
     return o; };
   const cli = {
     auth: {
