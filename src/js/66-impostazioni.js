@@ -5,6 +5,7 @@ function vImpostazioni() {
     h: `${syncHtml()}
   ${alloggiatiHtml()}
   ${assistenteHtml()}
+  ${postaHtml()}
   ${card({ ico: 'casa', t: 'Strutture', s: 'Ogni struttura ha la sua tassa di soggiorno', flush: true, h: `<div class="scroll-x"><table class="tbl"><thead><tr><th>Nome</th><th class="r">Tassa di soggiorno, € a persona a notte</th><th></th></tr></thead><tbody>
     ${strutture.map(s => `<tr><td><input class="largo" aria-label="Nome struttura" data-edit="strutture:${esc(s.id)}:nome" value="${esc(s.nome)}"></td><td class="r stretta"><input type="number" min="0" step="0.1" inputmode="decimal" aria-label="Tassa di soggiorno ${esc(s.nome)}" data-edit="strutture:${esc(s.id)}:tassa" data-type="num" value="${Number(s.tassa) || ''}" placeholder="0"></td>
       <td class="r">${unita.some(u => u.strutturaId === s.id) ? '<span class="muted small">ha unità</span>' : `<button class="btn sm danger" data-act="elimina" data-coll="strutture" data-id="${esc(s.id)}">Elimina</button>`}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna struttura.</td></tr>'}</tbody></table></div>

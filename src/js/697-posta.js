@@ -1,0 +1,182 @@
+/* ----- Email per gli ordini -----
+   Con un tocco, dal foglio dell'ordine alla lavanderia, l'ordine parte da solo per email: lo manda la funzione del server "posta", con il
+   servizio Resend e la chiave che il proprietario scrive qui (finisce cifrata nel deposito del database e da questa pagina non si può più
+   rileggere). L'email parte da un indirizzo del suo dominio (mittente), va all'email della lavanderia scritta nel Magazzino, e le risposte
+   e una copia di ogni ordine arrivano all'indirizzo che sceglie lui (risposte). Le impostazioni si leggono con G.magazzino.posta, la stessa
+   regola che usa la funzione del server. Senza chiave, o con un'impostazione che manca, il foglio dell'ordine resta com'era: copia, WhatsApp,
+   posta, «Segna come ordinato». */
+let postaLetturaIl = 0;   /* quando è stato chiesto l'ultima volta al database se la chiave c'è */
+const postaAzzera = () => { postaLetturaIl = 0; S.posta = { collegato: false, salvato: '', letto: false, fallita: false, manca: false }; ui.posta = { chiave: '', inCorso: '', esito: null }; };
+postaAzzera();
+const postaRegole = () => G.magazzino.posta(S.d.impostazioni.posta, S.d.impostazioni.magazzino);
+/* Si può mandare con un tocco: c'è l'accesso, la chiave c'è e le impostazioni sono complete. */
+const postaPronta = () => S.mode === 'cloud' && S.posta.collegato && !postaRegole().manca;
+/* Chiede al database se la chiave c'è (mai la chiave). Come per l'assistente: entrando nelle Impostazioni o nel Magazzino e tornando sull'app,
+   perché può essere stata scritta o tolta da un altro dispositivo; non più di una volta ogni venti secondi, se non è chiesto apposta. */
+async function leggiPosta(subito) {
+  if (S.mode !== 'cloud') return;
+  if (!subito && Date.now() - postaLetturaIl < 20000) return;
+  postaLetturaIl = Date.now();
+  try {
+    const { data, error } = await sb.rpc('posta_stato');
+    if (!error && data && typeof data === 'object') S.posta = { collegato: data.collegato === true, salvato: data.salvato || '', letto: true, fallita: false, manca: false };
+    /* PGRST202: il database non conosce ancora la funzione, cioè la parte che sta sul server non è stata attivata. */
+    else if (error && error.code === 'PGRST202') S.posta = { collegato: false, salvato: '', letto: true, fallita: false, manca: true };
+    else S.posta = { ...S.posta, fallita: true };
+  } catch (e) { S.posta = { ...S.posta, fallita: true }; }
+  chiediRender();
+  /* Un foglio dell'ordine aperto cambia pulsanti se la chiave è arrivata o sparita: lo si ridisegna, senza perdere quello che c'è scritto. */
+  const f = ui.mag.foglio;
+  if (f && f.tipo === 'ordine' && !f.invio && !f.inCorso && $('#dlg').open && f.pronta !== postaPronta()) magRidisegnaFoglio();
+}
+/* Chiama la funzione del server. Risponde sempre con un oggetto che ha ok vero o falso. */
+async function chiamaPosta(corpo) {
+  try {
+    const { data, error } = await sb.functions.invoke('posta', { body: corpo, region: 'eu-central-1' });
+    if (!error) return data && typeof data === 'object' ? data : { ok: false, motivo: 'server' };
+    try { const j = await error.context.json(); if (j && typeof j === 'object') return { motivo: 'server', ...j, ok: false }; } catch (e) { /* risposta non leggibile */ }
+  } catch (e) { /* rete assente */ }
+  return { ok: false, motivo: 'server' };
+}
+/* Gli esiti dopo i quali di sicuro non è partito niente: si può cambiare l'ordine e riprovare. Con tutti gli altri l'email potrebbe essere
+   partita (il servizio o la rete non hanno dato una risposta certa): si riprova con lo stesso ordine, e se era già partita non ne parte un'altra. */
+const POSTA_CERTI = ['impostazioni', 'non-collegato', 'chiave', 'dominio', 'quota', 'limite', 'rifiutata', 'struttura', 'troppe', 'non-autorizzato', 'richiesta'];
+const postaIncerto = r => !r.ok && (r.daVerificare === true || !POSTA_CERTI.includes(r.motivo));
+/* Quello che risponde la funzione, in parole semplici. */
+function testoPosta(r) {
+  switch (r && r.motivo) {
+    case 'impostazioni': return r.manca === 'lavanderia' ? 'Manca l\'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole».'
+      : r.manca === 'risposte' ? 'Manca l\'indirizzo a cui arrivano le risposte: scrivilo nelle Impostazioni, riquadro «Email per gli ordini».'
+      : 'Manca l\'indirizzo da cui partono gli ordini: scrivilo nelle Impostazioni, riquadro «Email per gli ordini».';
+    case 'non-collegato': return 'Manca la chiave del servizio: scrivila nelle Impostazioni, riquadro «Email per gli ordini».';
+    case 'chiave': return 'Il servizio non riconosce la chiave. Controlla di averla copiata tutta e che abbia il permesso di mandare email; se serve, creane una nuova su resend.com e riscrivila.';
+    case 'dominio': return 'Il servizio non manda da questo indirizzo: il dominio non è ancora verificato su Resend, oppure l\'indirizzo da cui partono gli ordini non è di quel dominio. Controlla su resend.com, alla voce «Domains».';
+    case 'quota': return 'Sono finite le email che il piano gratuito di Resend permette per oggi (o per questo mese). Per adesso manda l\'ordine con «Copia il messaggio».';
+    case 'limite': return 'Il servizio ha ricevuto troppe richieste tutte insieme. Riprova tra un minuto.';
+    case 'rifiutata': return 'Il servizio ha rifiutato l\'email. Controlla gli indirizzi: quello da cui partono gli ordini, quello delle risposte e l\'email della lavanderia.';
+    case 'struttura': return 'Non trovo più questa struttura.';
+    case 'troppe': return 'Troppi invii in poco tempo: aspetta un po\' e riprova.';
+    case 'non-autorizzato': return 'L\'accesso al gestionale è scaduto: esci e rientra.';
+    case 'richiesta': return 'Qualcosa nell\'ordine non va: chiudi il foglio, riaprilo e riprova.';
+    case 'doppio': return 'Con questo ordine era già partita un\'email con quantità diverse. Guarda la copia nella tua posta prima di mandarne un altro.';
+    case 'in-corso': return 'L\'invio di questo ordine è ancora in corso. Aspetta un minuto e premi di nuovo: non parte una seconda email.';
+    default: return 'Il servizio non ha dato una risposta certa, quindi non so se l\'email è partita. Premi di nuovo: se era già partita, non ne parte una seconda. Oppure guarda se ti è arrivata la copia.';
+  }
+}
+
+/* ===== Impostazioni: collegare l'email per gli ordini ===== */
+function postaHtml() {
+  const testa = { ico: 'invia', col: 'ottanio', t: 'Email per gli ordini', s: 'L\'ordine della biancheria parte con un tocco, dal foglio dell\'ordine' };
+  if (S.mode !== 'cloud') return `<div id="posta">${card({ ...testa, h: '<p class="muted small">L\'email per gli ordini si imposta dopo l\'accesso.</p>' })}</div>`;
+  if (S.posta.manca) return `<div id="posta">${card({ ...testa, az: pill('Ultimo passo da fare', 'warn'),
+    h: `<p class="small">Con l'email collegata, l'ordine alla lavanderia parte da solo con un tocco: le risposte e una copia arrivano a te.</p>
+      <div class="avviso info">${icona('allerta')}<span><b>È pronta, ma manca l'ultimo passo sul server.</b> Per farlo serve un tuo sì mentre sei collegato: apri la chat con Claude e scrivi «attiva l'email per gli ordini». Poi qui compare il campo per la chiave.</span></div>
+      <p class="muted small">Fino ad allora l'ordine si manda come adesso: con «Copia il messaggio», WhatsApp o la tua posta.</p>` })}</div>`;
+  const reg = postaRegole(), p = S.d.impostazioni.posta || {}, inCorso = ui.posta.inCorso, es = ui.posta.esito, ignoto = !S.posta.letto;
+  const stato = ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : pill('Un attimo…')) : !S.posta.collegato ? pill('Da collegare', 'warn') : reg.manca ? pill('Da completare', 'warn') : pill('Pronta', 'ok');
+  /* Un indirizzo scritto ma che non va bene: si tiene quello che è stato scritto e lo si dice sotto il campo. */
+  const storto = k => k !== 'nome' && String(p[k] || '').trim() && !G.magazzino.email(p[k]) ? `<p class="mg-err">Questo indirizzo non va bene: scrivilo intero, senza spazi e senza nome (per esempio ordini@nomedellestrutture.it).</p>` : '';
+  const campo = (k, etichetta, segnaposto, tipo) => `<div class="f"><label for="posta-${k}">${etichetta}</label><input id="posta-${k}" type="${tipo || 'email'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-edit="impostazioni:posta:${k}" placeholder="${esc(segnaposto)}" value="${esc(p[k] || '')}">${storto(k)}</div>`;
+  const lav = reg.lavanderia.email ? `<p class="small">Gli ordini vanno a <b>${esc(reg.lavanderia.email)}</b>${reg.lavanderia.nome ? ' (' + esc(reg.lavanderia.nome) + ')' : ''}, l'email della lavanderia scritta nel Magazzino.</p>`
+    : `<p class="mg-avv">${icona('allerta')}<span>Manca l'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole». <a href="#magazzino">Vai al Magazzino</a>.</span></p>`;
+  const indirizzi = `<div class="alg-str"><div class="alg-t"><b>1. Da dove parte e dove arrivano le risposte</b></div>
+      <div class="grid due">${campo('mittente', 'Indirizzo da cui partono gli ordini', 'ordini@nomedellestrutture.it')}${campo('risposte', 'Le risposte e una copia arrivano a', 'la tua email')}</div>
+      ${campo('nome', 'Il nome che vede la lavanderia', 'Ordini biancheria', 'text')}
+      <p class="muted small">L'indirizzo da cui partono deve essere del tuo dominio, quello verificato su Resend: non serve che sia una casella vera, perché le risposte arrivano all'altro indirizzo.</p>${lav}</div>`;
+  const chiave = `<div class="alg-str"><div class="alg-t"><b>2. La chiave del servizio</b>${ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : '') : S.posta.collegato ? pill('Collegata', 'ok') : pill('Da collegare', 'warn')}</div>
+      ${ignoto && S.posta.fallita ? `<div class="avviso">${icona('allerta')}<span>Non riesco a sapere se la chiave c'è già: controlla la connessione. <button type="button" class="testo-link" data-act="posta-rileggi">Riprova</button></span></div>` : ''}
+      ${S.posta.collegato ? `<p class="small">La chiave è nel database, cifrata${quandoBreve(S.posta.salvato) ? ', dal ' + esc(quandoBreve(S.posta.salvato)) : ''}. Da qui non si può rileggere.</p>`
+        : `<p class="small">Le email partono con Resend, un servizio fatto apposta. Serve una chiave che puoi creare solo tu: entra in <b>resend.com</b>, verifica il tuo dominio, poi alla voce «API Keys» crea una chiave con il permesso «Sending access». Comincia con <b>re_</b>.</p>`}
+      ${es ? esitoInvioHtml(es) : ''}
+      <div class="f"><label for="posta-chiave">${S.posta.collegato ? 'Cambia la chiave' : 'Incolla qui la chiave'}</label><input id="posta-chiave" type="password" readonly autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="re_…" value="${esc(ui.posta.chiave)}"></div>
+      <div class="tools"><button class="btn primary" data-act="posta-salva"${inCorso ? ' disabled' : ''}>${icona('scudo')}${inCorso === 'salva' ? 'Un attimo…' : 'Salva e manda una prova'}</button>
+        ${S.posta.collegato ? `<button class="btn" data-act="posta-prova"${inCorso ? ' disabled' : ''}>${icona('invia')}${inCorso === 'prova' ? 'Invio in corso…' : 'Manda una prova'}</button><button class="btn danger" data-act="posta-togli">Togli la chiave</button>` : ''}</div>
+      <p class="muted small">La prova arriva solo a te, all'indirizzo delle risposte: alla lavanderia non va niente. La chiave la scrivi solo qui: non mandarla a nessuno, nemmeno in una chat.</p></div>`;
+  return `<div id="posta">${card({ ...testa, az: stato, flush: true,
+    h: `<div class="card-b"><p class="small">Con l'email collegata, nel foglio dell'ordine alla lavanderia compare «Manda l'ordine»: un tocco e l'email parte, con lo stesso testo che vedi nel foglio. Le risposte della lavanderia e una copia di ogni ordine arrivano a te.</p></div>
+      ${indirizzi}${chiave}`,
+    f: 'Le email partono con Resend, una società americana: il testo degli ordini resta sui loro server per 30 giorni. Negli ordini non ci sono dati degli ospiti.' })}</div>`;
+}
+async function postaProva() {
+  ui.posta.inCorso = ui.posta.inCorso || 'prova'; render();
+  const r = await chiamaPosta({ a: 'prova' });
+  ui.posta.inCorso = '';
+  ui.posta.esito = r.ok ? { ok: true, testo: 'Email di prova mandata a ' + (r.a || 'te') + ': guarda nella posta, anche tra lo spam. Se è arrivata, è tutto pronto.' } : { ok: false, testo: testoPosta(r) };
+  render();
+}
+/* La chiave va dal campo alla funzione del database che la cifra: qui non resta scritta da nessuna parte. */
+async function postaSalva() {
+  const campo = $('#posta-chiave'), chiave = String((campo ? campo.value : ui.posta.chiave) || '').trim();
+  if (!chiave) { toast('Incolla prima la chiave.'); return; }
+  if (chiave.length < 20 || /\s/.test(chiave)) { toast('Questa non sembra una chiave completa: copiala di nuovo, tutta.'); return; }
+  if (!/^re_/.test(chiave)) { toast('Le chiavi di Resend cominciano con re_: controlla di aver copiato quella giusta.'); return; }
+  ui.posta.inCorso = 'salva'; ui.posta.esito = null; render();
+  let ok = false;
+  try { const { data, error } = await sb.rpc('posta_salva', { chiave }); ok = !error && data === true; } catch (e) { ok = false; }
+  if (!ok) { ui.posta.inCorso = ''; ui.posta.esito = { ok: false, testo: 'Non sono riuscito a salvare la chiave. Controlla la connessione e riprova.' }; render(); return; }
+  ui.posta.chiave = '';
+  await leggiPosta(true);
+  const manca = postaRegole().manca;
+  /* Per la prova servono il mittente e l'indirizzo delle risposte; l'email della lavanderia no. */
+  if (manca === 'mittente' || manca === 'risposte') { ui.posta.inCorso = ''; ui.posta.esito = { ok: true, testo: 'Chiave salvata. Scrivi ' + (manca === 'mittente' ? 'l\'indirizzo da cui partono gli ordini' : 'l\'indirizzo a cui arrivano le risposte') + ', poi premi «Manda una prova».' }; render(); return; }
+  await postaProva();
+}
+async function postaTogli() {
+  let ok = false;
+  try { const { data, error } = await sb.rpc('posta_togli'); ok = !error && data === true; } catch (e) { ok = false; }
+  ui.posta.esito = null;
+  toast(ok ? 'Chiave tolta: gli ordini si mandano come prima, con il messaggio da copiare.' : 'Non sono riuscito a togliere la chiave. Riprova.');
+  await leggiPosta(true); render();
+}
+
+/* ===== Il foglio dell'ordine: «Manda l'ordine» =====
+   Il foglio ha un id per l'invio (f.invio.id), scelto la prima volta che si preme: è anche l'id dell'ordine che la funzione segna, e la
+   chiave contro i doppioni che va al servizio. Se l'esito non è certo, le quantità restano bloccate e si può solo riprovare con lo stesso id:
+   se l'email era già partita, non ne parte un'altra. Dopo un esito certo (non è partito niente) l'id si butta e le quantità si sbloccano. */
+const postaFirma = (f, righe) => JSON.stringify([f.sid, f.consegna, !!f.aggiunta, righe]);
+async function magMandaOrdine(f, btn) {
+  const r = magLeggiRighe(f, true);
+  if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
+  if (!r.righe.length) { toast('Non c\'è niente da ordinare: scrivi almeno una quantità.'); return false; }
+  if (f.consegna < G.todayStr()) { toast('Questa proposta è di qualche giorno fa: chiudila e riaprila, così le date sono giuste.'); return false; }
+  const firma = postaFirma(f, r.righe);
+  /* Dopo un esito incerto si riprova lo stesso ordine; se le quantità fossero cambiate (non dovrebbe succedere: sono bloccate) non si manda. */
+  if (f.invio && f.invio.dubbio && f.invio.firma !== firma) { toast('Le quantità sono cambiate dopo un invio incerto: chiudi il foglio e guarda nella tua posta se l\'ordine è partito.'); return false; }
+  if (!f.invio || !f.invio.dubbio) {
+    const doppio = arr('ordini').some(o => o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === f.sid && o.consegna === f.consegna && !f.noti.includes(o.id));
+    if (doppio && !f.doppio) { f.doppio = true; toast('Per questa consegna c\'è già un ordine, segnato poco fa da un altro dispositivo. Per mandarne un altro premi di nuovo.'); return false; }
+    /* Un tocco solo non basta: il primo prepara, il secondo manda. Un ordine partito per sbaglio arriverebbe davvero. */
+    if (btn && !confermaDue(btn, 'mag-manda:' + f.consegna, 'Sì, manda ' + (f.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + (postaRegole().lavanderia.nome ? ' a ' + postaRegole().lavanderia.nome : ''))) return false;
+    f.invio = { id: nuovoId(), firma, dubbio: false };
+  }
+  f.esito = null; f.inviando = true; magRidisegnaFoglio();
+  const ris = await chiamaPosta({ a: 'manda', id: f.invio.id, sid: f.sid, consegna: f.consegna, righe: r.righe, aggiunta: !!f.aggiunta });
+  f.inviando = false;
+  if (ris.ok) {
+    ui.mag.dubbio = null;
+    const o = ris.ordine && typeof ris.ordine === 'object' ? ris.ordine : { tipo: 'biancheria', strutturaId: f.sid, creato: new Date().toISOString(), consegna: f.consegna, righe: r.righe, stato: 'inviato' };
+    /* Se la funzione non è riuscita a segnarlo, lo segna questo dispositivo: l'email è partita, la biancheria è in arrivo. */
+    if (ris.segnato === false) { if (!await salva('ordini', f.invio.id, o)) toast('L\'ordine è partito, ma non sono riuscito a segnarlo: premi «Segna come ordinato senza mandare».'); }
+    else if (!stesso(S.d.ordini[f.invio.id], o)) { applica('ordini', f.invio.id, o); chiediRender(); }
+    toast((f.aggiunta ? 'Aggiunta mandata' : 'Ordine mandato') + (ris.a ? ' a ' + ris.a : '') + (ris.gia ? ' (era già partito)' : '') + '. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
+    return true;
+  }
+  f.invio.dubbio = postaIncerto(ris);
+  /* Un esito incerto si ricorda anche a foglio chiuso: riaprendo lo stesso ordine si riprova con lo stesso id (vedi magApriOrdine). */
+  ui.mag.dubbio = f.invio.dubbio ? { id: f.invio.id, firma, sid: f.sid, consegna: f.consegna, aggiunta: !!f.aggiunta, righe: r.righe, quando: Date.now() } : null;
+  if (!f.invio.dubbio) f.invio = null;
+  f.esito = { ok: false, testo: testoPosta(ris) };
+  if (ui.mag.foglio === f) magRidisegnaFoglio();
+  return false;
+}
+/* L'ordine di un invio incerto risulta segnato (lo segna la funzione del server dopo che l'email è partita): l'email è partita. Si dimentica
+   l'invio da riprovare, così anche se poi l'ordine viene annullato, riaprendo il foglio non si «riprova» un ordine che la lavanderia ha già. */
+function postaPartito(id) {
+  if (ui.mag.dubbio && ui.mag.dubbio.id === id) ui.mag.dubbio = null;
+}
+/* Ridisegna il foglio aperto tenendo quello che c'è scritto (sta in ui.mag.foglio) e la posizione. */
+function magRidisegnaFoglio() {
+  const corpo = $('#dlg .dlg-b'), dove = corpo ? corpo.scrollTop : 0;
+  riempiDlg(magFoglio());
+  const n = $('#dlg .dlg-b'); if (n) n.scrollTop = dove;
+}
