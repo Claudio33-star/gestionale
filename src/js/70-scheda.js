@@ -11,7 +11,7 @@ function apriPren(id, preset) {
   /* Com'era la prenotazione quando la scheda si è aperta: serve a capire che cosa è stato cambiato qui e che cosa altrove (vedi allineaDraft). */
   draftBase = draft.id ? clona(draft) : null;
   ui.ck.lingua = linguaOspite(draft); ui.ck.esito = null;
-  draftAperti = new Set(); ui.conferma = '';
+  draftAperti = new Set(); ui.conferma = ''; prenSparita = '';
   riempiDlg(dlgHtml());
   aggiornaCalcoli();
   dlgMostra();
@@ -172,9 +172,22 @@ function suCampo(e, cambio) {
   aggiornaInvio();
 }
 /* Salva la prenotazione della scheda. Con restaAperta la scheda non si chiude (serve prima dell'invio alla Polizia). Dice se è riuscito. */
+let prenSparita = '';
 async function salvaPren(restaAperta) {
-  /* Prima di scrivere si rilegge: se nel frattempo è cambiata nel database, la scheda si allinea e non si perde niente. */
-  if (draft && draft.id) await rileggi('prenotazioni', draft.id);
+  /* Prima di scrivere si rilegge: se nel frattempo è cambiata nel database, la scheda si allinea e non si perde niente.
+     Se nel frattempo è stata eliminata da un altro dispositivo, lo si dice: la si rimette solo con un secondo tocco. */
+  const b0 = draft, id0 = b0 && b0.id;
+  if (id0) {
+    const r = await rileggi('prenotazioni', id0);
+    /* Con la rete lenta, durante la rilettura la scheda può essere stata chiusa, o al suo posto se ne è aperta un'altra:
+       allora non si scrive niente, né quella di prima né quella nuova, e l'avviso non finisce sulla scheda sbagliata. */
+    if (draft !== b0) { toast('Non ho salvato: nel frattempo la scheda è stata chiusa.'); return false; }
+    if (r === 'sparita' && prenSparita !== id0) {
+      prenSparita = id0;
+      $('#dlg-err').textContent = 'Questa prenotazione è stata eliminata da un altro dispositivo. Per rimetterla, premi di nuovo «Salva».';
+      return false;
+    }
+  }
   if (!draft) return false;
   const b = draft, err = [];
   if (!b.unitaId) err.push('Scegli l\'unità.');
@@ -189,6 +202,8 @@ async function salvaPren(restaAperta) {
   if (!doc.creato) doc.creato = new Date().toISOString();
   if (doc.sync) doc.sync.daCompletare = false;
   if (!await salva('prenotazioni', id, doc)) return false;
+  /* Rimessa (o salvata): se un altro dispositivo la elimina di nuovo, il primo «Salva» lo torna a dire. */
+  prenSparita = '';
   if (!restaAperta) { chiudiDlg(); toast('Prenotazione salvata.'); return true; }
   if (draft && !draft.id) { draft.id = id; draftBase = { ...clona(doc), id }; }
   return true;

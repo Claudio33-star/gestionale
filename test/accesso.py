@@ -6,7 +6,7 @@ Uso: python3 test/accesso.py   (prima: python3 build.py)
 """
 import json, datetime
 from playwright.sync_api import sync_playwright
-from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI, oggi
+from _base import servi, apri_browser, nuova_pagina, finto_supabase, Esito, ESITI, oggi, testo, aspetta
 page_url = servi()
 ESITI.mkdir(exist_ok=True)
 t = oggi(); d = lambda n: (t + datetime.timedelta(days=n)).isoformat()
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     ok(ch.count('rpc:e_membro') == 1 and ch.count('docs:select') == 2, 'ingresso: chiede se è abilitato e legge tutte le righe a pagine', ch)
     ok(pg.evaluate("typeof T !== 'undefined' && T.stati.length === 1"), 'tabelle dei codici caricate')
     ok(pg.locator('#vista .avviso').count() == 0 and 'sincronizzati' in pg.inner_text('#rail-foot'), 'stato: dati sincronizzati', pg.inner_text('#rail-foot').replace('\n', ' | '))
-    ok(pg.inner_text('.versione') == 'Versione 19', 'versione visibile')
+    ok(pg.inner_text('.versione') == 'Versione 20', 'versione visibile')
     pg.screenshot(path=str(ESITI / 'oggi.png'))
     # scrittura
     pg.click('.barra [data-act=nuova]'); w()
@@ -122,6 +122,132 @@ with sync_playwright() as p:
     ok(articoli_db() == 16 and pg.locator('.mg-riga').count() == 16 and '16 articoli aggiunti' in pg.inner_text('#toast'), 'magazzino: gli articoli consigliati arrivano tutti nel database', articoli_db())
     pg.evaluate("Promise.all(Object.keys(S.d.articoli).map(id => elimina('articoli', id)))"); w(700)   # il database torna com'era, per le prove che seguono
     ok(articoli_db() == 0 and pg.locator('.mg-vuoto').count() == 1, 'magazzino: tolti gli articoli, nel database non ne resta nessuno', articoli_db())
+    # --- Un altro dispositivo cambia o toglie qualcosa e l'avviso dal vivo qui non arriva (zitto): i fogli rileggono prima di scrivere,
+    #     così non scrivono sopra a quello che è cambiato e non rimettono quello che è stato tolto.
+    zitto = lambda coll, i, data: pg.evaluate("([c, i, d]) => window.__finto.zitto({ coll: c, id: i, data: d }, d === null)", [coll, i, data])
+    doc_db = lambda coll, i: pg.evaluate("([c, i]) => (window.__finto.docs().find(r => r.coll === c && r.id === i) || {}).data || null", [coll, i])
+    fed = dict(articolo, nome='PROVA Federa', minimo=2, scorte={'pal': {'q': 5, 'quando': d(-1)}})
+    remoto('INSERT', fed); w(400)
+    pg.click('[data-act=mag-conta]'); w(350); pg.fill('#mg-v', '6')
+    zitto('articoli', 'art1', dict(fed, scorte={'pal': {'q': 5, 'quando': d(-1)}, 'xx': {'q': 7, 'quando': d(0)}})); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    a = doc_db('articoli', 'art1') or {}
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and (a.get('scorte') or {}).get('pal', {}).get('q') == 6 and a['scorte'].get('xx', {}).get('q') == 7, 'magazzino, avviso perso: il conteggio di un\'altra struttura fatto altrove resta', a.get('scorte'))
+    pg.click('.mg-nome'); w(350); pg.fill('#mg-quanto', '3')
+    zitto('articoli', 'art1', dict(a, minimo=25)); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    a = doc_db('articoli', 'art1') or {}
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and a.get('quanto') == 3 and a.get('minimo') == 25 and a['scorte']['pal']['q'] == 6, 'magazzino, avviso perso: salvando un articolo si scrivono solo i campi cambiati qui, la scorta minima cambiata altrove resta', a)
+    pg.click('[data-act=mag-regole]'); w(350); pg.fill('#mg-nome', 'PROVA Lavanderia')
+    zitto('impostazioni', 'magazzino', {'lavanderia': {'nome': '', 'giorni': [], 'anticipo': 1}, 'giorniSpesa': 21, 'copertura': 30}); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    r = doc_db('impostazioni', 'magazzino') or {}
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and r.get('giorniSpesa') == 21 and (r.get('lavanderia') or {}).get('nome') == 'PROVA Lavanderia', 'magazzino, avviso perso: le regole cambiate altrove restano, qui si scrive solo il nome', r)
+    pg.click('[data-act=mag-conta]'); w(350); pg.fill('#mg-v', '4')
+    zitto('articoli', 'art1', None); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    ok('non c\'è più' in pg.inner_text('#toast') and doc_db('articoli', 'art1') is None and pg.locator('.mg-vuoto').count() == 1, 'magazzino, avviso perso: contare un articolo eliminato altrove non lo rimette nel database', pg.inner_text('#toast'))
+    remoto('INSERT', fed); w(400)
+    pg.click('.mg-nome'); w(350); pg.fill('#mg-quanto', '2')
+    zitto('articoli', 'art1', None); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    ok('non c\'è più' in pg.inner_text('#toast') and doc_db('articoli', 'art1') is None, 'magazzino, avviso perso: salvare un articolo eliminato altrove non lo rimette nel database', pg.inner_text('#toast'))
+    remoto('INSERT', fed); w(400)
+    ord2 = {'tipo': 'biancheria', 'strutturaId': 'pal', 'creato': d(0) + 'T08:00:00.000Z', 'consegna': d(1), 'stato': 'inviato', 'righe': [{'articoloId': 'art1', 'nome': 'PROVA Federa', 'q': 4}]}
+    remoto_ordine('INSERT', ord2); w(400)
+    pg.click('[data-act=mag-arrivato]'); w(400)
+    zitto('ordini', 'ord-altro', None); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    ok('non c\'è più' in pg.inner_text('#toast') and doc_db('ordini', 'ord-altro') is None and pg.locator('.mg-arrivo').count() == 0, 'magazzino, avviso perso: un ordine annullato altrove non rinasce come arrivato', pg.inner_text('#toast'))
+    remoto_ordine('INSERT', ord2); w(400)
+    pg.click('[data-act=mag-arrivato]'); w(400)
+    zitto('ordini', 'ord-altro', dict(ord2, stato='arrivato', arrivato=d(0), arrivatoOra=d(0) + 'T09:00:00.000Z', righe=[{'articoloId': 'art1', 'nome': 'PROVA Federa', 'q': 3}])); w(200)
+    pg.click('#mag-form [type=submit]'); w(600)
+    o = doc_db('ordini', 'ord-altro') or {}
+    ok('già arrivato' in pg.inner_text('#toast') and o.get('arrivatoOra') == d(0) + 'T09:00:00.000Z' and o.get('righe') == [{'articoloId': 'art1', 'nome': 'PROVA Federa', 'q': 3}], 'magazzino, avviso perso: un ordine segnato arrivato altrove non si riscrive', o)
+    # "Annulla l'ordine" rilegge: un ordine arrivato altrove non si cancella, uno già annullato altrove non fa danni
+    remoto_ordine('INSERT', ord2); w(400)
+    zitto('ordini', 'ord-altro', dict(ord2, stato='arrivato', arrivato=d(0), arrivatoOra=d(0) + 'T10:00:00.000Z')); w(200)
+    pg.click('[data-act=mag-annulla]'); w(500); pg.click('[data-act=mag-annulla]'); w(700)
+    o = doc_db('ordini', 'ord-altro') or {}
+    ok('risulta già arrivato' in pg.inner_text('#toast') and o.get('stato') == 'arrivato' and pg.locator('.mg-arrivo').count() == 0, '"Annulla l\'ordine": un ordine già arrivato altrove non si cancella, e i suoi pezzi restano nei conti', pg.inner_text('#toast'))
+    remoto_ordine('INSERT', ord2); w(400)
+    zitto('ordini', 'ord-altro', None); w(200)
+    pg.click('[data-act=mag-annulla]'); w(500); pg.click('[data-act=mag-annulla]'); w(700)
+    ok('già stato annullato' in pg.inner_text('#toast') and doc_db('ordini', 'ord-altro') is None and pg.locator('.mg-arrivo').count() == 0, '"Annulla l\'ordine": un ordine già annullato altrove lo dice e sparisce', pg.inner_text('#toast'))
+    # una rilettura che arriva mentre questo dispositivo sta ancora scrivendo la stessa scheda non rimette qui il valore di prima (inScrittura):
+    # con la rete lenta la rilettura arriva prima della scrittura, e una seconda scrittura partita da lì cancellerebbe la prima
+    esito = pg.evaluate("""async () => {
+      window.__lentoScrivi = 500;
+      const p = salva('impostazioni', 'magazzino', { ...S.d.impostazioni.magazzino, giorniSpesa: 9 });
+      await new Promise(r => setTimeout(r, 60));
+      const r = await rileggi('impostazioni', 'magazzino'), durante = S.d.impostazioni.magazzino.giorniSpesa;
+      await p; window.__lentoScrivi = 0;
+      return [r, durante, S.d.impostazioni.magazzino.giorniSpesa];
+    }"""); w(200)
+    ok(esito == ['ok', 9, 9] and (doc_db('impostazioni', 'magazzino') or {}).get('giorniSpesa') == 9, 'rete lenta: una rilettura arrivata mentre la stessa scheda si sta ancora scrivendo non rimette qui il valore di prima', esito)
+    pg.evaluate("Promise.all(Object.keys(S.d.articoli).map(id => elimina('articoli', id)).concat(elimina('impostazioni', 'magazzino')))"); w(700)
+    # gli articoli consigliati, premuti da due dispositivi che non si sono ancora visti: arrivano una volta sola.
+    # Due pagine nello stesso browser condividono il finto database (non gli avvisi dal vivo): partono da una copia di quello di qui.
+    stato = pg.evaluate("localStorage.getItem('finto-supabase')")
+    ctx = b.new_context(viewport={'width': 1360, 'height': 900}, locale='it-IT', timezone_id='Europe/Rome')
+    semina = "if (!localStorage.getItem('copiato')) { localStorage.setItem('finto-supabase', %s); localStorage.setItem('copiato', '1'); }" % json.dumps(stato)
+    due = []
+    for _ in range(2):
+        x = ctx.new_page(); x.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1:') else r.abort())
+        E.ascolta(x); x.add_init_script(semina); x.add_init_script(mock); x.goto(page_url + '#magazzino'); x.wait_for_timeout(900); due.append(x)
+    pa, pb = due
+    art_db = lambda: pa.evaluate("window.__finto.docs().filter(r => r.coll === 'articoli').map(r => r.data.nome)")
+    ok(pa.locator('[data-act=mag-consigliati]').count() == 1 and pb.locator('[data-act=mag-consigliati]').count() == 1 and art_db() == [], 'due dispositivi: tutti e due vedono il magazzino vuoto')
+    pa.evaluate('window.__guasto = true'); pa.click('[data-act=mag-consigliati]'); pa.wait_for_timeout(700)
+    ok('Non sono riuscito a salvare' in pa.inner_text('#toast') and art_db() == [] and pa.locator('.mg-riga').count() == 0 and pa.locator('[data-act=mag-consigliati]').count() == 1, 'articoli consigliati, rete caduta: niente a metà, lo dice e il pulsante resta', art_db())
+    pa.evaluate('window.__guasto = false'); pa.click('[data-act=mag-consigliati]'); pa.wait_for_timeout(900)
+    # prima che il secondo dispositivo prema, sul primo si conta un articolo: il secondo non deve scrivergli sopra i valori di partenza
+    pa.evaluate("salva('articoli', 'consigliato-federa', { ...S.d.articoli['consigliato-federa'], scorte: { pal: { q: 7, quando: G.todayStr(), ora: new Date().toISOString() } } })"); pa.wait_for_timeout(400)
+    pb.click('[data-act=mag-consigliati]'); pb.wait_for_timeout(900)
+    nomi = art_db()
+    ok(len(nomi) == 16 and len(set(nomi)) == 16 and pa.locator('.mg-riga').count() == 16 and pb.locator('.mg-riga').count() == 16, 'articoli consigliati premuti da due dispositivi: arrivano una volta sola', [len(nomi), pb.locator('.mg-riga').count()])
+    fed_db = pa.evaluate("((window.__finto.docs().find(r => r.coll === 'articoli' && r.id === 'consigliato-federa') || {}).data || {}).scorte")
+    ok(list((fed_db or {}).keys()) == ['pal'] and (fed_db or {}).get('pal', {}).get('q') == 7 and pb.evaluate("((S.d.articoli['consigliato-federa'] || {}).scorte || {}).pal?.q") == 7,
+       'articoli consigliati: il secondo dispositivo non scrive sopra a un articolo già contato sul primo, e dopo mostra quello che c\'è nel database', [fed_db, pb.evaluate("S.d.articoli['consigliato-federa'].scorte")])
+    ctx.close()
+    # una prenotazione eliminata da un altro dispositivo mentre qui la scheda è aperta: salvando lo si dice, e la si rimette solo con un secondo tocco
+    pg.evaluate("window.__finto.remoto('INSERT', { coll: 'prenotazioni', id: 'zz', data: { unitaId: 'p2', arrivo: '%s', partenza: '%s', referente: 'PROVA Zeta', adulti: 2, bambini: 0, canale: 'diretto', totale: 100, stato: 'confermata', pagato: false, ospiti: [] } })" % (d(20), d(22))); w(400)
+    pg.goto(page_url + '#prenotazioni'); w(600)
+    pg.click('#pren-body .pr:has-text("PROVA Zeta")'); w(400)
+    zitto('prenotazioni', 'zz', None); w(200)
+    pg.click('#dlg-form button[type=submit]'); w(600)
+    ok(pg.evaluate("document.querySelector('#dlg').open") and 'eliminata da un altro dispositivo' in testo(pg, '#dlg-err') and doc_db('prenotazioni', 'zz') is None, 'scheda: una prenotazione eliminata altrove non si rimette senza chiederlo', testo(pg, '#dlg-err'))
+    pg.click('#dlg-form button[type=submit]'); w(600)
+    ok(not pg.evaluate("document.querySelector('#dlg').open") and (doc_db('prenotazioni', 'zz') or {}).get('referente') == 'PROVA Zeta', 'scheda: con il secondo tocco la prenotazione torna', doc_db('prenotazioni', 'zz'))
+    # eliminata di nuovo altrove: il primo «Salva» torna a dirlo (il segno del primo avviso non resta armato)
+    pg.click('#pren-body .pr:has-text("PROVA Zeta")'); w(400)
+    zitto('prenotazioni', 'zz', None); w(200)
+    pg.click('#dlg-form button[type=submit]'); w(600)
+    ok(pg.evaluate("document.querySelector('#dlg').open") and 'eliminata da un altro dispositivo' in testo(pg, '#dlg-err') and doc_db('prenotazioni', 'zz') is None, 'scheda: eliminata una seconda volta altrove, il primo «Salva» lo dice di nuovo', testo(pg, '#dlg-err'))
+    pg.click('#dlg-form button[type=submit]'); w(600)
+    # lo stesso con la scheda che resta aperta dopo il salvataggio (prima dell'invio alla Polizia): rimessa, se viene eliminata di nuovo lo si torna a dire
+    pg.click('#pren-body .pr:has-text("PROVA Zeta")'); w(400)
+    zitto('prenotazioni', 'zz', None); w(200)
+    r = [pg.evaluate("salvaPren(true)"), pg.evaluate("salvaPren(true)")]
+    zitto('prenotazioni', 'zz', None); w(200)
+    r.append(pg.evaluate("salvaPren(true)"))
+    ok(r == [False, True, False] and pg.evaluate("document.querySelector('#dlg').open") and 'eliminata da un altro dispositivo' in testo(pg, '#dlg-err') and doc_db('prenotazioni', 'zz') is None,
+       'scheda che resta aperta: rimessa e poi eliminata di nuovo altrove, il primo salvataggio lo dice di nuovo', r)
+    pg.evaluate("salvaPren(true)"); pg.keyboard.press('Escape'); aspetta(pg, "!document.querySelector('#dlg').open && document.querySelector('#dlg').innerHTML === ''")
+    # con la rete lenta, mentre si salva la scheda si chiude e se ne apre un'altra: niente si scrive e l'avviso non finisce sulla scheda sbagliata
+    pg.evaluate("window.__finto.remoto('INSERT', { coll: 'prenotazioni', id: 'zy', data: { unitaId: 'p2', arrivo: '%s', partenza: '%s', referente: 'PROVA Ipsilon', adulti: 2, bambini: 0, canale: 'diretto', totale: 100, stato: 'confermata', pagato: false, ospiti: [] } })" % (d(30), d(32))); w(400)
+    pg.click('#pren-body .pr:has-text("PROVA Zeta")'); w(400)
+    zitto('prenotazioni', 'zz', None); w(200)
+    pg.evaluate('window.__lentoLeggi = 900'); pg.click('#dlg-form button[type=submit]'); w(100)
+    pg.keyboard.press('Escape'); aspetta(pg, "!document.querySelector('#dlg').open")
+    pg.click('#pren-body .pr:has-text("PROVA Ipsilon")'); w(1300)
+    pg.evaluate('window.__lentoLeggi = 0')
+    ok(pg.evaluate("document.querySelector('#dlg').open") and pg.inner_text('#dlg-t') == 'PROVA Ipsilon' and testo(pg, '#dlg-err') == '' and 'Non ho salvato' in pg.inner_text('#toast') and doc_db('prenotazioni', 'zz') is None and pg.evaluate('prenSparita') == '',
+       'scheda, rete lenta: chiusa durante il salvataggio e aperta un\'altra, non si scrive niente e l\'avviso non finisce sulla scheda nuova', [pg.inner_text('#dlg-t'), testo(pg, '#dlg-err'), pg.inner_text('#toast')])
+    pg.keyboard.press('Escape'); aspetta(pg, "!document.querySelector('#dlg').open")
+    pg.evaluate("Promise.all([elimina('prenotazioni', 'zz'), elimina('prenotazioni', 'zy')])"); w(500)
+    pg.goto(page_url + '#magazzino'); w(500)
     # scrittura fallita: torna com'era e lo dice
     pg.goto(page_url + '#pulizie'); w(600)
     pg.reload(); w(900)

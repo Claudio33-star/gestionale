@@ -32,12 +32,24 @@ function magContesto(sid) {
   return { oggi: G.todayStr(), sid, struttura: S.d.strutture[sid] || null, strutture, articoli: arr('articoli').sort(perNome), dati: magDati(), regole: magRegole() };
 }
 
-/* Un numero scritto in un campo, anche con la virgola: vuoto o non valido dà NaN. */
-const magNum = v => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' ? NaN : Number(s); };
+/* Un numero scritto in un campo, anche con la virgola: vuoto o non valido dà NaN. Valgono solo cifre, con la virgola (o il punto) dei decimali
+   e un segno davanti: niente spazi in mezzo, niente «1e3». Niente punti delle migliaia: «1.200» scritto all'italiana è milleduecento, ma letto
+   come un numero qualunque varrebbe 1,2 senza nessun errore (magPunti lo riconosce, per dirlo). I numeri dell'archivio passano così come sono. */
+const magPunti = v => /^[+-]?\d{1,3}(\.\d{3})+$/.test(String(v ?? '').trim());
+const magNum = v => {
+  if (typeof v === 'number') return v;
+  const s = String(v ?? '').trim();
+  return /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(s) && !magPunti(s) ? Number(s.replace(',', '.')) : NaN;
+};
+/* Che cosa dire di un campo che non è un numero: con i punti delle migliaia lo si dice, altrimenti il messaggio del campo. */
+const magNonNumero = (v, altrimenti) => magPunti(v) ? 'Scrivi il numero senza il punto delle migliaia: per esempio 1200.' : altrimenti;
 /* Un numero da leggere: al massimo due decimali, con la virgola. */
 const magCifra = n => String(Math.round(n * 100) / 100).replace('.', ',');
-/* Un numero da rimettere in un campo: vuoto se non c'è. */
-const magInCampo = v => Number.isFinite(magNum(v)) ? String(magNum(v)) : '';
+/* Un numero da rimettere in un campo, con la virgola come lo scrive una persona: vuoto se non c'è.
+   I campi numerici del magazzino sono campi di testo (con la tastiera dei numeri): un campo "number" lascerebbe decidere al browser,
+   secondo la lingua del dispositivo, se la virgola vale, e con un browser in inglese «1,5» diventerebbe 15 senza nessun errore. */
+const magVirgola = n => String(n).replace('.', ',');
+const magInCampo = v => Number.isFinite(magNum(v)) ? magVirgola(magNum(v)) : '';
 /* La scorta da leggere: i decimali non si mostrano ("circa 3"); sotto zero vuol dire che manca; mai contato non ha numero. */
 function magQuanto(q) {
   if (q == null) return { pre: '', n: '', k: 'vuoto', t: 'Da contare' };
@@ -48,7 +60,10 @@ function magQuanto(q) {
 }
 /* La regola a parole: "1 per ospite", "2 per ospite a notte", "1 a ogni cambio". Sotto l'uno si dice ogni quanti: "1 ogni 2 ospiti". */
 function magRegola(a) {
-  const q = magNum(a.quanto), per = MAG_PER[a.per] ? a.per : 'cambio';
+  const per = MAG_PER[a.per] ? a.per : 'cambio';
+  /* La biancheria a ogni cambio si conta a pezzi interi: 0,5 vuol dire comunque un pezzo a ogni cambio, ed è quello che dicono i conti. */
+  let q = magNum(a.quanto);
+  if (a.tipo === 'biancheria' && per === 'cambio' && q > 0) q = Math.ceil(q);
   if (!(q > 0)) return 'Quanto ne serve è da scrivere';
   const ogni = Math.round(1 / q);
   if (q >= 1 || ogni < 2) return magCifra(q) + ' ' + { cambio: 'a ogni cambio', ospite: 'per ospite', notte: 'per ospite a notte' }[per];
@@ -61,13 +76,16 @@ function ilGiorno(s, oggi) {
   return (n === 8 || n === 11 ? 'l\'' + n : 'il ' + n + (n === 1 ? 'º' : '')) + ' ' + MESI_L[d.getUTCMonth()] + (lontano ? ' ' + d.getUTCFullYear() : '');
 }
 const magGiornoDetto = (g, oggi) => g === oggi ? 'oggi' : g === G.addDays(oggi, -1) ? 'ieri' : ilGiorno(g, oggi);
-/* Quanto dura un articolo, da una previsione di G.magazzino: finito, finisce tra pochi giorni (si dice il giorno), oppure basta per un po'. */
-function magDurata(p) {
+/* Quanto dura un articolo, da una previsione di G.magazzino: finito, finisce tra pochi giorni (si dice il giorno), oppure basta per un po'.
+   Un prodotto che è nella lista della spesa (inLista) non è mai detto in verde: è sotto la scorta minima, o ci arriva presto. */
+function magDurata(p, inLista, oggi) {
   if (!p || p.oggi == null) return null;
   if (p.oggi <= 0) return { k: 'bad', t: 'È finito' };
+  if (p.finisce && p.giorni <= 1) return { k: 'warn', t: 'Finisce domani' };
+  if (p.finisce && p.giorni <= 6) return { k: 'warn', t: 'Finisce ' + GIORNI_L[G.dow(p.finisce)] };
+  /* Senza il giorno in cui scende sotto la scorta minima non si dice «Sotto la scorta minima»: sarebbe falso. */
+  if (inLista) { const tra = p.sottoMinimo ? G.diffDays(oggi, p.sottoMinimo) : null; return { k: 'warn', t: tra > 1 ? 'Scorta bassa tra ' + tra + ' giorni' : tra === 1 ? 'Scorta bassa da domani' : tra === 0 ? 'Sotto la scorta minima' : 'Scorta bassa' }; }
   if (!p.finisce) return { k: 'ok', t: 'Basta per più di un mese' };
-  if (p.giorni <= 1) return { k: 'warn', t: 'Finisce domani' };
-  if (p.giorni <= 6) return { k: 'warn', t: 'Finisce ' + GIORNI_L[G.dow(p.finisce)] };
   return { k: 'ok', t: 'Basta per ' + p.giorni + ' giorni' };
 }
 /* Il contatto della lavanderia: un numero di WhatsApp con il prefisso internazionale (k 'whatsapp', v le sole cifre) oppure un indirizzo
@@ -81,11 +99,14 @@ function magContatto(v) {
   if (/^\d{6,15}$/.test(cifre)) return { k: 'errore', v: '', t: 'Al numero manca il prefisso: scrivilo con +39 davanti.' };
   return { k: 'errore', v: '', t: 'Scrivi un numero di telefono con il prefisso (+39…) oppure un indirizzo email.' };
 }
-/* A che punto è un articolo nella struttura del contesto: la scorta di adesso (s), la previsione (p), il numero da leggere (q), quanto dura (d). */
-function magStato(a, c) {
-  if (a.attivo === false) return { spento: true, s: null, p: null, q: null, d: null };
-  const s = G.magazzino.scorta(a, c.sid, c.oggi, c.dati), p = G.magazzino.previsione(a, c.sid, c.oggi, MAG_ORIZZONTE, c.dati);
-  return { spento: false, s, p, q: magQuanto(s.q), d: magDurata(p) };
+/* A che punto è un articolo nella struttura del contesto: la scorta di adesso (s), la previsione (p), il numero da leggere (q), quanto dura (d).
+   Spento: non in uso, oppure non si usa in questa struttura (altrove: si usa in un'altra). "inLista": gli articoli nella lista della spesa.
+   Per i prodotti la previsione guarda almeno quanto la lista della spesa, così la pillola dice lo stesso giorno della lista. */
+function magStato(a, c, inLista) {
+  if (!G.magazzino.inUso(a, c.sid)) return { spento: true, altrove: a.attivo !== false, s: null, p: null, q: null, d: null };
+  const giorni = a.tipo === 'prodotto' ? Math.max(MAG_ORIZZONTE, Number(c.regole.giorniSpesa) || 0) : MAG_ORIZZONTE;
+  const s = G.magazzino.scorta(a, c.sid, c.oggi, c.dati), p = G.magazzino.previsione(a, c.sid, c.oggi, giorni, c.dati);
+  return { spento: false, s, p, q: magQuanto(s.q), d: magDurata(p, !!(inLista && inLista.has(a.id)), c.oggi) };
 }
 
 /* ===== La sezione ===== */
@@ -94,7 +115,8 @@ function vMagazzino() {
   if (!strutture.length) return { ...testa, h: `<div class="card">${vuotoG('magazzino', 'Non ci sono ancora unità attive', 'Il magazzino si tiene struttura per struttura: aggiungi prima camere e appartamenti.', '<a class="btn sm" href="#impostazioni">Apri le impostazioni</a>')}</div>` };
   const c = magContesto();
   if (!c.articoli.length) return { ...testa, h: magVuoto() };
-  const righe = c.articoli.map(a => ({ a, oggi: c.oggi, ...magStato(a, c) })), attivi = righe.filter(r => !r.spento), daContare = attivi.filter(r => r.s.q == null).length;
+  const lista = new Set(G.magazzino.listaSpesa(c.articoli, c.sid, c.oggi, c.regole, c.dati).righe.map(r => r.articoloId));
+  const righe = c.articoli.map(a => ({ a, oggi: c.oggi, ...magStato(a, c, lista) })), attivi = righe.filter(r => !r.spento), daContare = attivi.filter(r => r.s.q == null).length;
   const scelta = strutture.length > 1 ? `<div class="chips mg-str" role="group" aria-label="Struttura">${strutture.map(s => `<button type="button" class="chip" data-act="mag-str" data-v="${esc(s.id)}" aria-pressed="${s.id === c.sid}">${esc(s.nome)}</button>`).join('')}</div>` : '';
   const sopra = magCardOrdine(c) + magCardSpesa(c);
   return { t: 'Magazzino', s: plur(attivi.length, 'articolo', 'articoli') + (!daContare ? '' : daContare === attivi.length ? ', ancora da contare' : ', ' + daContare + ' da contare'),
@@ -121,7 +143,7 @@ function magVuoto() {
    Quando arriva diventa "arrivato", con le quantità arrivate davvero, e da lì fa salire la scorta (vedi G.magazzino.scorta). */
 const magNomeArt = a => String((a && a.nome) || '').trim() || 'Senza nome';
 const magConf = a => Math.max(1, Math.floor(magNum(a && a.confezione)) || 1);
-const magLino = c => c.articoli.filter(a => a.tipo === 'biancheria' && a.attivo !== false);
+const magLino = c => c.articoli.filter(a => a.tipo === 'biancheria' && G.magazzino.inUso(a, c.sid));
 /* Un elenco detto a parole: "A", "A e B", "A, B e C". */
 const magElenca = v => v.length > 1 ? v.slice(0, -1).join(', ') + ' e ' + v[v.length - 1] : v[0] || '';
 /* Un giorno vicino, come lo si dice a voce: oggi, domani, il giorno della settimana se manca meno di una settimana, altrimenti la data per intero. */
@@ -129,7 +151,7 @@ function magQuando(g, oggi) {
   const tra = G.diffDays(oggi, g);
   return tra === 0 ? 'oggi' : tra === 1 ? 'domani' : tra > 1 && tra < 7 ? GIORNI_L[G.dow(g)] : dataLunga(g);
 }
-const magGiornoValido = g => /^\d{4}-\d{2}-\d{2}$/.test(g || '') && !isNaN(G.toDate(g));
+const magGiornoValido = g => typeof g === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g) && !isNaN(G.toDate(g));
 /* Una riga calma, con il segno di spunta: quando non c'è niente da fare. */
 const magCalmo = t => `<p class="mg-calmo">${icona('check')}<span>${t}</span></p>`;
 /* Una nota che chiede attenzione, senza alzare la voce. */
@@ -145,6 +167,23 @@ function magOrdineOggi(c, o) {
   const giorni = G.diffDays(c.oggi, o.consegna);
   return magLino(c).some(a => G.magazzino.previsione(a, c.sid, c.oggi, giorni, c.dati).finisce);
 }
+/* Lo stesso per l'aggiunta all'ordine già mandato (vedi G.magazzino.ordineBiancheria): con i giorni fissi, oggi è l'ultimo giorno per mandarla;
+   senza giorni fissi è urgente solo se qualcosa finisce entro il giorno di quella consegna (altrimenti, aspettando, entra nel prossimo ordine). */
+function magAggiuntaOggi(c, o) {
+  const ag = o.aggiunta;
+  if (!ag || !ag.righe.some(r => !r.daContare)) return false;
+  if (!o.suRichiesta) return ag.entro === c.oggi;
+  const giorni = G.diffDays(c.oggi, ag.consegna);
+  return magLino(c).some(a => G.magazzino.previsione(a, c.sid, c.oggi, giorni, c.dati).finisce);
+}
+/* La biancheria che finisce prima della prossima consegna possibile, detta in una frase: nessun ordine nuovo arriva in tempo, e va saputo.
+   Una consegna in più l'app non la sa segnare: per questo si dice di contare quando arriva (contando, i conti la vedono e la proposta
+   per la prossima consegna, che mette già nel conto i pezzi che mancano, non li chiede di nuovo). */
+function magPrimaParole(prima, prossima, oggi, suRichiesta) {
+  const quando = g => g <= oggi ? 'manca già oggi' : 'finisce ' + magQuando(g, oggi);
+  return 'Prima della ' + (suRichiesta ? 'consegna più vicina' : 'prossima consegna') + ' (' + dataLunga(prossima) + '): ' + magElenca(prima.map(x => magNomeArt(x) + ' ' + quando(x.finisce)))
+    + '. Nessun ordine nuovo arriva in tempo: se serve, chiedi alla lavanderia una consegna in più. Quando arriva, conta la biancheria: così i conti la vedono e la proposta non la chiede di nuovo.';
+}
 /* La biancheria mai contata, detta in una frase: con una proposta sul tavolo si avverte che parte da uno scaffale vuoto. */
 function magMaiContati(mai, tutti, conProposta) {
   if (tutti) return 'La biancheria non è ancora stata contata: ' + (conProposta ? 'la proposta parte da uno scaffale vuoto. Conta prima di ordinare.' : 'conta quanta ce n\'è, così le proposte saranno giuste.');
@@ -152,37 +191,46 @@ function magMaiContati(mai, tutti, conProposta) {
   if (!conProposta) return chi + (mai.length > 3 ? ': contali' : uno ? '. Contalo' : '. Contali') + ', così le proposte saranno giuste.';
   return chi + (mai.length > 3 ? ': per loro' : uno ? '. Per questo articolo' : '. Per loro') + ' la proposta parte da uno scaffale vuoto. Conta prima di ordinare.';
 }
-/* "Ordine alla lavanderia": la prossima consegna e l'ultimo giorno per ordinare, che cosa ordinare, il pulsante "Controlla e conferma". */
+/* "Ordine alla lavanderia": la prossima consegna e l'ultimo giorno per ordinare, che cosa ordinare, il pulsante "Controlla e conferma".
+   Sopra, quando serve: la biancheria che finisce prima della prossima consegna, e l'aggiunta all'ordine già mandato che non basta. */
 function magCardOrdine(c) {
   const M = G.magazzino, lino = magLino(c);
   if (!lino.length) return '';
-  const o = M.ordineBiancheria(c.articoli, c.sid, c.oggi, c.regole, c.dati), l = c.regole.lavanderia, ultimo = G.addDays(o.fino, -1);
-  const mai = lino.filter(a => M.scorta(a, c.sid, c.oggi, c.dati).q == null).map(magNomeArt);
-  const gia = o.gia ? magCalmo('Per ' + esc(dataLunga(M.consegne(l, c.oggi).prossima)) + ' l\'ordine è già partito') : '';
-  const urgente = magOrdineOggi(c, o);
+  const o = M.ordineBiancheria(c.articoli, c.sid, c.oggi, c.regole, c.dati), l = c.regole.lavanderia, ultimo = G.addDays(o.fino, -1), prossima = M.consegne(l, c.oggi).prossima;
+  const mai = lino.filter(a => M.scorta(a, c.sid, c.oggi, c.dati).q == null).map(magNomeArt), tutti = mai.length === lino.length;
+  const ag = o.aggiunta, urgente = magOrdineOggi(c, o), aggUrgente = magAggiuntaOggi(c, o);
+  const voce = r => `<div class="mg-v"><span><b>${esc(magNomeArt(r))}</b>${r.daContare && !tutti ? '<small>mai contato</small>' : ''}</span><b class="mg-n">${r.q}</b></div>`;
+  const gia = o.gia && !ag ? magCalmo('Per ' + esc(dataLunga(prossima)) + ' l\'ordine è già partito') : '';
+  const prima = o.prima.length ? magAvv(esc(magPrimaParole(o.prima, prossima, c.oggi, o.suRichiesta))) : '';
+  const fino = ag && (o.suRichiesta ? 'per le partenze fino a ' + dataLunga(G.addDays(ag.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(ag.fino));
+  const aggiunta = !ag ? '' : `<div class="card-b mg-agg">${magAvv(esc('L\'ordine per ' + dataLunga(ag.consegna) + ' è già partito, ma non basta ' + fino + ': ' + (ag.righe.length === 1 ? 'c\'è un articolo da aggiungere.' : 'ci sono ' + ag.righe.length + ' articoli da aggiungere.')))}
+      <p class="mg-cons"><b>Da aggiungere per ${esc(dataLunga(ag.consegna))}</b><span${aggUrgente ? ' class="oggi"' : ''}>${o.suRichiesta ? (aggUrgente ? 'Da mandare oggi' : 'Non è urgente: se non la mandi, domani entra nella proposta') : 'Da mandare entro ' + esc(magQuando(ag.entro, c.oggi))}</span></p></div>
+    <div class="mg-voci">${ag.righe.map(voce).join('')}</div>
+    <div class="card-b"><div class="tools"><button type="button" class="btn primary" data-act="mag-ordine" data-v="aggiunta">Prepara l'aggiunta</button><span class="muted small">La proposta qui sotto la conta già come mandata.</span></div></div>`;
+  const sopra = gia || prima ? `<div class="card-b">${gia}${prima}</div>` : '';
   const quando = o.suRichiesta
     ? `<p class="mg-cons"><b>Nessun giorno di consegna fisso</b><span${urgente ? ' class="oggi"' : ''}>${urgente ? 'Da ordinare oggi: quella sullo scaffale non basta fino alla prossima consegna' : 'La proposta copre una settimana, da ' + esc(magQuando(o.consegna, c.oggi))}</span></p>
       <div><button type="button" class="testo-link" data-act="mag-regole">Scrivi i giorni della lavanderia</button></div>`
     : `<p class="mg-cons"><b>${o.gia ? 'Consegna dopo: ' : 'Consegna '}${esc(dataLunga(o.consegna))}</b><span${urgente ? ' class="oggi"' : ''}>Da ordinare entro ${esc(magQuando(o.entro, c.oggi))}</span></p>`;
-  const nota = mai.length ? magAvv(esc(magMaiContati(mai, mai.length === lino.length, o.righe.length > 0))) : '';
+  const nota = mai.length ? magAvv(esc(magMaiContati(mai, tutti, o.righe.length > 0 || !!ag))) : '';
   const testa = { cls: 'mg-ordine', ico: 'nota', col: 'ottanio', t: 'Ordine alla lavanderia', s: l.nome ? esc(l.nome) : 'Biancheria pulita da farsi portare', flush: true };
   if (!o.righe.length) {
-    const cambi = M.cambi(c.dati.prenotazioni, c.dati.unita, c.sid, G.addDays(c.oggi, 1), ultimo).length;
+    /* "C'è abbastanza" si dice solo quando è vero: niente che finisce prima della prossima consegna e niente da aggiungere. */
+    const cambi = M.cambi(c.dati.prenotazioni, c.dati.unita, c.sid, G.addDays(c.oggi, 1), ultimo).length, tranquillo = !o.prima.length && !ag;
     const basta = cambi ? 'c\'è abbastanza per ' + (cambi === 1 ? 'la partenza' : 'le ' + cambi + ' partenze') + ' fino a ' + dataLunga(ultimo) : 'fino a ' + dataLunga(ultimo) + ' non ci sono partenze';
-    return card({ ...testa, h: `<div class="card-b">${gia}${magCalmo(o.gia ? 'Per la consegna dopo, per ora, non serve altro' : cambi ? 'Per la prossima consegna c\'è già tutto' : 'Per ora non c\'è niente da ordinare')}
-      <p class="muted small">${esc(o.suRichiesta ? maiuscola(basta) + '. Non c\'è un giorno di consegna fisso: la proposta guarda una settimana alla volta.' : (o.gia ? 'Consegna dopo: ' : 'Consegna ') + dataLunga(o.consegna) + ': ' + basta + '.')}</p>
-      ${nota}<div class="tools">${o.suRichiesta ? '<button type="button" class="testo-link" data-act="mag-regole">Scrivi i giorni della lavanderia</button>' : ''}<button type="button" class="testo-link" data-act="mag-ordine">Prepara un ordine lo stesso</button></div></div>` });
+    const frase = !tranquillo ? '' : `<p class="muted small">${esc(o.suRichiesta ? maiuscola(basta) + '. Non c\'è un giorno di consegna fisso: la proposta guarda una settimana alla volta.' : (o.gia ? 'Consegna dopo: ' : 'Consegna ') + dataLunga(o.consegna) + ': ' + basta + '.')}</p>`;
+    return card({ ...testa, h: `${sopra}${aggiunta}<div class="card-b">${magCalmo(o.gia ? (o.suRichiesta ? 'Per la settimana dopo, per ora, non serve altro' : 'Per la consegna dopo (' + dataLunga(o.consegna) + '), per ora, non serve altro') : !tranquillo ? 'Per la prossima consegna, per ora, non serve altro' : cambi ? 'Per la prossima consegna c\'è già tutto' : 'Per ora non c\'è niente da ordinare')}
+      ${frase}${nota}<div class="tools">${o.suRichiesta ? '<button type="button" class="testo-link" data-act="mag-regole">Scrivi i giorni della lavanderia</button>' : ''}<button type="button" class="testo-link" data-act="mag-ordine">Prepara un ordine lo stesso</button></div></div>` });
   }
-  const tutti = mai.length === lino.length;
   return card({ ...testa,
-    h: `<div class="card-b">${gia}${quando}${tutti ? nota : ''}</div>
-      <div class="mg-voci">${o.righe.map(r => `<div class="mg-v"><span><b>${esc(magNomeArt(r))}</b>${r.daContare && !tutti ? '<small>mai contato</small>' : ''}</span><b class="mg-n">${r.q}</b></div>`).join('')}</div>
-      <div class="card-b">${tutti ? '' : nota}<div class="tools"><button type="button" class="btn primary" data-act="mag-ordine">Controlla e conferma</button><span class="muted small">Trovi il messaggio già pronto: lo mandi tu.</span></div></div>` });
+    h: `${sopra}${aggiunta}<div class="card-b">${quando}${tutti ? nota : ''}</div>
+      <div class="mg-voci">${o.righe.map(voce).join('')}</div>
+      <div class="card-b">${tutti ? '' : nota}<div class="tools"><button type="button" class="btn${ag ? '' : ' primary'}" data-act="mag-ordine">Controlla e conferma</button><span class="muted small">Trovi il messaggio già pronto: lo mandi tu.</span></div></div>` });
 }
 /* "Lista della spesa": i prodotti che stanno per finire, quanti comprarne, il link per aprirne la pagina, il pulsante "Segna come comprati".
    All'inizio sono tutti scelti: quelli a cui si toglie il segno restano in lista (ui.mag.spesa, struttura per struttura). */
 function magCardSpesa(c) {
-  const prodotti = c.articoli.filter(a => a.tipo === 'prodotto' && a.attivo !== false);
+  const prodotti = c.articoli.filter(a => a.tipo === 'prodotto' && G.magazzino.inUso(a, c.sid));
   if (!prodotti.length) return '';
   const l = G.magazzino.listaSpesa(c.articoli, c.sid, c.oggi, c.regole, c.dati), tolti = ui.mag.spesa[c.sid] || {}, scelti = l.righe.filter(r => !tolti[r.articoloId]).length;
   const n = l.daContare.length, testa = { cls: 'mg-spesa', ico: 'carrello', col: 'arancio', t: 'Lista della spesa', flush: true };
@@ -236,27 +284,37 @@ async function magComprati() {
   } finally { ui.mag.occupato = false; }
   render();
 }
-/* "Annulla l'ordine": lo toglie, dopo il secondo tocco di conferma. Quello che era stato ordinato torna nelle proposte. */
+/* "Annulla l'ordine": lo toglie, dopo il secondo tocco di conferma. Quello che era stato ordinato torna nelle proposte.
+   Prima di toglierlo si rilegge: da un altro dispositivo può essere già stato segnato come arrivato (e allora non si toglie: i pezzi arrivati
+   uscirebbero dai conti), oppure già annullato. */
 async function magAnnulla(btn) {
-  const id = btn.dataset.id, o = S.d.ordini[id]; if (!o) return;
+  const id = btn.dataset.id; if (!S.d.ordini[id]) return;
   if (!confermaDue(btn, 'mag-annulla:' + id, 'Sì, annulla l\'ordine')) return;
-  if (await elimina('ordini', id)) toast(o.tipo === 'biancheria' ? 'Ordine annullato. Se lo avevi già mandato, avvisa tu la lavanderia.' : 'Ordine annullato: i prodotti tornano nella lista della spesa.');
+  await rileggi('ordini', id);
+  const o = S.d.ordini[id];
+  if (!o) toast('Questo ordine non c\'è più: è già stato annullato.');
+  else if (o.stato !== 'inviato') toast('Questo ordine risulta già arrivato: non lo annullo.');
+  else if (await elimina('ordini', id)) toast(o.tipo === 'biancheria' ? 'Ordine annullato. Se lo avevi già mandato, avvisa tu la lavanderia.' : 'Ordine annullato: i prodotti tornano nella lista della spesa.');
   render();
 }
-/* In Oggi: il magazzino compare solo quando c'è qualcosa da fare. Un ordine alla lavanderia che non può aspettare domani,
-   i prodotti che stanno per finire, un ordine che doveva già essere arrivato. Una riga per cosa e per struttura: toccandola si apre lì. */
+/* In Oggi: il magazzino compare solo quando c'è qualcosa da fare. Un ordine (o un'aggiunta all'ordine già mandato) alla lavanderia che non può
+   aspettare domani, la biancheria che finisce prima della prossima consegna, i prodotti che stanno per finire, un ordine che doveva già essere
+   arrivato. Una riga per cosa e per struttura: toccandola si apre lì. */
 function magCardOggi() {
   if (!Object.keys(S.d.articoli).length && !Object.keys(S.d.ordini).length) return '';
   const M = G.magazzino, strutture = magStrutture(), voci = [];
   for (const s of strutture) {
     const c = magContesto(s.id), dove = strutture.length > 1 ? s.nome + ': ' : '', voce = (ico, col, t, sotto) => voci.push({ sid: s.id, ico, col, t, s: maiuscola(dove + sotto) });
     const o = M.ordineBiancheria(c.articoli, c.sid, c.oggi, c.regole, c.dati), spesa = M.listaSpesa(c.articoli, c.sid, c.oggi, c.regole, c.dati).righe.map(magNomeArt);
-    const tardi = c.dati.ordini.filter(x => x.stato === 'inviato' && x.strutturaId === s.id && magGiornoValido(x.consegna) && x.consegna < c.oggi).sort((x, y) => x.consegna.localeCompare(y.consegna));
+    const tardi = c.dati.ordini.filter(x => x && x.stato === 'inviato' && x.strutturaId === s.id && magGiornoValido(x.consegna) && x.consegna < c.oggi).sort((x, y) => x.consegna.localeCompare(y.consegna));
+    if (o.prima.length) voce('allerta', 'rosso', 'Biancheria che finisce prima della consegna', magElenca(o.prima.map(magNomeArt)) + ', prima della consegna di ' + dataLunga(M.consegne(c.regole.lavanderia, c.oggi).prossima));
+    if (magAggiuntaOggi(c, o)) voce('nota', 'ottanio', o.suRichiesta ? 'Biancheria da aggiungere oggi all\'ordine' : 'Aggiunta all\'ordine della lavanderia da mandare entro oggi', 'l\'ordine per ' + dataLunga(o.aggiunta.consegna) + ' non basta: ' + plur(o.aggiunta.righe.length, 'articolo', 'articoli') + ' da aggiungere');
     if (magOrdineOggi(c, o)) {
       if (o.suRichiesta) voce('nota', 'ottanio', 'Biancheria da ordinare oggi', 'quella sullo scaffale non basta fino alla prossima consegna');
       else voce('nota', 'ottanio', 'Ordine alla lavanderia da mandare entro oggi', 'consegna ' + dataLunga(o.consegna) + ', ' + plur(o.righe.length, 'articolo', 'articoli'));
     }
-    if (spesa.length) voce('carrello', 'arancio', spesa.length === 1 ? '1 prodotto sta per finire' : spesa.length + ' prodotti stanno per finire', spesa.length > 3 ? spesa.slice(0, 3).join(', ') + ' e altri ' + (spesa.length - 3) : magElenca(spesa));
+    /* Fino a quattro nomi si dicono tutti; oltre, i primi tre e quanti altri ("e altri 2": mai "e altri 1"). */
+    if (spesa.length) voce('carrello', 'arancio', spesa.length === 1 ? '1 prodotto sta per finire' : spesa.length + ' prodotti stanno per finire', spesa.length > 4 ? spesa.slice(0, 3).join(', ') + ' e altri ' + (spesa.length - 3) : magElenca(spesa));
     if (tardi.length) voce('furgone', 'indaco', tardi.length === 1 ? 'Un ordine è in ritardo' : tardi.length + ' ordini sono in ritardo',
       (tardi[0].tipo === 'biancheria' ? 'la biancheria doveva arrivare ' : 'i prodotti comprati dovevano arrivare ') + magGiornoDetto(tardi[0].consegna, c.oggi) + (tardi.length > 1 ? ', e non è il solo' : ''));
   }
@@ -271,8 +329,9 @@ function magCardOggi() {
    il giorno in cui finisce): fra due soggiorni con un numero diverso di ospiti la differenza si pareggia al cambio dopo.
    Senza articoli di biancheria non c'è niente da dire. */
 function magDaPortare(p, pross) {
-  const chi = pross || p, ospiti = G.magazzino.ospitiDi(chi, S.d.unita[chi.unitaId]);
-  const pezzi = G.magazzino.corredo(arr('articoli'), { ospiti, notti: notti(chi) });
+  const chi = pross || p, u = S.d.unita[chi.unitaId], ospiti = G.magazzino.ospitiDi(chi, u);
+  /* Solo la biancheria che si usa nella struttura di quella camera. */
+  const pezzi = G.magazzino.corredo(arr('articoli'), { ospiti, notti: notti(chi) }, u ? u.strutturaId : undefined);
   return pezzi.length ? `<p class="mg-porta">Da portare per ${plur(ospiti, 'ospite', 'ospiti')}: ${esc(pezzi.map(x => G.magazzino.pezzi(x.q, x.nome)).join(', '))}</p>` : '';
 }
 
@@ -280,7 +339,7 @@ function magDaPortare(p, pross) {
 function magRiga(r) {
   const a = r.a, id = esc(a.id), nome = String(a.nome || '').trim() || 'Senza nome';
   const chi = `<button type="button" class="mg-nome" data-act="mag-articolo" data-id="${id}" title="Cambia questo articolo"><b>${esc(nome)}</b><small>${esc(magRegola(a))}</small></button>`;
-  if (r.spento) return `<div class="mg-riga spento">${chi}<div class="mg-q"><span>Non in uso</span></div></div>`;
+  if (r.spento) return `<div class="mg-riga spento">${chi}<div class="mg-q"><span>${r.altrove ? 'Non si usa qui' : 'Non in uso'}</span></div></div>`;
   const q = r.q, numero = q.n ? `<p>${q.pre ? `<i>${q.pre}</i>` : ''}<b>${q.n}</b></p><small>contato ${esc(magGiornoDetto(r.s.quando, r.oggi))}</small>` : `<span>${q.t}</span>`;
   return `<div class="mg-riga${r.d ? '' : ' senza'}">${chi}<div class="mg-q ${q.k}">${numero}</div>${r.d ? `<div class="mg-d">${pill(r.d.t, r.d.k)}</div>` : ''}
     <div class="mg-az"><button type="button" class="btn" data-act="mag-conta" data-id="${id}" aria-label="Conta ${esc(nome)}">Conta</button></div></div>`;
@@ -293,15 +352,17 @@ function magElenco(tipo, righe) {
     h: mie.length ? `<div class="righe">${mie.map(magRiga).join('')}</div>`
       : `<div class="card-b"><p class="muted small">${lino ? 'Nessun articolo di biancheria.' : 'Nessun prodotto.'}</p><div><button type="button" class="btn sm" data-act="mag-nuovo" data-v="${tipo}">${icona('plus')}${lino ? 'Aggiungi la biancheria' : 'Aggiungi un prodotto'}</button></div></div>` });
 }
-/* "Parti dagli articoli consigliati": aggiunge quelli che non ci sono già (per nome), tutti insieme. */
+/* "Parti dagli articoli consigliati": aggiunge quelli che non ci sono già (per nome), tutti insieme, in una scrittura sola che riesce o
+   fallisce tutta. Ognuno ha un id fisso, ricavato dal nome: premuto due volte, anche da due dispositivi nello stesso momento, non crea doppioni. */
+const magIdConsigliato = nome => 'consigliato-' + String(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function magConsigliati() {
   if (ui.mag.occupato) return;
   ui.mag.occupato = true;
   try {
     const ci = new Set(arr('articoli').map(a => String(a.nome || '').trim().toLowerCase()));
     const nuovi = G.magazzino.ARTICOLI_CONSIGLIATI.filter(a => !ci.has(a.nome.toLowerCase()));
-    const fatti = (await Promise.all(nuovi.map(a => salva('articoli', nuovoId(), { ...a })))).filter(Boolean).length;
-    if (fatti) toast(plur(fatti, 'articolo aggiunto', 'articoli aggiunti') + '. Ora conta quanti ce ne sono.');
+    const fatti = nuovi.length ? await aggiungiNuove('articoli', nuovi.map(a => ({ id: magIdConsigliato(a.nome), data: { ...a } }))) : 0;
+    if (fatti > 0) toast(plur(fatti, 'articolo aggiunto', 'articoli aggiunti') + '. Ora conta quanti ce ne sono.');
   } finally { ui.mag.occupato = false; }
   render();
 }
@@ -331,11 +392,15 @@ function magGuscio(o) {
 }
 /* Il posto dell'errore di un campo, subito sotto: vuoto finché non serve. Il campo "x" ha id mg-x, il suo errore mg-e-x. */
 const magErr = (f, campo) => `<p class="mg-err" id="mg-e-${esc(campo)}" role="alert">${esc((f.err || {})[campo] || '')}</p>`;
-/* Scrive gli errori accanto ai campi e porta il cursore sul primo che non va. */
+/* Scrive gli errori accanto ai campi e porta il cursore sul primo che non va, nell'ordine in cui sono nella pagina (non in quello in cui
+   sono stati trovati). Per «Dove si usa», che non è un campo, sulla prima casella. Poi si assicura che il messaggio si veda. */
 function magErrori(f) {
-  document.querySelectorAll('#mag-form .mg-err').forEach(el => { el.textContent = (f.err || {})[el.id.slice(5)] || ''; });
-  const primo = Object.keys(f.err || {})[0], campo = primo ? document.getElementById('mg-' + primo) : null;
+  let primo = null;
+  document.querySelectorAll('#mag-form .mg-err').forEach(el => { const t = (f.err || {})[el.id.slice(5)] || ''; el.textContent = t; if (t && !primo) primo = el; });
+  if (!primo) return;
+  const k = primo.id.slice(5), campo = document.getElementById('mg-' + k) || (k === 'dove' ? document.querySelector('#mag-form [data-mag^="u-"]') : null);
   if (campo) { campo.focus(); if (campo.select) campo.select(); }
+  if (primo.scrollIntoView) primo.scrollIntoView({ block: 'nearest' });
 }
 /* Mentre si scrive in un campo del foglio (data-mag): il valore finisce in ui.mag.foglio e il suo errore sparisce.
    Con soloSeNuovo (all'uscita dal campo) non fa niente se il valore è già quello: così un errore appena mostrato resta finché non si corregge. */
@@ -353,21 +418,31 @@ function magPasso(btn, di) {
   const campo = btn.parentElement.querySelector('input'); if (!campo) return;
   const v = magNum(campo.value), ora = Number.isFinite(v) ? v : 0, passo = Number(btn.parentElement.dataset.passo) || 1;
   const nuovo = passo > 1 ? (di > 0 ? Math.floor(ora / passo) + 1 : Math.ceil(ora / passo) - 1) * passo : ora + di;
-  campo.value = String(Math.round(Math.min(9999, Math.max(0, nuovo)) * 100) / 100);
+  campo.value = magVirgola(Math.round(Math.min(9999, Math.max(0, nuovo)) * 100) / 100);
   campo.dispatchEvent(new Event('input', { bubbles: true }));
 }
 /* cls "stretto" è la misura per le righe di un elenco; passo è la confezione, quando è più di un pezzo. */
 function magPassoHtml(campo, valore, attr, etichetta, cls, passo) {
   const p = passo > 1 ? passo : 1;
   return `<div class="mg-passo${cls ? ' ' + cls : ''}"${p > 1 ? ` data-passo="${p}"` : ''}><button type="button" class="mg-pm" data-act="mag-meno" aria-label="${p > 1 ? p + ' in meno' : 'Uno in meno'}">${icona('meno')}</button>
-    <input id="mg-${esc(campo)}" class="mg-num" data-mag="${esc(campo)}" type="number" min="0" max="9999" autocomplete="off" enterkeyhint="done" aria-label="${esc(etichetta)}" value="${esc(valore)}" placeholder="0" ${attr || ''}>
+    <input id="mg-${esc(campo)}" class="mg-num" data-mag="${esc(campo)}" type="text" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="${esc(etichetta)}" value="${esc(valore)}" placeholder="0" ${attr || ''}>
     <button type="button" class="mg-pm" data-act="mag-piu" aria-label="${p > 1 ? p + ' in più' : 'Uno in più'}">${icona('plus')}</button></div>`;
 }
 /* Quello che si salva da un foglio: i campi cambiati qui prendono il valore scritto, gli altri restano come sono nell'archivio adesso
-   (nel frattempo qualcuno può averli cambiati da un altro dispositivo). */
+   (nel frattempo qualcuno può averli cambiati da un altro dispositivo).
+   Un campo che è un oggetto (dove si usa, le scorte minime per struttura) si unisce voce per voce: due dispositivi che cambiano due strutture
+   diverse non si scrivono sopra. */
+const magOggetto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 function magUnisci(adesso, base, scritto) {
   const out = { ...adesso };
-  for (const k of Object.keys(scritto)) if (!stesso(scritto[k], (base || {})[k])) out[k] = scritto[k];
+  for (const k of Object.keys(scritto)) {
+    const v = scritto[k], b = (base || {})[k];
+    if (stesso(v, b)) continue;
+    if (!magOggetto(v) || !(b == null || magOggetto(b))) { out[k] = v; continue; }
+    const o = { ...(magOggetto(out[k]) ? out[k] : {}) };
+    for (const kk of new Set(Object.keys(v).concat(Object.keys(b || {})))) if (!stesso(v[kk], (b || {})[kk])) { if (v[kk] === undefined) delete o[kk]; else o[kk] = v[kk]; }
+    out[k] = o;
+  }
   return out;
 }
 /* Salva il foglio aperto e, se è andata, lo chiude. Un secondo tocco mentre sta salvando, o mentre il foglio si chiude, non fa niente. */
@@ -387,7 +462,7 @@ function magApriConta(id) {
   const a = S.d.articoli[id], sid = magSid(); if (!a || !sid) return;
   const q = G.magazzino.scorta({ ...a, id }, sid, G.todayStr(), magDati()).q;
   /* Si parte da quello che dicono i conti: spesso basta confermare, o ritoccare con meno e più. */
-  const v = q == null ? '' : String(Math.max(0, a.tipo === 'biancheria' ? Math.round(q) : Math.round(q * 10) / 10));
+  const v = q == null ? '' : magVirgola(Math.max(0, a.tipo === 'biancheria' ? Math.round(q) : Math.round(q * 10) / 10));
   magApri({ tipo: 'conta', id, sid, b: { v }, err: {} });
 }
 /* Com'è andata dall'ultimo conteggio, in una frase. */
@@ -410,13 +485,13 @@ MAG_FOGLI.conta = {
     /* Quello che è stato ordinato e non è ancora segnato come arrivato: se è già sullo scaffale, contandolo adesso e segnando l'arrivo dopo finirebbe nei conti due volte. */
     const inArrivo = dati.ordini.filter(o => o.stato === 'inviato' && o.strutturaId === f.sid).reduce((t, o) => t + (Array.isArray(o.righe) ? o.righe : []).reduce((x, r) => x + (r && r.articoloId === f.id ? Math.max(0, magNum(r.q) || 0) : 0), 0), 0);
     return magGuscio({ ico: k.ico, col: k.col, t: esc(String(a.nome || '').trim() || 'Senza nome'), s: (piu ? pill(piu.nome) : '') + `<span class="muted small${piu ? ' solo-largo' : ''}">${esc(magRegola(a))}</span>`, salva: 'Salva il conteggio',
-      h: bloccoDlg('check', 'Quanti ce ne sono adesso?', `${magPassoHtml('v', f.b.v, lino ? 'step="1" inputmode="numeric"' : 'step="any" inputmode="decimal"', 'Quanti ce ne sono adesso')}${magErr(f, 'v')}<p class="muted small mg-centro">${esc(consiglio)}</p>`)
+      h: bloccoDlg('check', 'Quanti ce ne sono adesso?', `${magPassoHtml('v', f.b.v, lino ? 'inputmode="numeric"' : 'inputmode="decimal"', 'Quanti ce ne sono adesso')}${magErr(f, 'v')}<p class="muted small mg-centro">${esc(consiglio)}</p>`)
         + bloccoDlg('nota', 'Che cosa dicono i conti', `<p class="small">${esc(magStoria(G.magazzino.scorta(a, f.sid, oggi, dati), oggi))}</p>`
           + (inArrivo ? `<p class="small muted">${inArrivo === 1 ? 'Ce n\'è 1 in arrivo, non ancora segnato come arrivato. Se è' : 'Ce ne sono ' + magCifra(inArrivo) + ' in arrivo, non ancora segnati come arrivati. Se sono'} già sullo scaffale, chiudi e segna prima l'arrivo: così non ${inArrivo === 1 ? 'finisce' : 'finiscono'} nei conti due volte.</p>` : '')) });
   },
   async salva(f) {
     const v = magNum(f.b.v), lino = (S.d.articoli[f.id] || {}).tipo === 'biancheria';
-    const err = !Number.isFinite(v) ? 'Scrivi quanti ce ne sono: va bene anche zero.' : v < 0 ? 'Il numero non può essere sotto zero.' : v > 9999 ? 'Sembra troppo: controlla il numero.' : lino && !Number.isInteger(v) ? 'La biancheria si conta a pezzi interi, senza virgola.' : '';
+    const err = !Number.isFinite(v) ? magNonNumero(f.b.v, 'Scrivi quanti ce ne sono: va bene anche zero.') : v < 0 ? 'Il numero non può essere sotto zero.' : v > 9999 ? 'Sembra troppo: controlla il numero.' : lino && !Number.isInteger(v) ? 'La biancheria si conta a pezzi interi, senza virgola.' : '';
     if (err) { f.err = { v: err }; magErrori(f); return false; }
     /* Prima di scrivere si rilegge: l'articolo può essere cambiato altrove (un altro conteggio, un'altra struttura) e non gli si scrive sopra. */
     await rileggi('articoli', f.id);
@@ -431,28 +506,61 @@ MAG_FOGLI.conta = {
 };
 
 /* ----- Aggiungere o cambiare un articolo ----- */
+/* Il foglio di un articolo. Le strutture (ss) si fissano all'apertura. Con più strutture si sceglie dove l'articolo si usa (u-<struttura>)
+   e, se serve, una scorta minima diversa per una struttura (m-<struttura>: vuota vuol dire quella dell'articolo). */
 function magApriArticolo(id, tipo) {
   const a = id ? S.d.articoli[id] : null; if (id && !a) return;
+  const ss = magStrutture().map(s => ({ id: s.id, nome: String(s.nome || '').trim() || 'Struttura' }));
   const b = a ? { nome: String(a.nome || ''), tipo: a.tipo === 'biancheria' ? 'biancheria' : 'prodotto', quanto: magInCampo(a.quanto), per: MAG_PER[a.per] ? a.per : 'cambio', minimo: magInCampo(a.minimo ?? 0), confezione: magInCampo(a.confezione ?? 1), link: String(a.link || ''), attivo: a.attivo !== false }
     : { nome: '', tipo: tipo === 'biancheria' ? 'biancheria' : 'prodotto', quanto: '1', per: tipo === 'biancheria' ? 'ospite' : 'cambio', minimo: '0', confezione: '1', link: '', attivo: true };
-  magApri({ tipo: 'articolo', id: id || '', nome: a ? String(a.nome || '').trim() : '', b, base: a ? magLeggiArticolo(b, id).doc : {}, err: {} });
+  const proprio = sid => a && magOggetto(a.minimi) && Number.isFinite(magNum(a.minimi[sid])) ? a.minimi[sid] : null;
+  /* «Dove si usa» c'è con più strutture. Con una sola c'è soltanto se lì l'articolo risulta non usato (segnato quando le strutture erano di più):
+     altrimenti non si potrebbe più rimetterlo. */
+  const uno = ss.length === 1 ? ss[0].id : '', dove = ss.length > 1 || !!(uno && a && magOggetto(a.strutture) && a.strutture[uno] === false);
+  if (dove) for (const s of ss) { b['u-' + s.id] = a ? G.magazzino.inUso({ ...a, attivo: true }, s.id) : true; b['m-' + s.id] = proprio(s.id) == null ? '' : magInCampo(proprio(s.id)); }
+  /* Con una struttura sola la scorta minima è un campo solo: se quella struttura ne aveva una sua, è quella che si vede, e si cambia solo quella
+     (la scorta minima dell'articolo resta com'è: vale per le strutture che oggi non ci sono, quando torneranno). */
+  const solo = !dove && uno && proprio(uno) != null ? uno : '';
+  if (solo) b.minimo = magInCampo(proprio(solo));
+  const nome = a ? String(a.nome || '').trim() : '';
+  magApri({ tipo: 'articolo', id: id || '', nome, ss, dove, solo, b, base: a ? magLeggiArticolo(b, id, ss, nome, solo, dove).doc : {}, err: {} });
 }
-/* Controlla quello che è scritto nel foglio di un articolo: restituisce gli errori, campo per campo, e l'articolo com'è da salvare. */
-function magLeggiArticolo(b, id) {
-  const err = {}, nome = String(b.nome || '').replace(/\s+/g, ' ').trim(), tipo = b.tipo === 'biancheria' ? 'biancheria' : 'prodotto';
-  const quanto = magNum(b.quanto), minimo = b.minimo === '' ? 0 : magNum(b.minimo), confezione = b.confezione === '' ? 1 : magNum(b.confezione);
+/* Controlla quello che è scritto nel foglio di un articolo: restituisce gli errori, campo per campo, e l'articolo com'è da salvare.
+   "nomePrima" è il nome all'apertura: un nome già usato da un altro articolo si segnala solo se lo si sta cambiando (così un doppione,
+   comunque sia nato, resta modificabile). "solo": con una struttura sola che ha una scorta minima sua, il campo della scorta minima è quella,
+   e si scrive solo quella. "dove": c'è il riquadro «Dove si usa» (con più strutture; con una sola, se lì l'articolo risultava non usato). */
+function magLeggiArticolo(b, id, ss, nomePrima, solo, dove) {
+  const err = {}, nome = String(b.nome || '').replace(/\s+/g, ' ').trim(), tipo = b.tipo === 'biancheria' ? 'biancheria' : 'prodotto', per = MAG_PER[b.per] ? b.per : 'cambio';
+  const quanto = magNum(b.quanto), minimo = b.minimo === '' ? 0 : magNum(b.minimo), confezione = b.confezione === '' ? 1 : magNum(b.confezione), strutture = ss || [], piu = dove ?? strutture.length > 1;
+  /* Le scorte minime delle strutture: vuote valgono quella dell'articolo. */
+  const minimi = {};
+  if (piu) for (const s of strutture) {
+    const k = 'm-' + s.id, t = String(b[k] ?? '').trim(), v = t === '' ? undefined : magNum(t);
+    if (v === undefined) minimi[s.id] = undefined;
+    else if (!Number.isFinite(v)) err[k] = magNonNumero(t, 'Scrivi un numero, oppure lascia vuoto: vale quella qui sopra.');
+    else if (v < 0) err[k] = 'La scorta minima non può essere sotto zero.'; else if (v > 9999) err[k] = 'Sembra troppo: controlla il numero.'; else minimi[s.id] = v;
+  }
   /* Un indirizzo scritto senza "https://" davanti (www.esempio.it/…) lo si completa; tutto quello che non è https non diventa un link. */
   const scritto = String(b.link || '').trim(), link = tipo === 'prodotto' ? G.magazzino.link(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(scritto) ? 'https://' + scritto : scritto) : '';
   if (!nome) err.nome = 'Scrivi il nome dell\'articolo.';
-  else if (arr('articoli').some(a => a.id !== id && String(a.nome || '').trim().toLowerCase() === nome.toLowerCase())) err.nome = 'C\'è già un articolo con questo nome.';
-  if (!(quanto > 0)) err.quanto = 'Scrivi quanti ne servono: un numero più grande di zero. Va bene anche 0,5.';
+  else if ((!id || nome.toLowerCase() !== String(nomePrima || '').trim().toLowerCase()) && arr('articoli').some(a => a.id !== id && String(a.nome || '').trim().toLowerCase() === nome.toLowerCase())) err.nome = 'C\'è già un articolo con questo nome.';
+  if (!(quanto > 0)) err.quanto = magNonNumero(b.quanto, 'Scrivi quanti ne servono: un numero più grande di zero.' + (tipo === 'biancheria' && per === 'cambio' ? '' : ' Va bene anche 0,5.'));
   else if (quanto > 999) err.quanto = 'Sembra troppo: controlla il numero.';
-  if (!(minimo >= 0)) err.minimo = 'La scorta minima non può essere sotto zero.';
+  /* La biancheria a ogni cambio si porta a pezzi interi: "mezzo a ogni cambio" i conti lo leggerebbero come uno a ogni cambio. */
+  else if (tipo === 'biancheria' && per === 'cambio' && !Number.isInteger(quanto)) err.quanto = 'A ogni cambio la biancheria si porta a pezzi interi: scrivi 1, 2, 3…';
+  if (!Number.isFinite(minimo)) err.minimo = magNonNumero(b.minimo, 'Scrivi un numero: va bene anche zero.');
+  else if (minimo < 0) err.minimo = 'La scorta minima non può essere sotto zero.';
   else if (minimo > 9999) err.minimo = 'Sembra troppo: controlla il numero.';
-  if (!(confezione >= 1) || !Number.isInteger(confezione)) err.confezione = 'Una confezione ha almeno un pezzo: scrivi un numero intero, senza virgola.';
+  const spenti = piu ? strutture.filter(s => b['u-' + s.id] === false).map(s => s.id) : [];
+  /* Con una struttura sola si può lasciarla senza segno: l'articolo può essere di una struttura che oggi è chiusa. */
+  if (strutture.length > 1 && b.attivo !== false && spenti.length === strutture.length) err.dove = id ? 'Scegli almeno una struttura, oppure togli il segno da «Questo articolo si usa».' : 'Scegli almeno una struttura.';
+  if (!(confezione >= 1) || !Number.isInteger(confezione)) err.confezione = magNonNumero(b.confezione, 'Una confezione ha almeno un pezzo: scrivi un numero intero, senza virgola.');
   else if (confezione > 9999) err.confezione = 'Sembra troppo: controlla il numero.';
   if (tipo === 'prodotto' && scritto && !link) err.link = 'Il link deve cominciare con https://';
-  return { err, doc: { nome, tipo, quanto, per: MAG_PER[b.per] ? b.per : 'cambio', minimo, confezione, link, attivo: b.attivo !== false } };
+  const doc = { nome, tipo, quanto, per, minimo, confezione, link, attivo: b.attivo !== false };
+  if (piu) { doc.minimi = minimi; doc.strutture = Object.fromEntries(strutture.map(s => [s.id, spenti.includes(s.id) ? false : undefined])); }
+  else if (solo) { doc.minimi = { [solo]: minimo }; delete doc.minimo; }
+  return { err, doc };
 }
 /* La regola che si sta scrivendo, detta a parole e con un esempio. */
 function magEsempio(b) {
@@ -463,22 +571,29 @@ function magEsempio(b) {
 MAG_FOGLI.articolo = {
   fuoco: f => f.id ? '' : '#mg-nome',
   html(f) {
-    const b = f.b, k = MAG_TIPO[b.tipo];
+    const b = f.b, k = MAG_TIPO[b.tipo], ss = f.ss || [];
+    /* In un articolo nuovo Invio porta al campo dopo (vedi 80-azioni.js): salvare con i valori di partenza, prima di aver scelto il tipo, sarebbe un errore. */
+    const invio = f.id ? 'done' : 'next';
+    /* Con più strutture: dove si usa, e una scorta minima diversa dove serve (vuota: quella qui sopra). */
+    const dove = !(f.dove ?? ss.length > 1) ? '' : bloccoDlg('casa', 'Dove si usa', `<div class="mg-dove">${ss.map(s => `<div class="mg-dove-r"><label class="check"><input type="checkbox" id="mg-u-${esc(s.id)}" data-mag="u-${esc(s.id)}"${b['u-' + s.id] !== false ? ' checked' : ''}> ${esc(s.nome)}</label>
+          <div class="f"><label for="mg-m-${esc(s.id)}">Scorta minima qui</label><input id="mg-m-${esc(s.id)}" class="mg-min" data-mag="m-${esc(s.id)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${invio}" value="${esc(b['m-' + s.id])}" placeholder="${esc(magInCampo(b.minimo) || '0')}">${magErr(f, 'm-' + s.id)}</div></div>`).join('')}</div>${magErr(f, 'dove')}
+        <p class="muted small">Togli il segno dove questo articolo non c'è: lì non entra negli ordini, nella lista della spesa e in «Da portare». La scorta minima di una struttura, se la scrivi, vale lì al posto di quella qui sopra.</p>`);
     return magGuscio({ ico: k.ico, col: k.col, t: f.id ? esc(f.nome || 'Senza nome') : 'Nuovo articolo', s: `<span class="muted small">${f.id ? 'Cambia quello che serve, poi salva' : 'Biancheria della lavanderia o un prodotto da comprare'}</span>`,
       sx: f.id ? '<button type="button" class="btn danger" data-act="mag-elimina">Elimina</button>' : '',
       salva: f.id ? '<span class="t-lunga">Salva articolo</span><span class="t-corta">Salva</span>' : '<span class="t-lunga">Aggiungi articolo</span><span class="t-corta">Aggiungi</span>',
-      h: bloccoDlg('nota', 'Che cos\'è', `<div class="f"><label for="mg-nome">Nome</label><input id="mg-nome" data-mag="nome" maxlength="60" autocomplete="off" value="${esc(b.nome)}" placeholder="Per esempio Telo doccia">${magErr(f, 'nome')}</div>
+      h: bloccoDlg('nota', 'Che cos\'è', `<div class="f"><label for="mg-nome">Nome</label><input id="mg-nome" data-mag="nome" maxlength="60" autocomplete="off" enterkeyhint="${invio}" value="${esc(b.nome)}" placeholder="Per esempio Telo doccia">${magErr(f, 'nome')}</div>
           <div class="f"><label id="mg-tipo-et">Che tipo di articolo</label><div class="seg mg-seg" role="group" aria-labelledby="mg-tipo-et">${['biancheria', 'prodotto'].map(v => `<button type="button" data-act="mag-tipo" data-v="${v}" aria-pressed="${v === b.tipo}">${v === 'biancheria' ? 'Biancheria' : 'Prodotto'}</button>`).join('')}</div>
             <p class="muted small" id="mg-tipo-nota">${k.nota}</p></div>`)
-        + bloccoDlg('utenti', 'Quanto ne serve', `<div class="grid due mg-campi"><div class="f"><label for="mg-quanto">Quanti ne servono</label><input id="mg-quanto" data-mag="quanto" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.quanto)}" placeholder="1">${magErr(f, 'quanto')}</div>
+        + bloccoDlg('utenti', 'Quanto ne serve', `<div class="grid due mg-campi"><div class="f"><label for="mg-quanto">Quanti ne servono</label><input id="mg-quanto" data-mag="quanto" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${invio}" value="${esc(b.quanto)}" placeholder="1">${magErr(f, 'quanto')}</div>
             <div class="f"><label for="mg-per">Ogni quanto</label><select id="mg-per" data-mag="per">${Object.entries(MAG_PER).map(([v, l]) => `<option value="${v}"${v === b.per ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
           <p class="muted small" id="mg-esempio">${esc(magEsempio(b))}</p>`)
-        + bloccoDlg('magazzino', 'Scorta e confezioni', `<div class="grid due mg-campi"><div class="f"><label for="mg-minimo">Scorta minima</label><input id="mg-minimo" data-mag="minimo" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.minimo)}" placeholder="0">${magErr(f, 'minimo')}</div>
-            <div class="f"><label for="mg-confezione" id="mg-conf-et">${k.conf}</label><input id="mg-confezione" data-mag="confezione" type="number" min="1" step="1" inputmode="numeric" value="${esc(b.confezione)}" placeholder="1">${magErr(f, 'confezione')}</div></div>
+        + bloccoDlg('magazzino', 'Scorta e confezioni', `<div class="grid due mg-campi"><div class="f"><label for="mg-minimo">Scorta minima</label><input id="mg-minimo" data-mag="minimo" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${invio}" value="${esc(b.minimo)}" placeholder="0">${magErr(f, 'minimo')}</div>
+            <div class="f"><label for="mg-confezione" id="mg-conf-et">${k.conf}</label><input id="mg-confezione" data-mag="confezione" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="${invio}" value="${esc(b.confezione)}" placeholder="1">${magErr(f, 'confezione')}</div></div>
           <p class="muted small">Sotto la scorta minima non si deve scendere mai: prima di arrivarci il gestionale propone di prenderne ancora, sempre a confezioni intere.</p>`)
-        + `<div class="blocco" id="mg-link-b"${b.tipo === 'prodotto' ? '' : ' hidden'}><h3>${ico('link')}Dove si compra</h3><div class="f"><label for="mg-link">Link alla pagina del prodotto, se vuoi</label><input id="mg-link" data-mag="link" type="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(b.link)}" placeholder="https://…">${magErr(f, 'link')}</div>
+        + `<div class="blocco" id="mg-link-b"${b.tipo === 'prodotto' ? '' : ' hidden'}><h3>${ico('link')}Dove si compra</h3><div class="f"><label for="mg-link">Link alla pagina del prodotto, se vuoi</label><input id="mg-link" data-mag="link" type="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="${invio}" value="${esc(b.link)}" placeholder="https://…">${magErr(f, 'link')}</div>
           <p class="muted small">Serve ad aprire la pagina dalla lista della spesa. Il gestionale non compra niente.</p></div>`
-        + (f.id ? bloccoDlg('check', 'In uso', `<label class="check"><input type="checkbox" id="mg-attivo" data-mag="attivo" ${b.attivo ? 'checked' : ''}> Questo articolo si usa</label><p class="muted small">Se togli il segno resta in elenco, ma non entra più negli ordini e nella lista della spesa.</p>`) : '') });
+        + dove
+        + (f.id ? bloccoDlg('check', 'In uso', `<label class="check"><input type="checkbox" id="mg-attivo" data-mag="attivo" ${b.attivo ? 'checked' : ''}> Questo articolo si usa</label><p class="muted small">Se togli il segno resta in elenco, ma non entra più negli ordini, nella lista della spesa e in «Da portare», in nessuna struttura.</p>`) : '') });
   },
   vivo(f) {
     const b = f.b, k = MAG_TIPO[b.tipo], metti = (s, t) => { const el = $(s); if (el) el.textContent = t; }, tile = $('#mg-tile'), link = $('#mg-link-b');
@@ -486,9 +601,11 @@ MAG_FOGLI.articolo = {
     metti('#mg-tipo-nota', k.nota); metti('#mg-conf-et', k.conf); metti('#mg-esempio', magEsempio(b));
     if (link) link.hidden = b.tipo !== 'prodotto';
     if (tile) { tile.style.setProperty('--c', 'var(--' + k.col + ')'); tile.innerHTML = icona(k.ico); }
+    /* Una scorta minima di struttura lasciata vuota vale quella dell'articolo: il campo la mostra come suggerimento. */
+    document.querySelectorAll('#mag-form .mg-min').forEach(x => { x.placeholder = magInCampo(b.minimo) || '0'; });
   },
   async salva(f) {
-    const r = magLeggiArticolo(f.b, f.id);
+    const r = magLeggiArticolo(f.b, f.id, f.ss, f.nome, f.solo, f.dove);
     if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
     if (f.id) await rileggi('articoli', f.id);
     if (ui.mag.foglio !== f) return false;
@@ -541,14 +658,14 @@ function magConsegnaParole(b) {
 }
 MAG_FOGLI.regole = {
   html(f) {
-    const b = f.b, giorni = (campo, etichetta, min, max) => `<div class="f"><label for="mg-${campo}">${etichetta}</label><input id="mg-${campo}" data-mag="${campo}" type="number" min="${min}" max="${max}" step="1" inputmode="numeric" value="${esc(b[campo])}">${magErr(f, campo)}</div>`;
+    const b = f.b, giorni = (campo, etichetta) => `<div class="f"><label for="mg-${campo}">${etichetta}</label><input id="mg-${campo}" data-mag="${campo}" type="text" inputmode="numeric" autocomplete="off" value="${esc(b[campo])}">${magErr(f, campo)}</div>`;
     return magGuscio({ ico: 'impostazioni', col: 'indaco', t: 'Lavanderia e regole', s: '<span class="muted small">Valgono per tutte le strutture</span>', salva: '<span class="t-lunga">Salva le regole</span><span class="t-corta">Salva</span>',
       h: bloccoDlg('letto', 'La lavanderia', `<div class="grid due mg-campi"><div class="f"><label for="mg-nome">Nome</label><input id="mg-nome" data-mag="nome" maxlength="60" autocomplete="off" value="${esc(b.nome)}" placeholder="Per esempio Lavanderia del centro"></div>
             <div class="f"><label for="mg-contatto">WhatsApp o email, se vuoi</label><input id="mg-contatto" data-mag="contatto" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(b.contatto)}" placeholder="+39… oppure nome@esempio.it">${magErr(f, 'contatto')}</div></div>
           <p class="muted small">Con il contatto, il messaggio dell'ordine si apre già pronto su WhatsApp o nella posta. Lo mandi sempre tu.</p>`)
         + bloccoDlg('planning', 'Quando consegna', `<div class="f"><label id="mg-g-et">Giorni di consegna</label><div class="mg-giorni" role="group" aria-labelledby="mg-g-et">${MAG_GIORNI.map(([corto, lungo], i) => `<button type="button" class="chip" data-act="mag-giorno" data-v="${i + 1}" aria-pressed="${b.giorni.includes(i + 1)}" aria-label="${lungo.replace(/^\S+ /, '')}">${corto}</button>`).join('')}</div></div>
-          ${giorni('anticipo', 'Giorni di anticipo per mandare l\'ordine', 0, 30)}<p class="muted small" id="mg-consegna">${esc(magConsegnaParole(b))}</p>`)
-        + bloccoDlg('magazzino', 'La lista della spesa', `<div class="grid due mg-campi">${giorni('giorniSpesa', 'Guarda avanti di, giorni', 0, 365)}${giorni('copertura', 'Un acquisto deve bastare per, giorni', 1, 365)}</div>
+          ${giorni('anticipo', 'Giorni di anticipo per mandare l\'ordine')}<p class="muted small" id="mg-consegna">${esc(magConsegnaParole(b))}</p>`)
+        + bloccoDlg('magazzino', 'La lista della spesa', `<div class="grid due mg-campi">${giorni('giorniSpesa', 'Quanti giorni avanti guarda la lista')}${giorni('copertura', 'Per quanti giorni deve bastare un acquisto')}</div>
           <p class="muted small">In lista entrano i prodotti che in quei giorni scendono sotto la scorta minima, con quanti comprarne per stare tranquilli.</p>`) });
   },
   vivo(f) { const el = $('#mg-consegna'); if (el) el.textContent = magConsegnaParole(f.b); },
@@ -577,13 +694,13 @@ function magGiorno(btn) {
    Le righe si fissano all'apertura (f.righe: k è il nome del campo, poi l'articolo, il nome, la confezione e la riga piccola sotto il nome);
    le quantità scritte stanno in f.b, come in ogni foglio. */
 const magRigaQta = (f, r, interi) => `<div class="mg-qr${magNum(f.b[r.k]) > 0 ? '' : ' zero'}" data-k="${esc(r.k)}"><span><b>${esc(r.nome)}</b><small>${esc(r.sotto)}</small></span>
-  ${magPassoHtml(r.k, f.b[r.k], interi ? 'step="1" inputmode="numeric"' : 'step="any" inputmode="decimal"', r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
+  ${magPassoHtml(r.k, f.b[r.k], interi ? 'inputmode="numeric"' : 'inputmode="decimal"', r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
 /* Legge le quantità: gli errori campo per campo, e le righe con più di zero così come vanno salvate. Un campo lasciato vuoto vale zero. */
 function magLeggiRighe(f, interi) {
   const err = {}, righe = [];
   for (const r of f.righe) {
     const s = String(f.b[r.k] ?? '').trim(), v = s === '' ? 0 : magNum(s);
-    const e = !Number.isFinite(v) ? 'Scrivi un numero: va bene anche zero.' : v < 0 ? 'Il numero non può essere sotto zero.' : v > 9999 ? 'Sembra troppo: controlla il numero.' : interi && !Number.isInteger(v) ? 'La biancheria si conta a pezzi interi, senza virgola.' : '';
+    const e = !Number.isFinite(v) ? magNonNumero(s, 'Scrivi un numero: va bene anche zero.') : v < 0 ? 'Il numero non può essere sotto zero.' : v > 9999 ? 'Sembra troppo: controlla il numero.' : interi && !Number.isInteger(v) ? 'La biancheria si conta a pezzi interi, senza virgola.' : '';
     if (e) err[r.k] = e; else if (v > 0) righe.push({ articoloId: r.articoloId, nome: r.nome, q: Math.round(v * 100) / 100 });
   }
   return { err, righe };
@@ -601,9 +718,11 @@ function magRigheVive(f, interi) {
 
 /* ----- L'ordine alla lavanderia: "Controlla e conferma" -----
    Tutta la biancheria in uso, con le quantità proposte (zero dove non serve). Si correggono, si manda il messaggio (copiato, oppure già pronto
-   su WhatsApp o nella posta: lo manda sempre chi usa l'app) e si segna l'ordine come fatto. */
-function magApriOrdine() {
-  const c = magContesto(), M = G.magazzino, o = M.ordineBiancheria(c.articoli, c.sid, c.oggi, c.regole, c.dati), proposti = {};
+   su WhatsApp o nella posta: lo manda sempre chi usa l'app) e si segna l'ordine come fatto.
+   Con tipo 'aggiunta' il foglio è quello dell'aggiunta all'ordine già mandato per la prossima consegna (vedi G.magazzino.ordineBiancheria). */
+function magApriOrdine(tipo) {
+  const c = magContesto(), M = G.magazzino, tutto = M.ordineBiancheria(c.articoli, c.sid, c.oggi, c.regole, c.dati), aggiunta = tipo === 'aggiunta' && !!tutto.aggiunta;
+  const o = aggiunta ? tutto.aggiunta : tutto, proposti = {};
   o.righe.forEach(r => { proposti[r.articoloId] = r.q; });
   const righe = magLino(c).map(a => {
     const q = proposti[a.id] || 0, mai = M.scorta(a, c.sid, c.oggi, c.dati).q == null;
@@ -612,30 +731,36 @@ function magApriOrdine() {
   if (!c.sid || !righe.length) return;
   const b = {}; righe.forEach(r => { b[r.k] = String(proposti[r.articoloId] || 0); });
   /* Gli ordini che ci sono già adesso: serve a riconoscere, al momento di salvare, uno segnato nel frattempo da un altro dispositivo. */
-  magApri({ tipo: 'ordine', sid: c.sid, consegna: o.consegna, fino: o.fino, righe, b, err: {}, noti: c.dati.ordini.filter(x => x.stato === 'inviato').map(x => x.id) });
+  magApri({ tipo: 'ordine', sid: c.sid, consegna: o.consegna, fino: o.fino, aggiunta, suRichiesta: tutto.suRichiesta, righe, b, err: {}, noti: c.dati.ordini.filter(x => x.stato === 'inviato').map(x => x.id) });
 }
-const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nome, (S.d.strutture[f.sid] || {}).nome, f.consegna, magLeggiRighe(f, true).righe);
+const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nome, (S.d.strutture[f.sid] || {}).nome, f.consegna, magLeggiRighe(f, true).righe, f.aggiunta);
 /* Dove aprire il messaggio già pronto: WhatsApp se il contatto della lavanderia è un numero, la posta se è un indirizzo.
-   È un link normale: lo apre chi lo tocca, e il messaggio lo manda lei. */
-function magLinkMessaggio(msg, sid) {
-  const ct = magContatto(magRegole().lavanderia.contatto), s = String((S.d.strutture[sid] || {}).nome || '').trim();
+   È un link normale: lo apre chi lo tocca, e il messaggio lo manda lei. Nell'oggetto dell'email il giorno di consegna, e per un'aggiunta
+   che è un'aggiunta: nell'elenco della posta della lavanderia non deve sembrare un doppione dell'ordine di prima. */
+function magLinkMessaggio(msg, f) {
+  const ct = magContatto(magRegole().lavanderia.contatto), s = String((S.d.strutture[f.sid] || {}).nome || '').trim();
+  const oggetto = (f.aggiunta ? 'Aggiunta all\'ordine della biancheria per ' : 'Ordine della biancheria per ') + dataLunga(f.consegna) + (s ? ', ' + s : '');
   if (ct.k === 'whatsapp') return { t: 'Apri WhatsApp', ico: 'risposte', href: 'https://wa.me/' + ct.v + '?text=' + encodeURIComponent(msg), nuova: true };
   if (ct.k === 'email') return { t: 'Scrivi un\'email', ico: 'invia', nuova: false,
-    href: 'mailto:' + encodeURIComponent(ct.v).replace(/%40/g, '@') + '?subject=' + encodeURIComponent('Ordine della biancheria' + (s ? ', ' + s : '')) + '&body=' + encodeURIComponent(msg.replace(/\n/g, '\r\n')) };
+    href: 'mailto:' + encodeURIComponent(ct.v).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(oggetto) + '&body=' + encodeURIComponent(msg.replace(/\n/g, '\r\n')) };
   return null;
 }
 MAG_FOGLI.ordine = {
   html(f) {
-    const s = S.d.strutture[f.sid] || {}, msg = magOrdineMsg(f), k = magLinkMessaggio(msg, f.sid), piu = magStrutture().length > 1 && s.nome;
-    return magGuscio({ ico: 'nota', col: 'ottanio', t: 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: 'Segna come ordinato',
-      h: bloccoDlg('letto', 'Che cosa ordinare', `<p class="muted small">Quello che serve per le partenze da ${esc(dataLunga(f.consegna))} fino alla consegna dopo, ${esc(dataLunga(f.fino))}. Correggi i numeri se vuoi.</p>
+    const s = S.d.strutture[f.sid] || {}, msg = magOrdineMsg(f), k = magLinkMessaggio(msg, f), piu = magStrutture().length > 1 && s.nome;
+    /* Che cosa copre la proposta: senza giorni fissi una settimana (non c'è una "consegna dopo"), con un'aggiunta quello che manca oltre all'ordine già mandato. */
+    const copre = f.aggiunta ? `Quello che manca, oltre all'ordine già mandato, per le partenze da ${dataLunga(f.consegna)} ${f.suRichiesta ? 'a ' + dataLunga(G.addDays(f.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(f.fino)}.`
+      : f.suRichiesta ? `Quello che serve per una settimana di partenze, da ${dataLunga(f.consegna)} a ${dataLunga(G.addDays(f.fino, -1))}.`
+      : `Quello che serve per le partenze da ${dataLunga(f.consegna)} fino alla consegna dopo, ${dataLunga(f.fino)}.`;
+    return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato',
+      h: bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)} Correggi i numeri se vuoi.</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, true)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, true))}</p>`)
         + bloccoDlg('risposte', 'Il messaggio per la lavanderia', `<textarea id="mg-msg" class="mg-msg" rows="10" readonly aria-label="Messaggio per la lavanderia" placeholder="Scrivi almeno una quantità: il messaggio compare qui.">${esc(msg)}</textarea>
           <div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${k ? `<a class="btn${msg ? '' : ' spento'}" id="mg-apri"${msg ? ` href="${esc(k.href)}"` : ''}${k.nuova ? ' target="_blank" rel="noopener"' : ''}>${icona(k.ico)}${k.t}</a>` : ''}</div>
-          <p class="muted small">Il gestionale non manda niente: il messaggio lo mandi tu. Poi premi «Segna come ordinato», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}</p>`) });
+          <p class="muted small">Il gestionale non manda niente: il messaggio lo mandi tu. Poi premi «${f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato'}», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}</p>`) });
   },
   vivo(f) {
-    const msg = magOrdineMsg(f), t = $('#mg-msg'), a = $('#mg-apri'), k = a && magLinkMessaggio(msg, f.sid);
+    const msg = magOrdineMsg(f), t = $('#mg-msg'), a = $('#mg-apri'), k = a && magLinkMessaggio(msg, f);
     if (t) t.value = msg;
     if (k) { if (msg) a.setAttribute('href', k.href); else a.removeAttribute('href'); a.classList.toggle('spento', !msg); }
     magRigheVive(f, true);
@@ -649,7 +774,7 @@ MAG_FOGLI.ordine = {
     const doppio = arr('ordini').some(o => o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === f.sid && o.consegna === f.consegna && !f.noti.includes(o.id));
     if (doppio && !f.doppio) { f.doppio = true; toast('Per questa consegna c\'è già un ordine, segnato poco fa da un altro dispositivo. Per aggiungerne un altro premi di nuovo.'); return false; }
     if (!await salva('ordini', nuovoId(), { tipo: 'biancheria', strutturaId: f.sid, creato: new Date().toISOString(), consegna: f.consegna, righe: r.righe, stato: 'inviato' })) return false;
-    toast('Segnato come ordinato. Quando la biancheria arriva, premi «È arrivato».');
+    toast((f.aggiunta ? 'Aggiunta segnata.' : 'Segnato come ordinato.') + ' Quando la biancheria arriva, premi «È arrivato».');
     return true;
   }
 };
@@ -662,6 +787,15 @@ async function magCopiaMsg() {
   else { toast('Da qui non riesco a copiare: il testo è selezionato, copialo a mano.'); const m = $('#mg-msg'); if (m) { m.focus(); m.select(); } }
 }
 
+/* La riga in fondo al foglio dell'arrivo: da adesso i pezzi contano, tranne quelli di articoli mai contati in questa struttura.
+   Guarda le righe che non sono a zero (si aggiorna mentre si scrive). */
+function magArrivoNota(f) {
+  const vive = f.righe.filter(r => magNum(f.b[r.k]) > 0), righe = vive.length ? vive : f.righe, mai = magMaiQui(f, righe), uno = mai.length === 1;
+  if (!mai.length) return '<p class="muted small mg-centro">Da adesso questi pezzi contano nella scorta: non serve contare di nuovo.</p>';
+  const chi = magElenca(mai) + (uno ? ' qui non è mai stato contato' : ' qui non sono mai stati contati');
+  return magAvv(esc(mai.length === righe.length ? maiuscola(chi) + ': questi pezzi entrano nei conti solo dopo che ' + (uno ? 'lo' : 'li') + ' conti. Mettili sullo scaffale, poi conta' + (uno ? 'lo' : 'li') + '.'
+    : 'Da adesso questi pezzi contano nella scorta, tranne quelli di ' + magElenca(mai) + ': ' + (uno ? 'qui non è mai stato contato, ed entra' : 'qui non sono mai stati contati, ed entrano') + ' nei conti solo dopo che ' + (uno ? 'lo' : 'li') + ' conti.'));
+}
 /* ----- "È arrivato": quanti pezzi sono arrivati davvero -----
    Si parte dalle quantità ordinate: se è arrivato tutto basta confermare. L'ordine diventa "arrivato", con il giorno e l'istante di adesso:
    da lì la scorta sale da sola nei conti, senza toccare i conteggi. */
@@ -673,11 +807,14 @@ function magApriArrivo(id) {
     return q > 0 ? { k: 'q-' + i, articoloId: r.articoloId, nome: magNomeArt(a || r), conf: magConf(a), chiesti: q, sotto: (lino ? 'ordinati ' : 'comprati ') + magCifra(q) } : null;
   }).filter(Boolean);
   if (!righe.length) { toast('Questo ordine è vuoto: puoi solo annullarlo.'); return; }
-  const b = {}; righe.forEach(r => { b[r.k] = String(r.chiesti); });
+  const b = {}; righe.forEach(r => { b[r.k] = magVirgola(r.chiesti); });
   const consegna = magGiornoValido(o.consegna) ? o.consegna : '', fatto = new Date(o.creato), comprato = isNaN(fatto) ? '' : fatto.getFullYear() + '-' + G.pad2(fatto.getMonth() + 1) + '-' + G.pad2(fatto.getDate());
   /* "dal": il giorno da cui un conteggio può avere già dentro questi pezzi. La biancheria arriva nel giorno di consegna; i prodotti comprati in negozio sono sullo scaffale già il giorno dell'acquisto. */
   magApri({ tipo: 'arrivo', id, sid: o.strutturaId, lino, consegna, dal: lino ? consegna : comprato, righe, b, err: {} });
 }
+/* Gli articoli di un arrivo che in quella struttura non sono mai stati contati: i loro pezzi non entrano nei conti finché non li si conta
+   (la scorta parte sempre da un conteggio), e va detto invece di promettere che la scorta è salita. */
+const magMaiQui = (f, righe) => righe.filter(r => S.d.articoli[r.articoloId] && G.magazzino.scorta({ ...S.d.articoli[r.articoloId], id: r.articoloId }, f.sid, G.todayStr(), magDati()).q == null).map(r => r.nome);
 MAG_FOGLI.arrivo = {
   html(f) {
     const s = S.d.strutture[f.sid] || {}, oggi = G.todayStr(), piu = magStrutture().length > 1 && s.nome;
@@ -689,11 +826,11 @@ MAG_FOGLI.arrivo = {
       h: (contati.length ? `<div class="avviso">${icona('allerta')}<span>${tuttiOggi ? 'Oggi hai già contato ' : f.lino ? 'Dal giorno in cui questo ordine era atteso hai già contato ' : 'Dopo l\'acquisto hai già contato '}${esc(magElenca(contati))}. Se nel conteggio c'erano già i pezzi arrivati, qui scrivi zero: altrimenti finirebbero nei conti due volte.</span></div>` : '')
         + bloccoDlg('check', 'Quanti ne sono arrivati', `<p class="muted small">Se è arrivato tutto basta confermare. Se manca qualcosa, correggi il numero.</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, f.lino)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, f.lino))}</p>`)
-        + '<p class="muted small mg-centro">Da adesso questi pezzi contano nella scorta: non serve contare di nuovo.</p>' });
+        + `<div id="mg-arr-nota">${magArrivoNota(f)}</div>` });
   },
-  vivo(f) { magRigheVive(f, f.lino); },
+  vivo(f) { magRigheVive(f, f.lino); const n = $('#mg-arr-nota'); if (n) n.innerHTML = magArrivoNota(f); },
   async salva(f) {
-    const r = magLeggiRighe(f, f.lino);
+    const r = magLeggiRighe(f, f.lino), mai = magMaiQui(f, r.righe);
     if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
     if (!r.righe.length) { f.err = { [f.righe[0].k]: 'Se non è arrivato niente, chiudi e premi «Annulla l\'ordine».' }; magErrori(f); return false; }
     /* Prima di scrivere si rilegge: da un altro dispositivo l'ordine può essere già stato segnato come arrivato, oppure annullato. */
@@ -703,7 +840,10 @@ MAG_FOGLI.arrivo = {
     if (!o) { toast('Questo ordine non c\'è più: è stato annullato.'); return true; }
     if (o.stato !== 'inviato') { toast('Questo ordine risulta già arrivato: non lo conto una seconda volta.'); return true; }
     if (!await salva('ordini', f.id, { ...o, stato: 'arrivato', arrivato: G.todayStr(), arrivatoOra: new Date().toISOString(), righe: r.righe })) return false;
-    toast('Segnato come arrivato: la scorta è salita.');
+    const uno = mai.length === 1;
+    toast(!mai.length ? 'Segnato come arrivato: la scorta è salita.'
+      : mai.length === r.righe.length ? 'Segnato come arrivato. Ora conta ' + magElenca(mai) + ': prima del conteggio ' + (uno ? 'non entra' : 'non entrano') + ' nei conti.'
+      : 'Segnato come arrivato: la scorta è salita. Conta anche ' + magElenca(mai) + ', ' + (uno ? 'che qui non è mai stato contato.' : 'che qui non sono mai stati contati.'));
     return true;
   }
 };

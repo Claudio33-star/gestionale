@@ -70,7 +70,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length, risposte: astDaGuardare() };
 }
-const VERSIONE = 'Versione 19';
+const VERSIONE = 'Versione 20';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -78,14 +78,17 @@ function railFoot() {
   return `<div class="stato-dati${S.mode === 'cloud' && !S.lento ? '' : ' loc'}" title="${dati}"><i></i><span class="txt">${dati}</span></div>${portali}<span class="versione">${VERSIONE}</span>`;
 }
 const scheletro = () => `<div class="cima"><div class="schel" style="height:286px;border-radius:26px"></div><div class="wgs">${'<div class="schel" style="height:134px"></div>'.repeat(2)}<div class="schel" style="height:134px;grid-column:1 / -1"></div></div></div><div class="camere">${'<div class="schel" style="height:218px"></div>'.repeat(4)}</div><p class="vuoto" role="status">Carico i dati…</p>`;
+const barraScritta = new WeakMap();
 function render() {
   const v = vistaCorrente(), el = $('#vista'), main = $('#main'), st = main.scrollTop, sc = $('.plan-scroll'), sl = sc ? sc.scrollLeft : null;
   const caricando = S.mode === 'avvio' || (S.mode === 'cloud' && !COLL.every(k => S.pronto[k]) && !S.lento);
   const n = caricando ? {} : contatori();
   const cnt = k => n[k] ? `<span class="cnt">${n[k]}</span>` : '';
-  $('#nav').innerHTML = VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join('');
+  /* La colonna e la barra in basso si riscrivono solo se cambiano: così i numeri rossi non ricominciano la loro animazione a ogni ridisegno. */
+  const riscrivi = (el, h) => { if (barraScritta.get(el) !== h) { el.innerHTML = h; barraScritta.set(el, h); } };
+  riscrivi($('#nav'), VISTE.map(([k, l]) => `<a href="#${k}" title="${l}"${k === v ? ' aria-current="page"' : ''}><span class="nav-i n-${k}">${icona(k)}</span><span class="lbl">${l}</span>${cnt(k)}</a>`).join(''));
   const inAltro = ['altro', 'magazzino', 'risposte', 'schedine', 'prezzi', 'impostazioni'].includes(v);
-  $('#tabs').innerHTML = SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? ((n.schedine || 0) + (n.risposte || 0) ? `<span class="cnt">${(n.schedine || 0) + (n.risposte || 0)}</span>` : '') : cnt(k)}</a>`).join('');
+  riscrivi($('#tabs'), SCHEDE.map(([k, l]) => `<a href="#${k}"${(k === v || (k === 'altro' && inAltro)) ? ' aria-current="page"' : ''}>${icona(k)}<span>${l}</span>${k === 'altro' ? ((n.schedine || 0) + (n.risposte || 0) ? `<span class="cnt">${(n.schedine || 0) + (n.risposte || 0)}</span>` : '') : cnt(k)}</a>`).join(''));
   $('#rail-foot').innerHTML = railFoot();
   $('#inst').innerHTML = installaHtml('btn');
   const out = caricando ? { t: 'Gestionale', s: '', h: scheletro() }

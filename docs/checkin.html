@@ -258,8 +258,11 @@ const G = (() => {
     return { prezzo: fisso > 0 ? Math.round(fisso) : calcolato, calcolato, base, passi, limite, fisso: fisso > 0 };
   }
   function prezzoNotte(u, data, imp, eventi, oggi, occ) { return prezzoDettaglio(u, data, imp, eventi, oggi, occ).prezzo; }
-  /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. */
-  const chiusura = p => /^(chius|doppione)/i.test(String((p && p.referente) || '').trim());
+  /* Una data chiusa a mano sui portali arriva come prenotazione: occupa la notte ma non è una vendita. La si riconosce dal nome («Chiusa»,
+     «Chiusa su Booking», «Doppione»), ma il nome da solo non basta, perché un ospite può chiamarsi Chiusano o Chiusi: ci vuole anche il segno
+     che mette «Chiudi queste date» (chiusa), oppure una scheda senza importo, senza ospiti e senza contatti, com'è ogni data chiusa. */
+  const chiusura = p => !!p && /^(chius|doppione)/i.test(String(p.referente || '').trim())
+    && (p.chiusa === true || (!(Number(p.totale) > 0) && !(Array.isArray(p.ospiti) && p.ospiti.length) && !String(p.telefono || '').trim() && !String(p.email || '').trim()));
   /* ---- Confronto con i portali ----
      Di ogni notte si conosce il prezzo consigliato e quello letto sul portale: [prezzo, 1 se la notte è aperta alla vendita].
      Una differenza piccola non merita un cambio: conta solo se supera sia la soglia in percento sia quella in euro.
@@ -794,6 +797,8 @@ const G = (() => {
      Da qui escono solo numeri e testi: niente viene ordinato o comprato, lo fa chi gestisce le case.
      Un articolo: { nome, tipo ('biancheria' o 'prodotto'), ordine, attivo, quanto, per ('cambio', 'ospite' o 'notte'), minimo, confezione, link,
        scorte: { <struttura>: { q, quando, ora } } }: quanti ce n'erano all'ultimo conteggio, in che giorno e, se c'è, in che istante.
+       Un articolo vale per tutte le strutture, salvo quelle dove non si usa (strutture: { <struttura>: false }); la scorta minima può
+       cambiare da una struttura all'altra (minimi: { <struttura>: n }; dove manca vale minimo).
      Un ordine: { tipo ('biancheria' o 'prodotti'), strutturaId, creato, consegna, righe: [{ articoloId, nome, q }], stato ('inviato' o 'arrivato'),
        arrivato (il giorno in cui è arrivato) e, se c'è, arrivatoOra (l'istante in cui è stato segnato arrivato) }.
      "dati" è quello che serve dell'archivio: { prenotazioni, unita, ordini }, elenchi di schede ognuna con il suo id.
@@ -826,11 +831,15 @@ const G = (() => {
   /* Un numero scritto da una persona, anche con la virgola: se manca o non è un numero vale "se". */
   const mgNum = (v, se) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim().replace(',', '.')) : NaN; return Number.isFinite(n) ? n : se; };
   const mgIntero = (v, se, min, max) => Math.min(max, Math.max(min, Math.floor(mgNum(v, se))));
-  const mgMinimo = a => Math.max(0, mgNum(a.minimo, 0)), mgConfezione = a => Math.max(1, Math.floor(mgNum(a.confezione, 1)));
+  /* La scorta minima di un articolo in una struttura: quella della struttura, se è scritta, altrimenti quella dell'articolo. */
+  const mgMinimo = (a, sid) => { const m = a.minimi && typeof a.minimi === 'object' && sid != null ? mgNum(a.minimi[sid], NaN) : NaN; return Math.max(0, Number.isFinite(m) ? m : mgNum(a.minimo, 0)); };
+  const mgConfezione = a => Math.max(1, Math.floor(mgNum(a.confezione, 1)));
   /* Per eccesso, a confezioni intere: una confezione è fatta di pezzi interi, quindi esce sempre un numero intero di pezzi. */
   const mgPacchi = (q, conf) => q > 0 ? Math.ceil(mgNetto(q) / conf) * conf : 0;
-  /* Gli articoli attivi di un tipo ('biancheria' o 'prodotto'), nell'ordine in cui si leggono. */
-  const mgAttivi = (articoli, tipo) => (articoli || []).filter(a => a && a.tipo === tipo && a.attivo !== false)
+  /* Un articolo si usa in una struttura se è in uso e quella struttura non è tra quelle dove non si usa. Senza struttura conta solo "in uso". */
+  const mgInUso = (a, sid) => !!a && a.attivo !== false && !(sid != null && a.strutture && typeof a.strutture === 'object' && a.strutture[sid] === false);
+  /* Gli articoli di un tipo ('biancheria' o 'prodotto') che si usano nella struttura, nell'ordine in cui si leggono. */
+  const mgAttivi = (articoli, tipo, sid) => (articoli || []).filter(a => a && a.tipo === tipo && mgInUso(a, sid))
     .sort((x, y) => (Number(x.ordine) || 0) - (Number(y.ordine) || 0) || String(x.nome || '').localeCompare(String(y.nome || ''), 'it'));
   /* Il link per comprare un prodotto: solo indirizzi https, tutto il resto non diventa mai un link. */
   function mgLink(s) {
@@ -859,7 +868,8 @@ const G = (() => {
   /* I cambi di una struttura tra due giorni, compresi: un soggiorno per riga, nel giorno in cui finisce. Mai le prenotazioni cancellate, mai le date chiuse. */
   function mgCambi(prenotazioni, unita, sid, dal, al) {
     const mie = new Map((unita || []).filter(u => u && u.strutturaId === sid).map(u => [u.id, u]));
-    return (prenotazioni || []).filter(p => p && mgGiorno(p.partenza) && p.partenza >= dal && p.partenza <= al && mie.has(p.unitaId) && p.stato !== 'cancellata' && !chiusura(p))
+    /* Prima i controlli che costano poco: le prenotazioni di tutta la storia passano di qui per ogni articolo, a ogni disegno. */
+    return (prenotazioni || []).filter(p => p && typeof p.partenza === 'string' && p.partenza >= dal && p.partenza <= al && mie.has(p.unitaId) && mgGiorno(p.partenza) && p.stato !== 'cancellata' && !chiusura(p))
       .map(p => ({ data: p.partenza, unitaId: p.unitaId, prenId: p.id, ospiti: mgOspiti(p, mie.get(p.unitaId)), notti: Math.max(0, diffDays(p.arrivo, p.partenza)) || 0 }))
       .sort((x, y) => mgCfr(x.data, y.data) || mgCfr(String(x.unitaId), String(y.unitaId)) || mgCfr(String(x.prenId), String(y.prenId)));
   }
@@ -887,7 +897,7 @@ const G = (() => {
   function mgPrevisione(a, sid, oggi, giorni, dati) {
     const d = dati || {}, s = mgScorta(a, sid, oggi, d).q, fine = addDays(oggi, mgIntero(giorni, 0, 0, 3650));
     if (s == null) return { oggi: null, finisce: null, sottoMinimo: null, giorni: null };
-    const minimo = mgMinimo(a), mov = {};
+    const minimo = mgMinimo(a, sid), mov = {};
     for (const x of mgCambi(d.prenotazioni, d.unita, sid, addDays(oggi, 1), fine)) mov[x.data] = (mov[x.data] || 0) - mgUso(a, x);
     for (const x of mgInArrivo(a, sid, oggi, d.ordini)) if (x.g <= fine) mov[x.g] = (mov[x.g] || 0) + x.q;
     /* La scorta cambia solo nei giorni in cui c'è un movimento: basta guardare quelli, in ordine, cominciando da oggi. */
@@ -910,25 +920,46 @@ const G = (() => {
     const prossima = suRichiesta ? addDays(oggi, Math.max(l.anticipo, 1)) : mgDaQui(l.giorni, addDays(oggi, l.anticipo));
     return { prossima, successiva: mgDopo(l, prossima), entro: addDays(prossima, -l.anticipo), suRichiesta };
   }
-  /* La proposta per la lavanderia. Per ogni articolo di biancheria attivo: quello che serve ai cambi dal giorno di consegna (compreso: la consegna
-     si usa già per i cambi di quel giorno) alla consegna dopo (esclusa), più la scorta minima, meno quello che ci sarà sullo scaffale alla consegna,
-     cioè la scorta di oggi, meno i cambi da domani alla vigilia, più gli ordini che arrivano entro quel giorno. A pezzi interi e a confezioni intere.
-     Se per la prossima consegna l'ordine è già partito, la proposta passa alla consegna dopo (gia), così non si ordina due volte.
+  /* Quanto ordinare di un articolo perché arrivi il giorno "consegna". Per ogni giorno da quello della consegna (compreso: la consegna si usa
+     già per i cambi di quel giorno) alla vigilia di "fino", la scorta prevista non deve scendere sotto la scorta minima. La scorta prevista è
+     quella di oggi, meno i cambi da domani a quel giorno, più quello che arriva entro quel giorno, ognuno nel suo giorno: gli ordini segnati
+     (anche quelli che arrivano dopo la consegna, ma prima di "fino") e "piu", pezzi che si contano come in arrivo in un giorno (un'aggiunta
+     proposta). Si ordina la mancanza più grande di quei giorni, a confezioni intere. Senza arrivi in mezzo è la scorta minima più i cambi fino
+     alla vigilia di "fino", meno quello che ci sarà sullo scaffale alla consegna. Un articolo mai contato si conta come uno scaffale vuoto. */
+  function mgDaOrdinare(a, sid, oggi, d, cambi, consegna, fino, piu) {
+    const s = mgScorta(a, sid, oggi, d).q, mov = { [consegna]: 0 };
+    for (const x of cambi) if (x.data < fino) mov[x.data] = (mov[x.data] || 0) - mgUso(a, x);
+    for (const x of mgInArrivo(a, sid, oggi, d.ordini)) if (x.g < fino) mov[x.g] = (mov[x.g] || 0) + x.q;
+    if (piu && piu.q > 0) mov[piu.g] = (mov[piu.g] || 0) + piu.q;
+    const minimo = mgMinimo(a, sid);
+    let q = s == null ? 0 : s, manca = 0;
+    for (const g of Object.keys(mov).sort()) { q = mgNetto(q + mov[g]); if (g >= consegna) manca = Math.max(manca, minimo - q); }
+    return { q: mgPacchi(manca, mgConfezione(a)), daContare: s == null };
+  }
+  /* La proposta per la lavanderia: per ogni articolo di biancheria che si usa nella struttura, quanto ordinare per la prossima consegna perché
+     basti fino alla consegna dopo (esclusa), con la scorta minima (vedi mgDaOrdinare). A pezzi interi e a confezioni intere.
+     Se per la prossima consegna l'ordine è già partito, la proposta passa alla consegna dopo (gia), così non si ordina due volte. Ma se
+     quell'ordine non basta (una prenotazione arrivata dopo, un conteggio più basso del previsto, quantità ridotte alla conferma), quello che
+     manca fino alla consegna dopo è un'aggiunta alla prossima consegna (aggiunta: { consegna, entro, fino, righe }): è ancora in tempo, perché
+     la prossima consegna lascia sempre il preavviso. Solo per la biancheria contata. La proposta per la consegna dopo conta l'aggiunta come già
+     mandata: niente viene chiesto due volte.
+     "prima": la biancheria contata che finisce prima della prossima consegna possibile, con il giorno: nessun ordine arriva in tempo, e va detto.
      Un articolo mai contato si propone come se lo scaffale fosse vuoto (daContare). Le righe a zero non ci sono. */
   function mgOrdineBiancheria(articoli, sid, oggi, regole, dati) {
     const d = dati || {}, l = mgRegole(regole).lavanderia, c = mgConsegne(l, oggi);
     const gia = (d.ordini || []).some(o => o && o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === sid && o.consegna === c.prossima);
-    const consegna = gia ? c.successiva : c.prossima, fino = mgDopo(l, consegna), righe = [];
+    const consegna = gia ? c.successiva : c.prossima, fino = mgDopo(l, consegna), lino = mgAttivi(articoli, 'biancheria', sid);
     const cambi = mgCambi(d.prenotazioni, d.unita, sid, addDays(oggi, 1), addDays(fino, -1));
-    for (const a of mgAttivi(articoli, 'biancheria')) {
-      const s = mgScorta(a, sid, oggi, d).q, daContare = s == null;
-      let serve = mgMinimo(a), ciSara = daContare ? 0 : s;
-      for (const x of cambi) { if (x.data < consegna) ciSara -= mgUso(a, x); else serve += mgUso(a, x); }
-      for (const x of mgInArrivo(a, sid, oggi, d.ordini)) if (x.g <= consegna) ciSara += x.q;
-      const q = mgPacchi(serve - ciSara, mgConfezione(a));
-      if (q > 0) righe.push({ articoloId: a.id, nome: String(a.nome || ''), q, daContare });
-    }
-    return { consegna, entro: addDays(consegna, -l.anticipo), fino, gia, suRichiesta: c.suRichiesta, righe };
+    const riga = (a, x) => ({ articoloId: a.id, nome: String(a.nome || ''), q: x.q, daContare: x.daContare });
+    const piu = {}, aggiunte = [], righe = [], prima = [];
+    /* L'aggiunta è solo per la biancheria contata: di quella mai contata non si sa che cosa manchi davvero, e la proposta per la consegna dopo
+       la conta già come se lo scaffale fosse vuoto. */
+    if (gia) for (const a of lino) { const x = mgDaOrdinare(a, sid, oggi, d, cambi, c.prossima, consegna); if (x.q > 0 && !x.daContare) { piu[a.id] = x.q; aggiunte.push(riga(a, x)); } }
+    for (const a of lino) { const x = mgDaOrdinare(a, sid, oggi, d, cambi, consegna, fino, piu[a.id] ? { g: c.prossima, q: piu[a.id] } : null); if (x.q > 0) righe.push(riga(a, x)); }
+    const vigilia = diffDays(oggi, c.prossima) - 1;
+    if (vigilia >= 0) for (const a of lino) { const p = mgPrevisione(a, sid, oggi, vigilia, d); if (p.finisce) prima.push({ articoloId: a.id, nome: String(a.nome || ''), finisce: p.finisce }); }
+    return { consegna, entro: addDays(consegna, -l.anticipo), fino, gia, suRichiesta: c.suRichiesta, righe,
+      aggiunta: aggiunte.length ? { consegna: c.prossima, entro: c.entro, fino: consegna, righe: aggiunte } : null, prima };
   }
   /* La lista della spesa: i prodotti attivi che entro "giorniSpesa" giorni scendono sotto la scorta minima (o sotto zero), o ci sono già.
      Quello che è stato comprato e non è ancora arrivato qui conta come già sullo scaffale: altrimenti un prodotto finito resterebbe in lista
@@ -940,10 +971,10 @@ const G = (() => {
   function mgListaSpesa(articoli, sid, oggi, regole, dati) {
     const d = dati || {}, r = mgRegole(regole), copre = Math.max(r.copertura, r.giorniSpesa), finoSpesa = addDays(oggi, r.giorniSpesa);
     const cambi = mgCambi(d.prenotazioni, d.unita, sid, addDays(oggi, 1), addDays(oggi, copre)), righe = [], daContare = [];
-    for (const a of mgAttivi(articoli, 'prodotto')) {
+    for (const a of mgAttivi(articoli, 'prodotto', sid)) {
       const s = mgScorta(a, sid, oggi, d).q, nome = String(a.nome || '');
       if (s == null) { daContare.push({ articoloId: a.id, nome }); continue; }
-      const minimo = mgMinimo(a), conf = mgConfezione(a), inArrivo = mgInArrivo(a, sid, oggi, d.ordini).reduce((t, x) => t + x.q, 0);
+      const minimo = mgMinimo(a, sid), conf = mgConfezione(a), inArrivo = mgInArrivo(a, sid, oggi, d.ordini).reduce((t, x) => t + x.q, 0);
       let ciSara = s + inArrivo, manca = mgNetto(ciSara) < minimo, serve = 0;
       for (const x of cambi) {
         const u = mgUso(a, x);
@@ -956,9 +987,10 @@ const G = (() => {
     }
     return { righe, daContare };
   }
-  /* La biancheria da portare per un cambio, cioè per il soggiorno che finisce { ospiti, notti }: solo gli articoli attivi e solo quelli che servono. */
-  function mgCorredo(articoli, s) {
-    return mgAttivi(articoli, 'biancheria').map(a => ({ nome: String(a.nome || ''), q: mgUso(a, s) })).filter(x => x.q > 0);
+  /* La biancheria da portare per un cambio, cioè per il soggiorno che finisce { ospiti, notti }: solo gli articoli che si usano in quella
+     struttura (sid; senza, quelli in uso) e solo quelli che servono. */
+  function mgCorredo(articoli, s, sid) {
+    return mgAttivi(articoli, 'biancheria', sid).map(a => ({ nome: String(a.nome || ''), q: mgUso(a, s) })).filter(x => x.q > 0);
   }
   /* Quanti pezzi di un articolo, detti a parole: "2 lenzuola matrimoniali", "1 copripiumino", "3 teli doccia". Il nome dell'articolo è scritto
      al singolare da chi usa l'app: al plurale si volgono la prima parola e gli aggettivi più comuni che la accompagnano; una parola che fa da
@@ -995,13 +1027,16 @@ const G = (() => {
     return numero + ' ' + [mgParolaPlurale(prima)].concat(resto).join(' ');
   }
   /* Il messaggio per la lavanderia: breve, una riga per articolo, il giorno di consegna scritto per intero. Lo manda chi gestisce le case, non l'app.
+     Con "aggiunta" chiede di aggiungere i pezzi all'ordine già mandato per quella consegna, così non lo si prende per un ordine che sostituisce il primo.
      Vuoto se non c'è niente da ordinare. */
-  function mgMessaggio(nomeLavanderia, nomeStruttura, consegna, righe) {
+  function mgMessaggio(nomeLavanderia, nomeStruttura, consegna, righe, aggiunta) {
     const pulito = s => String(s || '').replace(/\s+/g, ' ').trim(), lavanderia = pulito(nomeLavanderia), struttura = pulito(nomeStruttura);
     const voci = (Array.isArray(righe) ? righe : []).map(r => [Math.ceil(mgNetto(mgNum(r && r.q, 0))), pulito(r && r.nome)]).filter(v => v[0] > 0).map(v => (v[0] + ' x ' + v[1]).trim());
     if (!voci.length) return '';
     const giorno = mgGiorno(consegna) ? MG_GIORNI[dow(consegna)] + ' ' + toDate(consegna).getUTCDate() + ' ' + MESI_PREZZI[toDate(consegna).getUTCMonth()].toLowerCase() : '';
-    return 'Buongiorno' + (lavanderia ? ' ' + lavanderia : '') + ',\nvi mando l\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ', da consegnare ' + giorno : '') + ':\n\n' + voci.join('\n') + '\n\nGrazie e buona giornata.';
+    const testa = aggiunta ? 'all\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ' da consegnare ' + giorno : '') + ' vi chiedo di aggiungere'
+      : 'vi mando l\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ', da consegnare ' + giorno : '');
+    return 'Buongiorno' + (lavanderia ? ' ' + lavanderia : '') + ',\n' + testa + ':\n\n' + voci.join('\n') + '\n\nGrazie e buona giornata.';
   }
 
   /* Il numero che compone il pulsante «Chiama» della chat per gli ospiti. Copiata identica in src/chat/js/20-pagina.js: lo controlla test/allineamento.test.js. */
@@ -1046,7 +1081,7 @@ const G = (() => {
   return { numeroDaChiamare, pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura },
-    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio } };
+    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, inUso: mgInUso, minimo: mgMinimo, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio } };
 })();
 </script>
 

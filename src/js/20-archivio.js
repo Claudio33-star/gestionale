@@ -79,15 +79,25 @@ function ascolta() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(); } else riprovaAccesso(); } });
   window.addEventListener('online', () => { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(true); } else riprovaAccesso(); });
 }
-/* Rilegge una sola scheda dal database. Serve subito prima di salvare una prenotazione aperta da un po':
-   se nel frattempo è cambiata (per esempio gli ospiti hanno compilato il check-in online), non le si scrive sopra. */
+/* Le schede che questo dispositivo sta scrivendo in questo momento (raccolta/id: quante scritture in corso). */
+const inScrittura = new Map(), chiaveScheda = (c, id) => c + '/' + id;
+/* Rilegge una sola scheda dal database. Serve subito prima di salvare una scheda aperta da un po': se nel frattempo è cambiata da un altro
+   dispositivo (per esempio gli ospiti hanno compilato il check-in online), non le si scrive sopra. Se nel database non c'è più (eliminata
+   altrove, e l'avviso dal vivo si è perso), sparisce anche qui: chi salva se ne accorge e non la rimette.
+   Mentre questo dispositivo la sta scrivendo, la lettura può arrivare prima della scrittura: allora non si tocca la copia di qui, che è più nuova.
+   Risponde 'ok', 'sparita' oppure 'errore' (senza rete, o senza database). */
 async function rileggi(c, id) {
-  if (S.mode !== 'cloud') return;
+  if (S.mode !== 'cloud') return 'ok';
   try {
     const { data, error } = await sb.from('docs').select('coll,id,data').eq('coll', c).eq('id', id).limit(1);
-    if (!error && data && data[0] && !stesso(data[0].data, (S.d[c] || {})[id])) { applica(c, id, data[0].data); chiediRender(); }
-  } catch (e) { /* senza rete il salvataggio che segue lo dirà */ }
+    if (error || !Array.isArray(data)) return 'errore';
+    if (inScrittura.get(chiaveScheda(c, id))) return 'ok';
+    const nuovo = data[0] ? data[0].data : null;
+    if (!stesso(nuovo, (S.d[c] || {})[id] ?? null)) { applica(c, id, nuovo); chiediRender(); }
+    return nuovo == null ? 'sparita' : 'ok';
+  } catch (e) { return 'errore'; /* senza rete il salvataggio che segue lo dirà */ }
 }
+const scriveIn = (c, id, di) => { const k = chiaveScheda(c, id), n = (inScrittura.get(k) || 0) + di; if (n > 0) inScrittura.set(k, n); else inScrittura.delete(k); };
 function nuovoId() { return 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function erroreScrittura() { return 'Non sono riuscito a salvare. Controlla la connessione e riprova.'; }
 async function salva(c, id, obj) {
@@ -95,16 +105,35 @@ async function salva(c, id, obj) {
   const prima = (S.d[c] || {})[id];
   if (caricamento) daRifare = true;
   applica(c, id, obj); chiediRender();
-  const { error } = await sb.from('docs').upsert({ coll: c, id, data: obj });
+  scriveIn(c, id, 1);
+  let error;
+  try { ({ error } = await sb.from('docs').upsert({ coll: c, id, data: obj })); } catch (e) { error = e; } finally { scriveIn(c, id, -1); }
   if (error) { applica(c, id, prima === undefined ? null : prima); chiediRender(); toast(erroreScrittura()); return false; }
   return true;
+}
+/* Aggiunge più schede in una scrittura sola, e solo quelle che nel database non ci sono ancora: con un id fisso, un secondo tocco (anche da un
+   altro dispositivo, nello stesso momento) non crea doppioni e non scrive sopra a niente. Riesce o fallisce tutta insieme.
+   Risponde quante schede erano nuove per questo dispositivo, oppure -1 se la scrittura non è riuscita. */
+async function aggiungiNuove(c, schede) {
+  const qui = S.d[c] || {}, nuove = schede.filter(x => qui[x.id] === undefined);
+  if (S.mode !== 'cloud') { S.d[c] = { ...qui, ...Object.fromEntries(nuove.map(x => [x.id, x.data])) }; scriviLocale(); chiediRender(); return nuove.length; }
+  if (caricamento) daRifare = true;
+  nuove.forEach(x => { applica(c, x.id, x.data); scriveIn(c, x.id, 1); }); chiediRender();
+  let error;
+  try { ({ error } = await sb.from('docs').upsert(schede.map(x => ({ coll: c, id: x.id, data: x.data })), { onConflict: 'coll,id', ignoreDuplicates: true })); } catch (e) { error = e; } finally { nuove.forEach(x => scriveIn(c, x.id, -1)); }
+  if (error) { nuove.forEach(x => applica(c, x.id, null)); chiediRender(); toast(erroreScrittura()); return -1; }
+  /* Quelle che un altro dispositivo aveva già scritto restano come sono nel database: qui le si rilegge. */
+  await Promise.all(schede.map(x => rileggi(c, x.id)));
+  return nuove.length;
 }
 async function elimina(c, id) {
   if (S.mode !== 'cloud') { const o = { ...S.d[c] }; delete o[id]; S.d[c] = o; scriviLocale(); if (c === 'tabelle') ricostruisciT(); chiediRender(); return true; }
   const prima = (S.d[c] || {})[id];
   if (caricamento) daRifare = true;
   applica(c, id, null); chiediRender();
-  const { error } = await sb.from('docs').delete().eq('coll', c).eq('id', id);
+  scriveIn(c, id, 1);
+  let error;
+  try { ({ error } = await sb.from('docs').delete().eq('coll', c).eq('id', id)); } catch (e) { error = e; } finally { scriveIn(c, id, -1); }
   if (error) { if (prima !== undefined) applica(c, id, prima); chiediRender(); toast(erroreScrittura()); return false; }
   return true;
 }
