@@ -88,17 +88,8 @@ function magDurata(p, inLista, oggi) {
   if (!p.finisce) return { k: 'ok', t: 'Basta per più di un mese' };
   return { k: 'ok', t: 'Basta per ' + p.giorni + ' giorni' };
 }
-/* Il contatto della lavanderia: un numero di WhatsApp con il prefisso internazionale (k 'whatsapp', v le sole cifre) oppure un indirizzo
-   email (k 'email'). Vuoto va bene (k ''). Scritto male: k 'errore', con la spiegazione in t. */
-function magContatto(v) {
-  const s = String(v || '').trim();
-  if (!s) return { k: '', v: '' };
-  if (s.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) ? { k: 'email', v: s } : { k: 'errore', v: '', t: 'Questo indirizzo email non sembra completo.' };
-  const cifre = s.replace(/[\s().\/-]/g, ''), n = cifre.replace(/^00/, '+');
-  if (/^\+[1-9]\d{7,14}$/.test(n)) return { k: 'whatsapp', v: n.slice(1) };
-  if (/^\d{6,15}$/.test(cifre)) return { k: 'errore', v: '', t: 'Al numero manca il prefisso: scrivilo con +39 davanti.' };
-  return { k: 'errore', v: '', t: 'Scrivi un numero di telefono con il prefisso (+39…) oppure un indirizzo email.' };
-}
+/* Il contatto della lavanderia: un numero di WhatsApp (k 'whatsapp') oppure un indirizzo email (k 'email'). Vedi G.magazzino.contatto. */
+const magContatto = v => G.magazzino.contatto(v);
 /* A che punto è un articolo nella struttura del contesto: la scorta di adesso (s), la previsione (p), il numero da leggere (q), quanto dura (d).
    Spento: non in uso, oppure non si usa in questa struttura (altrove: si usa in un'altra). "inLista": gli articoli nella lista della spesa.
    Per i prodotti la previsione guarda almeno quanto la lista della spesa, così la pillola dice lo stesso giorno della lista. */
@@ -738,8 +729,7 @@ const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nom
    È un link normale: lo apre chi lo tocca, e il messaggio lo manda lei. Nell'oggetto dell'email il giorno di consegna, e per un'aggiunta
    che è un'aggiunta: nell'elenco della posta della lavanderia non deve sembrare un doppione dell'ordine di prima. */
 function magLinkMessaggio(msg, f) {
-  const ct = magContatto(magRegole().lavanderia.contatto), s = String((S.d.strutture[f.sid] || {}).nome || '').trim();
-  const oggetto = (f.aggiunta ? 'Aggiunta all\'ordine della biancheria per ' : 'Ordine della biancheria per ') + dataLunga(f.consegna) + (s ? ', ' + s : '');
+  const ct = magContatto(magRegole().lavanderia.contatto), oggetto = G.magazzino.oggettoOrdine((S.d.strutture[f.sid] || {}).nome, f.consegna, f.aggiunta);
   if (ct.k === 'whatsapp') return { t: 'Apri WhatsApp', ico: 'risposte', href: 'https://wa.me/' + ct.v + '?text=' + encodeURIComponent(msg), nuova: true };
   if (ct.k === 'email') return { t: 'Scrivi un\'email', ico: 'invia', nuova: false,
     href: 'mailto:' + encodeURIComponent(ct.v).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(oggetto) + '&body=' + encodeURIComponent(msg.replace(/\n/g, '\r\n')) };

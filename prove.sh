@@ -3,7 +3,7 @@
 #   ./prove.sh                  tutto
 #   ./prove.sh --senza-browser  solo le prove veloci (niente Playwright): sono quelle che girano su GitHub
 # Due prove hanno bisogno di un programma in più e, dove manca, vengono saltate (lo dice la loro riga):
-#   le migrazioni del database vogliono PostgreSQL; la funzione dell'assistente nel motore del server vuole Deno
+#   le migrazioni del database vogliono PostgreSQL; le funzioni dell'assistente e delle email nel motore del server vogliono Deno
 #   (per averlo senza installarlo nel sistema: npm install --prefix /tmp/deno deno, poi DENO=/tmp/deno/node_modules/.bin/deno ./prove.sh)
 cd "$(dirname "$0")" || exit 1
 esito=0; saltate=0
@@ -32,9 +32,11 @@ prova "Funzione del server che legge Booking e Airbnb" node test/funzione.test.j
 prova "Funzione del server che riceve i dati degli ospiti (check-in online)" node test/checkin.test.js
 prova "Funzione del server che invia le schedine ad Alloggiati Web" node test/alloggiati.test.js
 prova "Funzione del server dell'assistente per gli ospiti (servizio finto)" node test/assistente.test.js
+prova "Funzione del server che manda l'ordine alla lavanderia per email (servizio finto)" node test/posta.test.js
 prova "Copie della logica allineate tra app e server" node test/allineamento.test.js
 facoltativa "Migrazioni del database su un database locale e vuoto (serve PostgreSQL)" sh test/migrazioni.sh
 facoltativa "Funzione dell'assistente nel motore del server, con le librerie vere (serve Deno)" node test/assistente-deno.cjs
+facoltativa "Funzione che manda l'ordine per email nel motore del server, con la libreria vera (serve Deno)" node test/posta-deno.cjs
 if [ "$1" = "--senza-browser" ]; then
   echo "== Prove nel browser: saltate (--senza-browser)"
 elif python3 -c "import playwright" 2>/dev/null; then

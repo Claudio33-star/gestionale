@@ -1,4 +1,4 @@
--- Chi può fare che cosa con le funzioni che custodiscono un segreto (la chiave dell'assistente, le credenziali di Alloggiati Web),
+-- Chi può fare che cosa con le funzioni che custodiscono un segreto (la chiave dell'assistente, la chiave delle email degli ordini, le credenziali di Alloggiati Web),
 -- chiamate come le chiamano l'app e il server: attraverso le funzioni di "public", con il ruolo e il gettone che mette Supabase.
 -- I collaudi dentro le migrazioni provano le funzioni dello schema riservato; qui si prova la strada intera, ruolo per ruolo.
 -- Tutto gira in una transazione che alla fine viene annullata. Stampa una riga per controllo: "ok" oppure "NO". Valori di fantasia.
@@ -78,6 +78,36 @@ begin
   perform pg_temp.atteso('assistente: tolta la chiave non risulta più collegato', pg_temp.come('authenticated', membro, 'select public.assistente_stato()::text'), '{"collegato": false}');
   perform pg_temp.atteso('assistente: tolta la chiave il server non trova niente', pg_temp.come('service_role', server, 'select public.assistente_chiave()'), '(niente)');
   perform pg_temp.atteso('assistente: nel deposito non resta nessuna chiave', (select count(*)::text from vault.secrets where secret like '%finta-di-prova%'), '0');
+
+  -- ----- La chiave del servizio che manda le email degli ordini -----
+  perform pg_temp.atteso('posta: all''inizio non risulta nessuna chiave', pg_temp.come('authenticated', membro, 'select public.posta_stato()::text'), '{"collegato": false}');
+  perform pg_temp.atteso('posta: una persona abilitata salva la chiave', pg_temp.come('authenticated', membro, $$select public.posta_salva('re_finta_di_prova_000000000001')::text$$), 'true');
+  perform pg_temp.atteso('posta: lo stato dice che c''è, e da quando', pg_temp.come('authenticated', membro, $$select (public.posta_stato() - 'salvato')::text || ' ' || (public.posta_stato() ? 'salvato')::text$$), '{"collegato": true} true');
+  perform pg_temp.atteso('posta: nello stato la chiave non c''è', pg_temp.come('authenticated', membro, $$select (public.posta_stato()::text like '%finta%')::text$$), 'false');
+  perform pg_temp.atteso('posta: chi l''ha scritta non la può rileggere', pg_temp.come('authenticated', membro, 'select public.posta_chiave()'), '(niente)');
+  perform pg_temp.atteso('posta: nemmeno chiamando la funzione riservata', pg_temp.come('authenticated', membro, 'select riservato.posta_chiave()'), '(niente)');
+  perform pg_temp.atteso('posta: il server la legge', pg_temp.come('service_role', server, 'select public.posta_chiave()'), 're_finta_di_prova_000000000001');
+  perform pg_temp.atteso('posta: la chiave delle email non prende il posto di quella dell''assistente, e viceversa',
+    (select string_agg(name || '=' || (secret like '%re_finta_di_prova%')::text, ' ' order by name) from vault.secrets where name in ('assistente', 'posta')), 'assistente=false posta=true');
+  perform pg_temp.atteso('posta: una chiave con gli spazi non si salva', pg_temp.come('authenticated', membro, $$select public.posta_salva('re_finta con gli spazi_0000000001')::text$$), 'ERRORE: chiave non valida');
+  perform pg_temp.atteso('posta: una persona non abilitata non vede lo stato', pg_temp.come('authenticated', altro, 'select public.posta_stato()::text'), '(niente)');
+  perform pg_temp.atteso('posta: una persona non abilitata non legge la chiave', pg_temp.come('authenticated', altro, 'select public.posta_chiave()'), '(niente)');
+  perform pg_temp.atteso('posta: una persona non abilitata non salva', pg_temp.come('authenticated', altro, $$select public.posta_salva('re_finta_di_prova_000000000002')::text$$), rifiutato);
+  perform pg_temp.atteso('posta: una persona non abilitata non toglie', pg_temp.come('authenticated', altro, 'select public.posta_togli()::text'), rifiutato);
+  perform pg_temp.atteso('posta: senza accesso lo stato non si vede', pg_temp.come('anon', nessuno, 'select public.posta_stato()::text'), chiuso, '(niente)');
+  perform pg_temp.atteso('posta: senza accesso la chiave non si legge', pg_temp.come('anon', nessuno, 'select public.posta_chiave()'), chiuso, '(niente)');
+  perform pg_temp.atteso('posta: senza accesso non si salva', pg_temp.come('anon', nessuno, $$select public.posta_salva('re_finta_di_prova_000000000003')::text$$), chiuso, rifiutato);
+  perform pg_temp.atteso('posta: senza accesso non si toglie', pg_temp.come('anon', nessuno, 'select public.posta_togli()::text'), chiuso, rifiutato);
+  perform pg_temp.atteso('posta: senza accesso la chiave non si legge nemmeno con un gettone che dice "server"', pg_temp.come('anon', server, 'select public.posta_chiave()'), chiuso, '(niente)');
+  perform pg_temp.atteso('posta: con l''accesso la chiave non si legge nemmeno con un gettone che dice "server"', pg_temp.come('authenticated', server, 'select public.posta_chiave()'), '(niente)');
+  perform pg_temp.atteso('posta: dopo i tentativi la chiave è ancora quella', pg_temp.come('service_role', server, 'select public.posta_chiave()'), 're_finta_di_prova_000000000001');
+  perform pg_temp.atteso('posta: una chiave nuova prende il posto della vecchia', pg_temp.come('authenticated', membro, $$select public.posta_salva('re_finta_di_prova_000000000004')::text$$), 'true');
+  perform pg_temp.atteso('posta: il server legge quella nuova', pg_temp.come('service_role', server, 'select public.posta_chiave()'), 're_finta_di_prova_000000000004');
+  perform pg_temp.atteso('posta: nel deposito c''è un solo segreto', (select count(*)::text from vault.secrets where name = 'posta'), '1');
+  perform pg_temp.atteso('posta: una persona abilitata toglie la chiave', pg_temp.come('authenticated', membro, 'select public.posta_togli()::text'), 'true');
+  perform pg_temp.atteso('posta: tolta la chiave non risulta più collegata', pg_temp.come('authenticated', membro, 'select public.posta_stato()::text'), '{"collegato": false}');
+  perform pg_temp.atteso('posta: tolta la chiave il server non trova niente', pg_temp.come('service_role', server, 'select public.posta_chiave()'), '(niente)');
+  perform pg_temp.atteso('posta: nel deposito non resta nessuna chiave', (select count(*)::text from vault.secrets where secret like '%re_finta_di_prova%'), '0');
 
   -- ----- Le credenziali di Alloggiati Web -----
   perform pg_temp.atteso('alloggiati: all''inizio nessuna struttura è collegata', pg_temp.come('authenticated', membro, 'select public.alloggiati_stato()::text'), '{}');
