@@ -2089,7 +2089,7 @@ const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: 
   ck: { lingua: 'it', esito: null, inCorso: '' }, /* la nuova password mentre la si scrive: mai salvata, dimenticata appena cambiata o uscendo dalla sezione */ pw: { a: '', b: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} },
   /* Magazzino: la struttura scelta, il foglio aperto con quello che ci si sta scrivendo, e i prodotti tolti dalla lista della spesa,
      struttura per struttura (vedi 69-magazzino.js). */
-  mag: { str: '', foglio: null, occupato: false, spesa: {} } };
+  mag: { str: '', foglio: null, occupato: false, spesa: {}, dubbio: null } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
@@ -2185,6 +2185,8 @@ function applica(c, id, v) {
   if (c === 'tabelle') ricostruisciT();
   /* Se è la prenotazione aperta nella scheda, la scheda si allinea (vedi allineaDraft). */
   if (c === 'prenotazioni' && v != null && draft && draft.id === id) allineaDraft(v);
+  /* Un invio per email incerto il cui ordine compare segnato è partito: da qui in poi non c'è più niente da riprovare (vedi magMandaOrdine). */
+  if (c === 'ordini' && v != null) postaPartito(id);
 }
 /* Legge l'archivio. Le tabelle dei codici pesano e non cambiano quasi mai: si scaricano solo all'apertura.
    Il database consegna al massimo un certo numero di righe per volta: si legge a pagine finché ci sono tutte. */
@@ -2216,6 +2218,7 @@ function caricaTutto(conTabelle) {
       S.d = d; COLL.forEach(c => { S.pronto[c] = true; }); S.errore = ''; S.lento = false;
       ricostruisciT(); chiediRender();
       if (draft && draft.id && S.d.prenotazioni[draft.id]) allineaDraft(S.d.prenotazioni[draft.id]);
+      Object.keys(S.d.ordini || {}).forEach(postaPartito);
       return true;
     } finally {
       caricamento = null;
@@ -2239,8 +2242,8 @@ function ascolta() {
     if (collegato && S.mode === 'cloud') caricaTutto(false);
     collegato = true;
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(); } else riprovaAccesso(); } });
-  window.addEventListener('online', () => { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(true); } else riprovaAccesso(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(); leggiPosta(); } else riprovaAccesso(); } });
+  window.addEventListener('online', () => { if (S.mode === 'cloud') { caricaTutto(false); leggiAssistente(true); leggiPosta(true); } else riprovaAccesso(); });
 }
 /* Le schede che questo dispositivo sta scrivendo in questo momento (raccolta/id: quante scritture in corso). */
 const inScrittura = new Map(), chiaveScheda = (c, id) => c + '/' + id;
@@ -2349,7 +2352,7 @@ async function entra() {
     S.mode = 'cloud'; ui.accesso = 'entra'; $('#accesso').hidden = true;
     await caricaTutto(true); ascolta();
     render();
-    leggiAlloggiati(); leggiAssistente(true);
+    leggiAlloggiati(); leggiAssistente(true); leggiPosta(true);
   } finally { entrando = false; }
 }
 let reteInAscolto = false;
@@ -2406,7 +2409,7 @@ async function suAccesso(azione) {
   }
 }
 async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; if ($('#dlg').open) $('#dlg').close();   /* una finestra rimasta aperta resterebbe leggibile sopra la schermata di accesso */
-  astAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; ui.pw = { a: '', b: '' }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
+  astAzzera(); postaAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; ui.pw = { a: '', b: '' }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
 
 /* ----- Booking e Airbnb: i calendari li legge il server ogni 15 minuti, anche con tutti i dispositivi spenti ----- */
 const SYNC = { inCorso: false };
@@ -2466,7 +2469,7 @@ async function avvia() {
   sb.auth.onAuthStateChange((ev, sess) => {
     if (ev === 'PASSWORD_RECOVERY') { if (sess && sess.user) S.utente = sess.user.email; if (S.mode !== 'cloud') mostraAccesso('', 'nuova'); else { ui.accesso = 'nuova'; S.mode = 'accesso'; mostraAccesso('', 'nuova'); } return; }
     if (ev === 'SIGNED_IN' && sess && S.mode === 'accesso' && ui.accesso !== 'nuova' && !ui.recupero) { S.utente = sess.user.email; setTimeout(entra, 0); }
-    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; if ($('#dlg').open) $('#dlg').close(); astAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); render(); }
+    if (ev === 'SIGNED_OUT' && S.mode === 'cloud') { tabelleLette = false; if ($('#dlg').open) $('#dlg').close(); astAzzera(); postaAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso('Sei uscito da questo dispositivo.'); render(); }
   });
   const { data } = await sb.auth.getSession();
   if (data && data.session) { S.utente = data.session.user.email; if (recupero) mostraAccesso('', 'nuova'); else entra(); }
@@ -2545,7 +2548,7 @@ function contatori() {
   const oggi = G.todayStr(), ieri = G.addDays(oggi, -1), P = prenVere();
   return { pulizie: P.filter(p => p.partenza === oggi && !p.puliziaFatta).length, schedine: P.filter(p => !p.schedineInviate && (p.arrivo === oggi || p.arrivo === ieri)).length, prenotazioni: P.filter(p => p.sync && p.sync.daCompletare && p.partenza >= oggi).length, risposte: astDaGuardare() };
 }
-const VERSIONE = 'Versione 20';
+const VERSIONE = 'Versione 21';
 function railFoot() {
   const st = statoSync();
   const dati = S.mode === 'cloud' ? (S.lento ? 'Senza connessione' : 'Dati sincronizzati') : S.mode === 'locale' ? 'Dati solo su questo dispositivo' : 'Collegamento in corso';
@@ -3088,6 +3091,7 @@ function vImpostazioni() {
     h: `${syncHtml()}
   ${alloggiatiHtml()}
   ${assistenteHtml()}
+  ${postaHtml()}
   ${card({ ico: 'casa', t: 'Strutture', s: 'Ogni struttura ha la sua tassa di soggiorno', flush: true, h: `<div class="scroll-x"><table class="tbl"><thead><tr><th>Nome</th><th class="r">Tassa di soggiorno, € a persona a notte</th><th></th></tr></thead><tbody>
     ${strutture.map(s => `<tr><td><input class="largo" aria-label="Nome struttura" data-edit="strutture:${esc(s.id)}:nome" value="${esc(s.nome)}"></td><td class="r stretta"><input type="number" min="0" step="0.1" inputmode="decimal" aria-label="Tassa di soggiorno ${esc(s.nome)}" data-edit="strutture:${esc(s.id)}:tassa" data-type="num" value="${Number(s.tassa) || ''}" placeholder="0"></td>
       <td class="r">${unita.some(u => u.strutturaId === s.id) ? '<span class="muted small">ha unità</span>' : `<button class="btn sm danger" data-act="elimina" data-coll="strutture" data-id="${esc(s.id)}">Elimina</button>`}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nessuna struttura.</td></tr>'}</tbody></table></div>
@@ -3803,7 +3807,7 @@ function magGuscio(o) {
   return `<form id="mag-form" class="dlg-foglio" novalidate>
   <div class="dlg-h"><div class="dlg-h-top"><span class="tile lg" id="mg-tile" style="--c:var(--${o.col})" aria-hidden="true">${icona(o.ico)}</span><div><h2 id="dlg-t">${o.t}</h2><div class="tools">${o.s || ''}</div></div><button type="button" class="btn icona" data-act="dlg-chiudi" aria-label="Chiudi">${icona('chiudi')}</button></div></div>
   <div class="dlg-b">${o.h}</div>
-  <div class="dlg-f"><div>${o.sx || ''}</div><div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary">${o.salva}</button></div></div></form>`;
+  <div class="dlg-f"><div>${o.sx || ''}</div><div class="tools"><button type="button" class="btn" data-act="dlg-chiudi">Annulla</button><button type="submit" class="btn primary"${o.spento ? ' disabled' : ''}>${o.salva}</button></div></div></form>`;
 }
 /* Il posto dell'errore di un campo, subito sotto: vuoto finché non serve. Il campo "x" ha id mg-x, il suo errore mg-e-x. */
 const magErr = (f, campo) => `<p class="mg-err" id="mg-e-${esc(campo)}" role="alert">${esc((f.err || {})[campo] || '')}</p>`;
@@ -3830,7 +3834,7 @@ function magCampo(el, soloSeNuovo) {
 /* Meno e più accanto a un numero: uno alla volta, mai sotto zero. Vale per qualunque campo dentro un .mg-passo.
    Dove un articolo va a confezioni (data-passo) si passa alla confezione intera prima o dopo. */
 function magPasso(btn, di) {
-  const campo = btn.parentElement.querySelector('input'); if (!campo) return;
+  const campo = btn.parentElement.querySelector('input'); if (!campo || campo.readOnly) return;
   const v = magNum(campo.value), ora = Number.isFinite(v) ? v : 0, passo = Number(btn.parentElement.dataset.passo) || 1;
   const nuovo = passo > 1 ? (di > 0 ? Math.floor(ora / passo) + 1 : Math.ceil(ora / passo) - 1) * passo : ora + di;
   campo.value = magVirgola(Math.round(Math.min(9999, Math.max(0, nuovo)) * 100) / 100);
@@ -3861,12 +3865,12 @@ function magUnisci(adesso, base, scritto) {
   return out;
 }
 /* Salva il foglio aperto e, se è andata, lo chiude. Un secondo tocco mentre sta salvando, o mentre il foglio si chiude, non fa niente. */
-async function magSalva() {
+async function magSalva(modo) {
   const f = ui.mag.foglio, k = f && MAG_FOGLI[f.tipo];
   if (!k || f.inCorso || f.fatto) return;
   const b = $('#mag-form [type=submit]');
   f.inCorso = true; if (b) b.disabled = true;
-  try { f.fatto = await k.salva(f) === true; } finally { f.inCorso = false; if (b && b.isConnected && !f.fatto) b.disabled = false; }
+  try { f.fatto = await k.salva(f, modo, b) === true; } finally { f.inCorso = false; if (b && b.isConnected && !f.fatto) b.disabled = false; }
   if (f.fatto && ui.mag.foglio === f) chiudiDlg();
 }
 /* L'articolo del foglio è stato eliminato altrove mentre il foglio era aperto: lo si dice e si chiude, senza rimetterlo nell'archivio. */
@@ -4108,8 +4112,9 @@ function magGiorno(btn) {
 /* ----- Fogli con una riga per articolo: l'ordine alla lavanderia e un arrivo -----
    Le righe si fissano all'apertura (f.righe: k è il nome del campo, poi l'articolo, il nome, la confezione e la riga piccola sotto il nome);
    le quantità scritte stanno in f.b, come in ogni foglio. */
+/* Dopo un invio per email dall'esito incerto (f.invio.dubbio) le quantità non si cambiano: si può solo riprovare lo stesso ordine. */
 const magRigaQta = (f, r, interi) => `<div class="mg-qr${magNum(f.b[r.k]) > 0 ? '' : ' zero'}" data-k="${esc(r.k)}"><span><b>${esc(r.nome)}</b><small>${esc(r.sotto)}</small></span>
-  ${magPassoHtml(r.k, f.b[r.k], interi ? 'inputmode="numeric"' : 'inputmode="decimal"', r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
+  ${magPassoHtml(r.k, f.b[r.k], (interi ? 'inputmode="numeric"' : 'inputmode="decimal"') + (f.invio && f.invio.dubbio ? ' readonly' : ''), r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
 /* Legge le quantità: gli errori campo per campo, e le righe con più di zero così come vanno salvate. Un campo lasciato vuoto vale zero. */
 function magLeggiRighe(f, interi) {
   const err = {}, righe = [];
@@ -4146,7 +4151,18 @@ function magApriOrdine(tipo) {
   if (!c.sid || !righe.length) return;
   const b = {}; righe.forEach(r => { b[r.k] = String(proposti[r.articoloId] || 0); });
   /* Gli ordini che ci sono già adesso: serve a riconoscere, al momento di salvare, uno segnato nel frattempo da un altro dispositivo. */
-  magApri({ tipo: 'ordine', sid: c.sid, consegna: o.consegna, fino: o.fino, aggiunta, suRichiesta: tutto.suRichiesta, righe, b, err: {}, noti: c.dati.ordini.filter(x => x.stato === 'inviato').map(x => x.id) });
+  const f = { tipo: 'ordine', sid: c.sid, consegna: o.consegna, fino: o.fino, aggiunta, suRichiesta: tutto.suRichiesta, righe, b, err: {}, noti: c.dati.ordini.filter(x => x.stato === 'inviato').map(x => x.id) };
+  /* Un invio per email di questo stesso ordine finito senza una risposta certa, con il foglio poi chiuso: si riparte da lì, con le stesse
+     quantità e lo stesso id, così riprovando non può partire una seconda email (vedi magMandaOrdine). Se nel frattempo risulta segnato, è partito. */
+  const d = ui.mag.dubbio;
+  if (d && (S.d.ordini[d.id] || Date.now() - d.quando > 20 * 3600 * 1000)) ui.mag.dubbio = null;
+  else if (d && d.sid === f.sid && d.consegna === f.consegna && d.aggiunta === f.aggiunta) {
+    righe.forEach(r => { const x = d.righe.find(y => y.articoloId === r.articoloId); b[r.k] = String(x ? x.q : 0); });
+    f.invio = { id: d.id, firma: d.firma, dubbio: true };
+    f.esito = { ok: false, testo: 'L\'ultimo invio di questo ordine non ha avuto una risposta certa: premi «Riprova a mandare». Se era già partito, non ne parte un altro.' };
+  }
+  magApri(f);
+  leggiPosta();
 }
 const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nome, (S.d.strutture[f.sid] || {}).nome, f.consegna, magLeggiRighe(f, true).righe, f.aggiunta);
 /* Dove aprire il messaggio già pronto: WhatsApp se il contatto della lavanderia è un numero, la posta se è un indirizzo.
@@ -4162,16 +4178,23 @@ function magLinkMessaggio(msg, f) {
 MAG_FOGLI.ordine = {
   html(f) {
     const s = S.d.strutture[f.sid] || {}, msg = magOrdineMsg(f), k = magLinkMessaggio(msg, f), piu = magStrutture().length > 1 && s.nome;
+    /* Con l'email collegata il pulsante in fondo manda l'ordine (vedi 697-posta.js); senza, lo segna come mandato a mano. */
+    const pronta = f.pronta = postaPronta(), reg = postaRegole(), dubbio = !!(f.invio && f.invio.dubbio), segna = f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato';
+    const salva = f.inviando ? 'Invio in corso…' : dubbio ? 'Riprova a mandare' : pronta ? (f.aggiunta ? 'Manda l\'aggiunta' : 'Manda l\'ordine') : segna;
     /* Che cosa copre la proposta: senza giorni fissi una settimana (non c'è una "consegna dopo"), con un'aggiunta quello che manca oltre all'ordine già mandato. */
     const copre = f.aggiunta ? `Quello che manca, oltre all'ordine già mandato, per le partenze da ${dataLunga(f.consegna)} ${f.suRichiesta ? 'a ' + dataLunga(G.addDays(f.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(f.fino)}.`
       : f.suRichiesta ? `Quello che serve per una settimana di partenze, da ${dataLunga(f.consegna)} a ${dataLunga(G.addDays(f.fino, -1))}.`
       : `Quello che serve per le partenze da ${dataLunga(f.consegna)} fino alla consegna dopo, ${dataLunga(f.fino)}.`;
-    return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato',
-      h: bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)} Correggi i numeri se vuoi.</p>
+    /* Con l'email: a chi va, da dove parte, dove arriva la copia; e, per chi l'ha già mandato in un altro modo, «… senza mandare». */
+    const manda = dubbio ? '<p class="muted small">Prima di fare altro, guarda nella tua posta se è arrivata la copia dell\'ordine.</p>'
+      : `<p class="muted small">Con «${esc(salva)}» l'email parte subito a ${esc(reg.lavanderia.email)}, da ${esc(reg.mittente)}, con questo testo. Le risposte e una copia arrivano a ${esc(reg.risposte)}.</p>`;
+    return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: esc(salva), spento: f.inviando,
+      h: (f.esito ? esitoInvioHtml(f.esito) : '') + bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)}${dubbio ? ' Le quantità restano queste finché non si sa se l\'ordine è partito.' : ' Correggi i numeri se vuoi.'}</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, true)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, true))}</p>`)
         + bloccoDlg('risposte', 'Il messaggio per la lavanderia', `<textarea id="mg-msg" class="mg-msg" rows="10" readonly aria-label="Messaggio per la lavanderia" placeholder="Scrivi almeno una quantità: il messaggio compare qui.">${esc(msg)}</textarea>
-          <div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${k ? `<a class="btn${msg ? '' : ' spento'}" id="mg-apri"${msg ? ` href="${esc(k.href)}"` : ''}${k.nuova ? ' target="_blank" rel="noopener"' : ''}>${icona(k.ico)}${k.t}</a>` : ''}</div>
-          <p class="muted small">Il gestionale non manda niente: il messaggio lo mandi tu. Poi premi «${f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato'}», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}</p>`) });
+          ${pronta || dubbio ? `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${dubbio ? '' : `<button type="button" class="testo-link" data-act="mag-segna">${esc(segna)} senza mandare</button>`}</div>${manda}`
+            : `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${k ? `<a class="btn${msg ? '' : ' spento'}" id="mg-apri"${msg ? ` href="${esc(k.href)}"` : ''}${k.nuova ? ' target="_blank" rel="noopener"' : ''}>${icona(k.ico)}${k.t}</a>` : ''}</div>
+          <p class="muted small">Il messaggio lo mandi tu. Poi premi «${segna}», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}${S.mode === 'cloud' && reg.lavanderia.email && !S.posta.collegato && !S.posta.manca ? ' Per mandarlo da qui con un tocco, collega l\'email nelle Impostazioni, riquadro «Email per gli ordini».' : ''}</p>`}`) });
   },
   vivo(f) {
     const msg = magOrdineMsg(f), t = $('#mg-msg'), a = $('#mg-apri'), k = a && magLinkMessaggio(msg, f);
@@ -4179,7 +4202,10 @@ MAG_FOGLI.ordine = {
     if (k) { if (msg) a.setAttribute('href', k.href); else a.removeAttribute('href'); a.classList.toggle('spento', !msg); }
     magRigheVive(f, true);
   },
-  async salva(f) {
+  async salva(f, modo, btn) {
+    /* Con l'email collegata (o dopo un invio incerto, da finire) il pulsante in fondo manda; «… senza mandare» segna soltanto. */
+    if (modo !== 'segna' && (postaPronta() || (f.invio && f.invio.dubbio))) return magMandaOrdine(f, btn);
+    if (f.invio && f.invio.dubbio) { toast('Prima di segnarlo a mano guarda nella tua posta se l\'ordine è già partito.'); return false; }
     const r = magLeggiRighe(f, true);
     if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
     if (!r.righe.length) { toast('Non c\'è niente da ordinare: scrivi almeno una quantità.'); return false; }
@@ -4525,6 +4551,188 @@ async function astBozza() {
   if (vistaCorrente() !== 'risposte') ui.ast.nota = null;
   chiediRender();   /* se intanto si sta scrivendo in un campo, la pagina si ridisegna quando si esce dal campo */
 }
+/* ----- Email per gli ordini -----
+   Con un tocco, dal foglio dell'ordine alla lavanderia, l'ordine parte da solo per email: lo manda la funzione del server "posta", con il
+   servizio Resend e la chiave che il proprietario scrive qui (finisce cifrata nel deposito del database e da questa pagina non si può più
+   rileggere). L'email parte da un indirizzo del suo dominio (mittente), va all'email della lavanderia scritta nel Magazzino, e le risposte
+   e una copia di ogni ordine arrivano all'indirizzo che sceglie lui (risposte). Le impostazioni si leggono con G.magazzino.posta, la stessa
+   regola che usa la funzione del server. Senza chiave, o con un'impostazione che manca, il foglio dell'ordine resta com'era: copia, WhatsApp,
+   posta, «Segna come ordinato». */
+let postaLetturaIl = 0;   /* quando è stato chiesto l'ultima volta al database se la chiave c'è */
+const postaAzzera = () => { postaLetturaIl = 0; S.posta = { collegato: false, salvato: '', letto: false, fallita: false, manca: false }; ui.posta = { chiave: '', inCorso: '', esito: null }; };
+postaAzzera();
+const postaRegole = () => G.magazzino.posta(S.d.impostazioni.posta, S.d.impostazioni.magazzino);
+/* Si può mandare con un tocco: c'è l'accesso, la chiave c'è e le impostazioni sono complete. */
+const postaPronta = () => S.mode === 'cloud' && S.posta.collegato && !postaRegole().manca;
+/* Chiede al database se la chiave c'è (mai la chiave). Come per l'assistente: entrando nelle Impostazioni o nel Magazzino e tornando sull'app,
+   perché può essere stata scritta o tolta da un altro dispositivo; non più di una volta ogni venti secondi, se non è chiesto apposta. */
+async function leggiPosta(subito) {
+  if (S.mode !== 'cloud') return;
+  if (!subito && Date.now() - postaLetturaIl < 20000) return;
+  postaLetturaIl = Date.now();
+  try {
+    const { data, error } = await sb.rpc('posta_stato');
+    if (!error && data && typeof data === 'object') S.posta = { collegato: data.collegato === true, salvato: data.salvato || '', letto: true, fallita: false, manca: false };
+    /* PGRST202: il database non conosce ancora la funzione, cioè la parte che sta sul server non è stata attivata. */
+    else if (error && error.code === 'PGRST202') S.posta = { collegato: false, salvato: '', letto: true, fallita: false, manca: true };
+    else S.posta = { ...S.posta, fallita: true };
+  } catch (e) { S.posta = { ...S.posta, fallita: true }; }
+  chiediRender();
+  /* Un foglio dell'ordine aperto cambia pulsanti se la chiave è arrivata o sparita: lo si ridisegna, senza perdere quello che c'è scritto. */
+  const f = ui.mag.foglio;
+  if (f && f.tipo === 'ordine' && !f.invio && !f.inCorso && $('#dlg').open && f.pronta !== postaPronta()) magRidisegnaFoglio();
+}
+/* Chiama la funzione del server. Risponde sempre con un oggetto che ha ok vero o falso. */
+async function chiamaPosta(corpo) {
+  try {
+    const { data, error } = await sb.functions.invoke('posta', { body: corpo, region: 'eu-central-1' });
+    if (!error) return data && typeof data === 'object' ? data : { ok: false, motivo: 'server' };
+    try { const j = await error.context.json(); if (j && typeof j === 'object') return { motivo: 'server', ...j, ok: false }; } catch (e) { /* risposta non leggibile */ }
+  } catch (e) { /* rete assente */ }
+  return { ok: false, motivo: 'server' };
+}
+/* Gli esiti dopo i quali di sicuro non è partito niente: si può cambiare l'ordine e riprovare. Con tutti gli altri l'email potrebbe essere
+   partita (il servizio o la rete non hanno dato una risposta certa): si riprova con lo stesso ordine, e se era già partita non ne parte un'altra. */
+const POSTA_CERTI = ['impostazioni', 'non-collegato', 'chiave', 'dominio', 'quota', 'limite', 'rifiutata', 'struttura', 'troppe', 'non-autorizzato', 'richiesta'];
+const postaIncerto = r => !r.ok && (r.daVerificare === true || !POSTA_CERTI.includes(r.motivo));
+/* Quello che risponde la funzione, in parole semplici. */
+function testoPosta(r) {
+  switch (r && r.motivo) {
+    case 'impostazioni': return r.manca === 'lavanderia' ? 'Manca l\'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole».'
+      : r.manca === 'risposte' ? 'Manca l\'indirizzo a cui arrivano le risposte: scrivilo nelle Impostazioni, riquadro «Email per gli ordini».'
+      : 'Manca l\'indirizzo da cui partono gli ordini: scrivilo nelle Impostazioni, riquadro «Email per gli ordini».';
+    case 'non-collegato': return 'Manca la chiave del servizio: scrivila nelle Impostazioni, riquadro «Email per gli ordini».';
+    case 'chiave': return 'Il servizio non riconosce la chiave. Controlla di averla copiata tutta e che abbia il permesso di mandare email; se serve, creane una nuova su resend.com e riscrivila.';
+    case 'dominio': return 'Il servizio non manda da questo indirizzo: il dominio non è ancora verificato su Resend, oppure l\'indirizzo da cui partono gli ordini non è di quel dominio. Controlla su resend.com, alla voce «Domains».';
+    case 'quota': return 'Sono finite le email che il piano gratuito di Resend permette per oggi (o per questo mese). Per adesso manda l\'ordine con «Copia il messaggio».';
+    case 'limite': return 'Il servizio ha ricevuto troppe richieste tutte insieme. Riprova tra un minuto.';
+    case 'rifiutata': return 'Il servizio ha rifiutato l\'email. Controlla gli indirizzi: quello da cui partono gli ordini, quello delle risposte e l\'email della lavanderia.';
+    case 'struttura': return 'Non trovo più questa struttura.';
+    case 'troppe': return 'Troppi invii in poco tempo: aspetta un po\' e riprova.';
+    case 'non-autorizzato': return 'L\'accesso al gestionale è scaduto: esci e rientra.';
+    case 'richiesta': return 'Qualcosa nell\'ordine non va: chiudi il foglio, riaprilo e riprova.';
+    case 'doppio': return 'Con questo ordine era già partita un\'email con quantità diverse. Guarda la copia nella tua posta prima di mandarne un altro.';
+    case 'in-corso': return 'L\'invio di questo ordine è ancora in corso. Aspetta un minuto e premi di nuovo: non parte una seconda email.';
+    default: return 'Il servizio non ha dato una risposta certa, quindi non so se l\'email è partita. Premi di nuovo: se era già partita, non ne parte una seconda. Oppure guarda se ti è arrivata la copia.';
+  }
+}
+
+/* ===== Impostazioni: collegare l'email per gli ordini ===== */
+function postaHtml() {
+  const testa = { ico: 'invia', col: 'ottanio', t: 'Email per gli ordini', s: 'L\'ordine della biancheria parte con un tocco, dal foglio dell\'ordine' };
+  if (S.mode !== 'cloud') return `<div id="posta">${card({ ...testa, h: '<p class="muted small">L\'email per gli ordini si imposta dopo l\'accesso.</p>' })}</div>`;
+  if (S.posta.manca) return `<div id="posta">${card({ ...testa, az: pill('Ultimo passo da fare', 'warn'),
+    h: `<p class="small">Con l'email collegata, l'ordine alla lavanderia parte da solo con un tocco: le risposte e una copia arrivano a te.</p>
+      <div class="avviso info">${icona('allerta')}<span><b>È pronta, ma manca l'ultimo passo sul server.</b> Per farlo serve un tuo sì mentre sei collegato: apri la chat con Claude e scrivi «attiva l'email per gli ordini». Poi qui compare il campo per la chiave.</span></div>
+      <p class="muted small">Fino ad allora l'ordine si manda come adesso: con «Copia il messaggio», WhatsApp o la tua posta.</p>` })}</div>`;
+  const reg = postaRegole(), p = S.d.impostazioni.posta || {}, inCorso = ui.posta.inCorso, es = ui.posta.esito, ignoto = !S.posta.letto;
+  const stato = ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : pill('Un attimo…')) : !S.posta.collegato ? pill('Da collegare', 'warn') : reg.manca ? pill('Da completare', 'warn') : pill('Pronta', 'ok');
+  /* Un indirizzo scritto ma che non va bene: si tiene quello che è stato scritto e lo si dice sotto il campo. */
+  const storto = k => k !== 'nome' && String(p[k] || '').trim() && !G.magazzino.email(p[k]) ? `<p class="mg-err">Questo indirizzo non va bene: scrivilo intero, senza spazi e senza nome (per esempio ordini@nomedellestrutture.it).</p>` : '';
+  const campo = (k, etichetta, segnaposto, tipo) => `<div class="f"><label for="posta-${k}">${etichetta}</label><input id="posta-${k}" type="${tipo || 'email'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-edit="impostazioni:posta:${k}" placeholder="${esc(segnaposto)}" value="${esc(p[k] || '')}">${storto(k)}</div>`;
+  const lav = reg.lavanderia.email ? `<p class="small">Gli ordini vanno a <b>${esc(reg.lavanderia.email)}</b>${reg.lavanderia.nome ? ' (' + esc(reg.lavanderia.nome) + ')' : ''}, l'email della lavanderia scritta nel Magazzino.</p>`
+    : `<p class="mg-avv">${icona('allerta')}<span>Manca l'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole». <a href="#magazzino">Vai al Magazzino</a>.</span></p>`;
+  const indirizzi = `<div class="alg-str"><div class="alg-t"><b>1. Da dove parte e dove arrivano le risposte</b></div>
+      <div class="grid due">${campo('mittente', 'Indirizzo da cui partono gli ordini', 'ordini@nomedellestrutture.it')}${campo('risposte', 'Le risposte e una copia arrivano a', 'la tua email')}</div>
+      ${campo('nome', 'Il nome che vede la lavanderia', 'Ordini biancheria', 'text')}
+      <p class="muted small">L'indirizzo da cui partono deve essere del tuo dominio, quello verificato su Resend: non serve che sia una casella vera, perché le risposte arrivano all'altro indirizzo.</p>${lav}</div>`;
+  const chiave = `<div class="alg-str"><div class="alg-t"><b>2. La chiave del servizio</b>${ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : '') : S.posta.collegato ? pill('Collegata', 'ok') : pill('Da collegare', 'warn')}</div>
+      ${ignoto && S.posta.fallita ? `<div class="avviso">${icona('allerta')}<span>Non riesco a sapere se la chiave c'è già: controlla la connessione. <button type="button" class="testo-link" data-act="posta-rileggi">Riprova</button></span></div>` : ''}
+      ${S.posta.collegato ? `<p class="small">La chiave è nel database, cifrata${quandoBreve(S.posta.salvato) ? ', dal ' + esc(quandoBreve(S.posta.salvato)) : ''}. Da qui non si può rileggere.</p>`
+        : `<p class="small">Le email partono con Resend, un servizio fatto apposta. Serve una chiave che puoi creare solo tu: entra in <b>resend.com</b>, verifica il tuo dominio, poi alla voce «API Keys» crea una chiave con il permesso «Sending access». Comincia con <b>re_</b>.</p>`}
+      ${es ? esitoInvioHtml(es) : ''}
+      <div class="f"><label for="posta-chiave">${S.posta.collegato ? 'Cambia la chiave' : 'Incolla qui la chiave'}</label><input id="posta-chiave" type="password" readonly autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="re_…" value="${esc(ui.posta.chiave)}"></div>
+      <div class="tools"><button class="btn primary" data-act="posta-salva"${inCorso ? ' disabled' : ''}>${icona('scudo')}${inCorso === 'salva' ? 'Un attimo…' : 'Salva e manda una prova'}</button>
+        ${S.posta.collegato ? `<button class="btn" data-act="posta-prova"${inCorso ? ' disabled' : ''}>${icona('invia')}${inCorso === 'prova' ? 'Invio in corso…' : 'Manda una prova'}</button><button class="btn danger" data-act="posta-togli">Togli la chiave</button>` : ''}</div>
+      <p class="muted small">La prova arriva solo a te, all'indirizzo delle risposte: alla lavanderia non va niente. La chiave la scrivi solo qui: non mandarla a nessuno, nemmeno in una chat.</p></div>`;
+  return `<div id="posta">${card({ ...testa, az: stato, flush: true,
+    h: `<div class="card-b"><p class="small">Con l'email collegata, nel foglio dell'ordine alla lavanderia compare «Manda l'ordine»: un tocco e l'email parte, con lo stesso testo che vedi nel foglio. Le risposte della lavanderia e una copia di ogni ordine arrivano a te.</p></div>
+      ${indirizzi}${chiave}`,
+    f: 'Le email partono con Resend, una società americana: il testo degli ordini resta sui loro server per 30 giorni. Negli ordini non ci sono dati degli ospiti.' })}</div>`;
+}
+async function postaProva() {
+  ui.posta.inCorso = ui.posta.inCorso || 'prova'; render();
+  const r = await chiamaPosta({ a: 'prova' });
+  ui.posta.inCorso = '';
+  ui.posta.esito = r.ok ? { ok: true, testo: 'Email di prova mandata a ' + (r.a || 'te') + ': guarda nella posta, anche tra lo spam. Se è arrivata, è tutto pronto.' } : { ok: false, testo: testoPosta(r) };
+  render();
+}
+/* La chiave va dal campo alla funzione del database che la cifra: qui non resta scritta da nessuna parte. */
+async function postaSalva() {
+  const campo = $('#posta-chiave'), chiave = String((campo ? campo.value : ui.posta.chiave) || '').trim();
+  if (!chiave) { toast('Incolla prima la chiave.'); return; }
+  if (chiave.length < 20 || /\s/.test(chiave)) { toast('Questa non sembra una chiave completa: copiala di nuovo, tutta.'); return; }
+  if (!/^re_/.test(chiave)) { toast('Le chiavi di Resend cominciano con re_: controlla di aver copiato quella giusta.'); return; }
+  ui.posta.inCorso = 'salva'; ui.posta.esito = null; render();
+  let ok = false;
+  try { const { data, error } = await sb.rpc('posta_salva', { chiave }); ok = !error && data === true; } catch (e) { ok = false; }
+  if (!ok) { ui.posta.inCorso = ''; ui.posta.esito = { ok: false, testo: 'Non sono riuscito a salvare la chiave. Controlla la connessione e riprova.' }; render(); return; }
+  ui.posta.chiave = '';
+  await leggiPosta(true);
+  const manca = postaRegole().manca;
+  /* Per la prova servono il mittente e l'indirizzo delle risposte; l'email della lavanderia no. */
+  if (manca === 'mittente' || manca === 'risposte') { ui.posta.inCorso = ''; ui.posta.esito = { ok: true, testo: 'Chiave salvata. Scrivi ' + (manca === 'mittente' ? 'l\'indirizzo da cui partono gli ordini' : 'l\'indirizzo a cui arrivano le risposte') + ', poi premi «Manda una prova».' }; render(); return; }
+  await postaProva();
+}
+async function postaTogli() {
+  let ok = false;
+  try { const { data, error } = await sb.rpc('posta_togli'); ok = !error && data === true; } catch (e) { ok = false; }
+  ui.posta.esito = null;
+  toast(ok ? 'Chiave tolta: gli ordini si mandano come prima, con il messaggio da copiare.' : 'Non sono riuscito a togliere la chiave. Riprova.');
+  await leggiPosta(true); render();
+}
+
+/* ===== Il foglio dell'ordine: «Manda l'ordine» =====
+   Il foglio ha un id per l'invio (f.invio.id), scelto la prima volta che si preme: è anche l'id dell'ordine che la funzione segna, e la
+   chiave contro i doppioni che va al servizio. Se l'esito non è certo, le quantità restano bloccate e si può solo riprovare con lo stesso id:
+   se l'email era già partita, non ne parte un'altra. Dopo un esito certo (non è partito niente) l'id si butta e le quantità si sbloccano. */
+const postaFirma = (f, righe) => JSON.stringify([f.sid, f.consegna, !!f.aggiunta, righe]);
+async function magMandaOrdine(f, btn) {
+  const r = magLeggiRighe(f, true);
+  if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
+  if (!r.righe.length) { toast('Non c\'è niente da ordinare: scrivi almeno una quantità.'); return false; }
+  if (f.consegna < G.todayStr()) { toast('Questa proposta è di qualche giorno fa: chiudila e riaprila, così le date sono giuste.'); return false; }
+  const firma = postaFirma(f, r.righe);
+  /* Dopo un esito incerto si riprova lo stesso ordine; se le quantità fossero cambiate (non dovrebbe succedere: sono bloccate) non si manda. */
+  if (f.invio && f.invio.dubbio && f.invio.firma !== firma) { toast('Le quantità sono cambiate dopo un invio incerto: chiudi il foglio e guarda nella tua posta se l\'ordine è partito.'); return false; }
+  if (!f.invio || !f.invio.dubbio) {
+    const doppio = arr('ordini').some(o => o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === f.sid && o.consegna === f.consegna && !f.noti.includes(o.id));
+    if (doppio && !f.doppio) { f.doppio = true; toast('Per questa consegna c\'è già un ordine, segnato poco fa da un altro dispositivo. Per mandarne un altro premi di nuovo.'); return false; }
+    /* Un tocco solo non basta: il primo prepara, il secondo manda. Un ordine partito per sbaglio arriverebbe davvero. */
+    if (btn && !confermaDue(btn, 'mag-manda:' + f.consegna, 'Sì, manda ' + (f.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + (postaRegole().lavanderia.nome ? ' a ' + postaRegole().lavanderia.nome : ''))) return false;
+    f.invio = { id: nuovoId(), firma, dubbio: false };
+  }
+  f.esito = null; f.inviando = true; magRidisegnaFoglio();
+  const ris = await chiamaPosta({ a: 'manda', id: f.invio.id, sid: f.sid, consegna: f.consegna, righe: r.righe, aggiunta: !!f.aggiunta });
+  f.inviando = false;
+  if (ris.ok) {
+    ui.mag.dubbio = null;
+    const o = ris.ordine && typeof ris.ordine === 'object' ? ris.ordine : { tipo: 'biancheria', strutturaId: f.sid, creato: new Date().toISOString(), consegna: f.consegna, righe: r.righe, stato: 'inviato' };
+    /* Se la funzione non è riuscita a segnarlo, lo segna questo dispositivo: l'email è partita, la biancheria è in arrivo. */
+    if (ris.segnato === false) { if (!await salva('ordini', f.invio.id, o)) toast('L\'ordine è partito, ma non sono riuscito a segnarlo: premi «Segna come ordinato senza mandare».'); }
+    else if (!stesso(S.d.ordini[f.invio.id], o)) { applica('ordini', f.invio.id, o); chiediRender(); }
+    toast((f.aggiunta ? 'Aggiunta mandata' : 'Ordine mandato') + (ris.a ? ' a ' + ris.a : '') + (ris.gia ? ' (era già partito)' : '') + '. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
+    return true;
+  }
+  f.invio.dubbio = postaIncerto(ris);
+  /* Un esito incerto si ricorda anche a foglio chiuso: riaprendo lo stesso ordine si riprova con lo stesso id (vedi magApriOrdine). */
+  ui.mag.dubbio = f.invio.dubbio ? { id: f.invio.id, firma, sid: f.sid, consegna: f.consegna, aggiunta: !!f.aggiunta, righe: r.righe, quando: Date.now() } : null;
+  if (!f.invio.dubbio) f.invio = null;
+  f.esito = { ok: false, testo: testoPosta(ris) };
+  if (ui.mag.foglio === f) magRidisegnaFoglio();
+  return false;
+}
+/* L'ordine di un invio incerto risulta segnato (lo segna la funzione del server dopo che l'email è partita): l'email è partita. Si dimentica
+   l'invio da riprovare, così anche se poi l'ordine viene annullato, riaprendo il foglio non si «riprova» un ordine che la lavanderia ha già. */
+function postaPartito(id) {
+  if (ui.mag.dubbio && ui.mag.dubbio.id === id) ui.mag.dubbio = null;
+}
+/* Ridisegna il foglio aperto tenendo quello che c'è scritto (sta in ui.mag.foglio) e la posizione. */
+function magRidisegnaFoglio() {
+  const corpo = $('#dlg .dlg-b'), dove = corpo ? corpo.scrollTop : 0;
+  riempiDlg(magFoglio());
+  const n = $('#dlg .dlg-b'); if (n) n.scrollTop = dove;
+}
 /* ----- Scheda prenotazione ----- */
 function apriPren(id, preset) {
   const oggi = G.todayStr();
@@ -4764,8 +4972,9 @@ async function segnaInviate(lista) {
 /* Le azioni che non si possono annullare chiedono un secondo tocco. Un doppio clic fatto per sbaglio non vale come conferma. */
 function confermaDue(btn, chiave, testo) {
   if (ui.conferma === chiave) { if (Date.now() - ui.confermaDa < 350) return false; ui.conferma = ''; return true; }
-  ui.conferma = chiave; ui.confermaDa = Date.now(); const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
-  setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
+  const da = ui.confermaDa = Date.now(); ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
+  /* Dopo quattro secondi la conferma scade. Solo la sua: il timer di una conferma di prima, con lo stesso nome, non annulla quella nuova. */
+  setTimeout(() => { if (ui.conferma === chiave && ui.confermaDa === da) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
 
@@ -4835,6 +5044,10 @@ document.addEventListener('click', async e => {
   if (act === 'ast-prova') { ui.ast.esito = null; await astProva(); return; }
   if (act === 'ast-rileggi') { await leggiAssistente(true); return; }
   if (act === 'ast-togli') { if (confermaDue(t, 'ast-togli', 'Conferma: togli la chiave')) await astTogli(); return; }
+  if (act === 'posta-salva') { await postaSalva(); return; }
+  if (act === 'posta-prova') { ui.posta.esito = null; await postaProva(); return; }
+  if (act === 'posta-rileggi') { await leggiPosta(true); return; }
+  if (act === 'posta-togli') { if (confermaDue(t, 'posta-togli', 'Conferma: togli la chiave')) await postaTogli(); return; }
   if (act === 'ast-link') { await astCreaLink(t.dataset.sid, false); return; }
   if (act === 'ast-link-nuovo') { if (confermaDue(t, 'ast-link-nuovo:' + t.dataset.sid, 'Conferma: il vecchio link non funzionerà più')) await astCreaLink(t.dataset.sid, true); return; }
   if (act === 'ast-copia-link' || act === 'ast-copia-invito') { await astCopia(t.dataset.sid, act === 'ast-copia-invito'); return; }
@@ -4873,6 +5086,7 @@ document.addEventListener('click', async e => {
   /* L'ordine alla lavanderia, la lista della spesa, quello che deve arrivare; da Oggi, il magazzino della struttura che ha qualcosa da fare. */
   if (act === 'mag-ordine') { magApriOrdine(t.dataset.v); return; }
   if (act === 'mag-copia') { await magCopiaMsg(); return; }
+  if (act === 'mag-segna') { await magSalva('segna'); return; }
   if (act === 'mag-spunta') { const sid = magSid(); (ui.mag.spesa[sid] || (ui.mag.spesa[sid] = {}))[t.dataset.id] = !t.checked; render(); return; }
   if (act === 'mag-comprati') { await magComprati(); return; }
   if (act === 'mag-arrivato') { magApriArrivo(t.dataset.id); return; }
@@ -4967,7 +5181,7 @@ document.addEventListener('pointerdown', e => {
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
 /* I campi con le credenziali di Alloggiati Web nascono bloccati, così il browser non ci scrive da solo la password del gestionale: si sbloccano al primo tocco. */
-const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && (el.dataset.alg || el.id === 'ast-chiave') && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
+const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && (el.dataset.alg || el.id === 'ast-chiave' || el.id === 'posta-chiave') && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
 document.addEventListener('pointerdown', sbloccaCampo, true);
 document.addEventListener('focusin', sbloccaCampo);
 /* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
@@ -4985,6 +5199,7 @@ document.addEventListener('input', e => {
   if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.dataset && c.dataset.pw) { ui.pw[c.dataset.pw] = c.value; return; }
   if (c.id === 'ast-chiave') { ui.ast.chiave = c.value; return; }
+  if (c.id === 'posta-chiave') { ui.posta.chiave = c.value; return; }
   if (c.dataset && c.dataset.mag) { magCampo(c); return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { const prima = ui.risp.ritocco; ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value, nota: prima && prima.nota }; return; }
@@ -5024,6 +5239,9 @@ document.addEventListener('change', async e => {
     }
     /* Le schede dell'assistente si scrivono un campo alla volta, partendo da quello che c'è nel database (vedi astScrivi). */
     if (c === 'impostazioni' && (id === 'assistente' || (id.startsWith('ospiti-') && (f === 'chatWifi' || f === 'chatNote')))) { await astScrivi(id, { [f]: cur[f] }); return; }
+    /* Gli indirizzi dell'email per gli ordini: un campo alla volta, partendo dal database. Anche un indirizzo che non va si tiene (non si perde
+       quello che è stato scritto): il riquadro lo dice sotto il campo, e finché non va l'ordine non parte con l'email. */
+    if (c === 'impostazioni' && id === 'posta') { await astScrivi(id, { [f]: cur[f] }); render(); return; }
     await salva(c, id, cur); return;
   }
   suCampo(e, true);
@@ -5050,10 +5268,11 @@ $('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
 $('#dlg').addEventListener('close', () => { if ($('#dlg').open) return; draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; ui.ast.aperta = ''; ui.ast.disegnata = ''; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
-  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; }
+  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; ui.posta.chiave = ''; ui.posta.esito = null; }
   if (vistaCorrente() !== 'risposte') ui.ast.nota = null;
   /* La chiave può essere stata scritta o tolta da un altro dispositivo: entrando dove serve saperlo, lo si richiede al database. */
   if (vistaCorrente() === 'impostazioni' || vistaCorrente() === 'risposte') leggiAssistente();
+  if (vistaCorrente() === 'impostazioni' || vistaCorrente() === 'magazzino') leggiPosta();
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

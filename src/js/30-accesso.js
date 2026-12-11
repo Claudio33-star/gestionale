@@ -46,7 +46,7 @@ async function entra() {
     S.mode = 'cloud'; ui.accesso = 'entra'; $('#accesso').hidden = true;
     await caricaTutto(true); ascolta();
     render();
-    leggiAlloggiati(); leggiAssistente(true);
+    leggiAlloggiati(); leggiAssistente(true); leggiPosta(true);
   } finally { entrando = false; }
 }
 let reteInAscolto = false;
@@ -103,5 +103,5 @@ async function suAccesso(azione) {
   }
 }
 async function esci() { try { await sb.auth.signOut(); } catch (e) { /* si esce comunque da questo dispositivo */ } S.utente = ''; tabelleLette = false; if ($('#dlg').open) $('#dlg').close();   /* una finestra rimasta aperta resterebbe leggibile sopra la schermata di accesso */
-  astAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; ui.pw = { a: '', b: '' }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
+  astAzzera(); postaAzzera(); S.alg = { stato: {}, letto: false }; ui.alg = { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} }; ui.pw = { a: '', b: '' }; COLL.concat(['stato']).forEach(c => { S.d[c] = {}; S.pronto[c] = false; }); mostraAccesso(''); render(); /* i dati spariscono anche da dietro la schermata di accesso */ }
 

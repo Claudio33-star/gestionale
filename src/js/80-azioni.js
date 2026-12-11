@@ -26,8 +26,9 @@ async function segnaInviate(lista) {
 /* Le azioni che non si possono annullare chiedono un secondo tocco. Un doppio clic fatto per sbaglio non vale come conferma. */
 function confermaDue(btn, chiave, testo) {
   if (ui.conferma === chiave) { if (Date.now() - ui.confermaDa < 350) return false; ui.conferma = ''; return true; }
-  ui.conferma = chiave; ui.confermaDa = Date.now(); const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
-  setTimeout(() => { if (ui.conferma === chiave) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
+  const da = ui.confermaDa = Date.now(); ui.conferma = chiave; const prima = btn.textContent; btn.textContent = testo || 'Conferma eliminazione';
+  /* Dopo quattro secondi la conferma scade. Solo la sua: il timer di una conferma di prima, con lo stesso nome, non annulla quella nuova. */
+  setTimeout(() => { if (ui.conferma === chiave && ui.confermaDa === da) { ui.conferma = ''; if (btn.isConnected) btn.textContent = prima; } }, 4000);
   return false;
 }
 
@@ -97,6 +98,10 @@ document.addEventListener('click', async e => {
   if (act === 'ast-prova') { ui.ast.esito = null; await astProva(); return; }
   if (act === 'ast-rileggi') { await leggiAssistente(true); return; }
   if (act === 'ast-togli') { if (confermaDue(t, 'ast-togli', 'Conferma: togli la chiave')) await astTogli(); return; }
+  if (act === 'posta-salva') { await postaSalva(); return; }
+  if (act === 'posta-prova') { ui.posta.esito = null; await postaProva(); return; }
+  if (act === 'posta-rileggi') { await leggiPosta(true); return; }
+  if (act === 'posta-togli') { if (confermaDue(t, 'posta-togli', 'Conferma: togli la chiave')) await postaTogli(); return; }
   if (act === 'ast-link') { await astCreaLink(t.dataset.sid, false); return; }
   if (act === 'ast-link-nuovo') { if (confermaDue(t, 'ast-link-nuovo:' + t.dataset.sid, 'Conferma: il vecchio link non funzionerà più')) await astCreaLink(t.dataset.sid, true); return; }
   if (act === 'ast-copia-link' || act === 'ast-copia-invito') { await astCopia(t.dataset.sid, act === 'ast-copia-invito'); return; }
@@ -135,6 +140,7 @@ document.addEventListener('click', async e => {
   /* L'ordine alla lavanderia, la lista della spesa, quello che deve arrivare; da Oggi, il magazzino della struttura che ha qualcosa da fare. */
   if (act === 'mag-ordine') { magApriOrdine(t.dataset.v); return; }
   if (act === 'mag-copia') { await magCopiaMsg(); return; }
+  if (act === 'mag-segna') { await magSalva('segna'); return; }
   if (act === 'mag-spunta') { const sid = magSid(); (ui.mag.spesa[sid] || (ui.mag.spesa[sid] = {}))[t.dataset.id] = !t.checked; render(); return; }
   if (act === 'mag-comprati') { await magComprati(); return; }
   if (act === 'mag-arrivato') { magApriArrivo(t.dataset.id); return; }
@@ -229,7 +235,7 @@ document.addEventListener('pointerdown', e => {
   const pl = $('#osp-p-' + input.dataset.g); if (pl) pl.innerHTML = ospPill(o);
 });
 /* I campi con le credenziali di Alloggiati Web nascono bloccati, così il browser non ci scrive da solo la password del gestionale: si sbloccano al primo tocco. */
-const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && (el.dataset.alg || el.id === 'ast-chiave') && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
+const sbloccaCampo = e => { const el = e.target; if (el && el.dataset && (el.dataset.alg || el.id === 'ast-chiave' || el.id === 'posta-chiave') && el.hasAttribute('readonly')) el.removeAttribute('readonly'); };
 document.addEventListener('pointerdown', sbloccaCampo, true);
 document.addEventListener('focusin', sbloccaCampo);
 /* Finché il tasto è giù il ridisegno aspetta (vedi chiediRender); al rilascio parte dopo che il clic è stato gestito. */
@@ -247,6 +253,7 @@ document.addEventListener('input', e => {
   if (c.dataset && c.dataset.alg) { (ui.alg.bozza[c.dataset.sid] || (ui.alg.bozza[c.dataset.sid] = {}))[c.dataset.alg] = c.value; return; }
   if (c.dataset && c.dataset.pw) { ui.pw[c.dataset.pw] = c.value; return; }
   if (c.id === 'ast-chiave') { ui.ast.chiave = c.value; return; }
+  if (c.id === 'posta-chiave') { ui.posta.chiave = c.value; return; }
   if (c.dataset && c.dataset.mag) { magCampo(c); return; }
   if (c.id === 'risp-msg') { ui.risp.msg = c.value; ui.risp.manL = ui.risp.manA = false; rispAggiorna(); return; }
   if (c.id === 'risp-testo') { const prima = ui.risp.ritocco; ui.risp.ritocco = { base: rispCalcola().testo, testo: c.value, nota: prima && prima.nota }; return; }
@@ -286,6 +293,9 @@ document.addEventListener('change', async e => {
     }
     /* Le schede dell'assistente si scrivono un campo alla volta, partendo da quello che c'è nel database (vedi astScrivi). */
     if (c === 'impostazioni' && (id === 'assistente' || (id.startsWith('ospiti-') && (f === 'chatWifi' || f === 'chatNote')))) { await astScrivi(id, { [f]: cur[f] }); return; }
+    /* Gli indirizzi dell'email per gli ordini: un campo alla volta, partendo dal database. Anche un indirizzo che non va si tiene (non si perde
+       quello che è stato scritto): il riquadro lo dice sotto il campo, e finché non va l'ordine non parte con l'email. */
+    if (c === 'impostazioni' && id === 'posta') { await astScrivi(id, { [f]: cur[f] }); render(); return; }
     await salva(c, id, cur); return;
   }
   suCampo(e, true);
@@ -312,10 +322,11 @@ $('#dlg').addEventListener('cancel', e => { e.preventDefault(); chiudiDlg(); });
 $('#dlg').addEventListener('close', () => { if ($('#dlg').open) return; draft = null; draftBase = null; ui.prezzi.aperto = null; ui.mag.foglio = null; ui.ast.aperta = ''; ui.ast.disegnata = ''; riempiDlg(''); });
 window.addEventListener('hashchange', () => {
   /* Uscendo dalle Impostazioni, quello che era stato scritto nei campi di Alloggiati Web senza salvarlo si dimentica. */
-  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; }
+  if (vistaCorrente() !== 'impostazioni') { ui.alg.bozza = {}; ui.pw = { a: '', b: '' }; ui.ast.chiave = ''; ui.ast.esito = null; ui.posta.chiave = ''; ui.posta.esito = null; }
   if (vistaCorrente() !== 'risposte') ui.ast.nota = null;
   /* La chiave può essere stata scritta o tolta da un altro dispositivo: entrando dove serve saperlo, lo si richiede al database. */
   if (vistaCorrente() === 'impostazioni' || vistaCorrente() === 'risposte') leggiAssistente();
+  if (vistaCorrente() === 'impostazioni' || vistaCorrente() === 'magazzino') leggiPosta();
   inSospeso = false; ui.anima = true; render(); $('#main').scrollTop = 0;
 });
 $('#main').addEventListener('scroll', () => { $('#main').classList.toggle('giu', $('#main').scrollTop > 6); }, { passive: true });

@@ -159,6 +159,12 @@ FINTO_SUPABASE = """
       if (nome === 'assistente_stato') return { data: membro ? (M.astChiave ? { collegato: true, salvato: M.astQuando } : { collegato: false }) : null, error: null };
       if (nome === 'assistente_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; M.astChiave = arg.chiave; M.astQuando = new Date().toISOString(); scrivi(); return { data: true, error: null }; }
       if (nome === 'assistente_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.astChiave; delete M.astQuando; scrivi(); return { data: true, error: null }; }
+      /* La chiave dell'email per gli ordini, come quella dell'assistente: __postaManca fa finta che la migrazione non ci sia, __postaGuasto che la lettura non riesca. */
+      if (nome === 'posta_stato' && window.__postaGuasto) return { data: null, error: { message: 'rete' } };
+      if (nome === 'posta_stato' && window.__postaManca) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.posta_stato without parameters in the schema cache' } };
+      if (nome === 'posta_stato') return { data: membro ? (M.postaChiave ? { collegato: true, salvato: M.postaQuando } : { collegato: false }) : null, error: null };
+      if (nome === 'posta_salva') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; M.postaChiave = arg.chiave; M.postaQuando = new Date().toISOString(); scrivi(); return { data: true, error: null }; }
+      if (nome === 'posta_togli') { if (!membro) return { data: null, error: { code: '42501', message: 'non abilitato' } }; delete M.postaChiave; delete M.postaQuando; scrivi(); return { data: true, error: null }; }
       return { data: null, error: { code: '42501', message: 'permission denied' } }; },
     channel: () => { const c = { on: (e, filtro, cb) => { ascolti.push(cb); return c; }, subscribe: cb => { window.__ricollega = () => cb && cb('SUBSCRIBED'); setTimeout(() => cb && cb('SUBSCRIBED'), 30); return c; } }; return c; },
     functions: { invoke: async (nome, opz) => { M = leggi(); const id = 'ic-booking-p1-D', oggi = new Date().toISOString(), c = (opz && opz.body) || {};
@@ -170,6 +176,26 @@ FINTO_SUPABASE = """
         if (c.a === 'prova') return { data: { ok: true, modello: 'claude-opus-5-5' }, error: null };
         if (c.a === 'bozza') { M.bozze = (M.bozze || []).concat([c]); scrivi(); if (window.__astAttesa) await new Promise(f => setTimeout(f, window.__astAttesa)); return { data: window.__astBozza || { ok: true, risposta: 'Bozza di prova per: ' + c.testo, controlla: false, motivo: '', lingua: 'it' }, error: null }; }
         return { data: { ok: false, motivo: 'richiesta' }, error: null };
+      }
+      if (nome === 'posta') {
+        /* Fa quello che fa la funzione vera, senza mandare niente. __postaEsiti: le risposte da dare, una per chiamata (con _scrivi l'ordine
+           viene segnato lo stesso: è l'email partita la cui risposta si è persa). __postaAttesa: millisecondi prima di rispondere. */
+        if (window.__postaAttesa) await new Promise(f => setTimeout(f, window.__postaAttesa));
+        M = leggi();
+        if (guasto()) return { data: null, error: { message: 'rete', context: { json: async () => { throw new Error('niente'); } } } };
+        M.postate = (M.postate || []).concat([c]); scrivi();
+        const imp = k => ((M.docs.find(r => r.coll === 'impostazioni' && r.id === k) || {}).data || {}), p = imp('posta'), lav = imp('magazzino').lavanderia || {};
+        const segna = () => { if (M.docs.some(r => r.coll === 'ordini' && r.id === c.id)) return null; const r = { coll: 'ordini', id: c.id, data: { tipo: 'biancheria', strutturaId: c.sid, creato: oggi, consegna: c.consegna, righe: c.righe, stato: 'inviato', posta: { id: 'email-finta-' + M.postate.length, quando: oggi } } };
+          M.docs.push(r); scrivi(); if (!window.__postaZitto) ascolti.forEach(cb => cb({ eventType: 'INSERT', new: r, old: {} })); return r; };
+        const coda = window.__postaEsiti;
+        if (coda && coda.length) { const e = coda.shift(); if (e._scrivi && c.a === 'manda') segna(); const r = { ...e }; delete r._scrivi; return { data: r, error: null }; }
+        if (!M.postaChiave) return { data: { ok: false, motivo: 'non-collegato' }, error: null };
+        if (c.a === 'prova') return { data: p.mittente && p.risposte ? { ok: true, a: p.risposte, da: p.mittente } : { ok: false, motivo: 'impostazioni', manca: p.mittente ? 'risposte' : 'mittente' }, error: null };
+        if (c.a !== 'manda') return { data: { ok: false, motivo: 'richiesta' }, error: null };
+        const gia = M.docs.find(r => r.coll === 'ordini' && r.id === c.id);
+        if (gia) return { data: { ok: true, gia: true, ordine: gia.data }, error: null };
+        const r = segna();
+        return { data: { ok: true, ordine: r.data, segnato: true, a: lav.contatto, copia: p.risposte }, error: null };
       }
       if (nome === 'alloggiati') {
         /* Fa quello che fa la funzione vera, senza parlare con nessuno: __algEsito, se c'è, è la risposta del portale da simulare. */
@@ -191,7 +217,8 @@ FINTO_SUPABASE = """
       if (!M.docs.some(r => r.id === id)) M.docs.push({ coll: 'prenotazioni', id, data: { unitaId: 'p2', arrivo: '__DAL__', partenza: '__AL__', stato: 'confermata', canale: 'booking', referente: 'Occupata su Booking', adulti: 0, bambini: 0, totale: 0, pagato: false, note: '', ospiti: [], sync: { canale: 'booking', auto: true, daCompletare: true } } });
       scrivi(); return { data: { nuove: 1, annullate: 0, errori: 0 }, error: null }; } }
   };
-  window.__finto = { conferma: email => { M = leggi(); M.utenti[email].confermato = true; scrivi(); }, togli: email => { M = leggi(); M.membri = M.membri.filter(x => x !== email); scrivi(); }, aggiungi: email => { M = leggi(); M.membri.push(email); scrivi(); }, membri: () => leggi().membri, docs: () => leggi().docs, chiamate: () => leggi().chiamate, alg: () => leggi().alg || {}, segreti: () => leggi().segreti || {}, astChiave: () => leggi().astChiave || '', bozze: () => leggi().bozze || [], inviate: () => leggi().inviate || [],
+  window.__finto = { conferma: email => { M = leggi(); M.utenti[email].confermato = true; scrivi(); }, togli: email => { M = leggi(); M.membri = M.membri.filter(x => x !== email); scrivi(); }, aggiungi: email => { M = leggi(); M.membri.push(email); scrivi(); }, membri: () => leggi().membri, docs: () => leggi().docs, chiamate: () => leggi().chiamate, alg: () => leggi().alg || {}, segreti: () => leggi().segreti || {}, astChiave: () => leggi().astChiave || '', postaChiave: () => leggi().postaChiave || '', postate: () => leggi().postate || [],
+    postaMetti: chiave => { M = leggi(); if (chiave) { M.postaChiave = chiave; M.postaQuando = new Date().toISOString(); } else { delete M.postaChiave; delete M.postaQuando; } scrivi(); }, bozze: () => leggi().bozze || [], inviate: () => leggi().inviate || [],
     zitto: (r, togli) => { M = leggi(); M.docs = M.docs.filter(x => !(x.coll === r.coll && x.id === r.id)); if (!togli) M.docs.push(r); scrivi(); },   /* come remoto, ma senza l'avviso dal vivo: il dispositivo non lo sa */
     astMetti: chiave => { M = leggi(); if (chiave) { M.astChiave = chiave; M.astQuando = new Date().toISOString(); } else { delete M.astChiave; delete M.astQuando; } scrivi(); },
     remoto: (tipo, r) => { M = leggi(); M.docs = M.docs.filter(x => !(x.coll === r.coll && x.id === r.id)); if (tipo !== 'DELETE') M.docs.push(r); scrivi(); ascolti.forEach(cb => cb({ eventType: tipo, new: tipo === 'DELETE' ? {} : r, old: tipo === 'DELETE' ? { coll: r.coll, id: r.id } : {} })); } };

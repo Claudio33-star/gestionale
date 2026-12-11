@@ -44,6 +44,7 @@ elif python3 -c "import playwright" 2>/dev/null; then
   prova "Accesso e dati condivisi (finto database)" python3 test/accesso.py
   prova "Check-in online degli ospiti e invio alla Polizia (tutto finto)" python3 test/checkin.py
   prova "Assistente per gli ospiti: la chat e il gestionale (tutto finto)" python3 test/assistente.py
+  prova "Email per gli ordini: le Impostazioni e «Manda l'ordine» (tutto finto)" python3 test/posta.py
 else
   echo "== Prove nel browser: NON ESEGUITE, manca Playwright (pip install playwright && playwright install chromium)"
   esito=1

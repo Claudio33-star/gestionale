@@ -65,7 +65,7 @@ const ui = { planStart: G.addDays(G.todayStr(), -2), planZoom: 'n', linkAperti: 
   ck: { lingua: 'it', esito: null, inCorso: '' }, /* la nuova password mentre la si scrive: mai salvata, dimenticata appena cambiata o uscendo dalla sezione */ pw: { a: '', b: '' }, alg: { bozza: {}, esito: {}, inCorso: '', app: {}, aperto: {} },
   /* Magazzino: la struttura scelta, il foglio aperto con quello che ci si sta scrivendo, e i prodotti tolti dalla lista della spesa,
      struttura per struttura (vedi 69-magazzino.js). */
-  mag: { str: '', foglio: null, occupato: false, spesa: {} } };
+  mag: { str: '', foglio: null, occupato: false, spesa: {}, dubbio: null } };
 /* La stessa app si apre anche da sola come assistente per le risposte (risposte.html): niente menu, solo quella sezione. */
 const SOLO = /\/risposte\.html$/.test(location.pathname) ? 'risposte' : '';
 if (SOLO) document.documentElement.dataset.solo = SOLO;
