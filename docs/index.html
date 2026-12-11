@@ -1732,6 +1732,11 @@ const G = (() => {
   /* Un numero scritto da una persona, anche con la virgola: se manca o non è un numero vale "se". */
   const mgNum = (v, se) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim().replace(',', '.')) : NaN; return Number.isFinite(n) ? n : se; };
   const mgIntero = (v, se, min, max) => Math.min(max, Math.max(min, Math.floor(mgNum(v, se))));
+  /* Un giorno detto per intero, in minuscolo: "giovedì 17 dicembre". Vuoto se il giorno non è scritto bene. */
+  const mgData = s => mgGiorno(s) ? MG_GIORNI[dow(s)] + ' ' + toDate(s).getUTCDate() + ' ' + MESI_PREZZI[toDate(s).getUTCMonth()].toLowerCase() : '';
+  /* Un indirizzo email a cui il gestionale può mandare da solo (lavanderia, risposte, mittente): solo lettere, cifre e pochi segni, così non
+     ci si può nascondere un secondo destinatario o un nome. Restituisce l'indirizzo senza spazi intorno, oppure '' se non va bene. */
+  const mgEmail = v => { const s = String(v == null ? '' : v).trim(); return s.length <= 254 && /^[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/.test(s) && !/^\.|\.\.|\.@/.test(s) ? s : ''; };
   /* La scorta minima di un articolo in una struttura: quella della struttura, se è scritta, altrimenti quella dell'articolo. */
   const mgMinimo = (a, sid) => { const m = a.minimi && typeof a.minimi === 'object' && sid != null ? mgNum(a.minimi[sid], NaN) : NaN; return Math.max(0, Number.isFinite(m) ? m : mgNum(a.minimo, 0)); };
   const mgConfezione = a => Math.max(1, Math.floor(mgNum(a.confezione, 1)));
@@ -1927,17 +1932,47 @@ const G = (() => {
     });
     return numero + ' ' + [mgParolaPlurale(prima)].concat(resto).join(' ');
   }
-  /* Il messaggio per la lavanderia: breve, una riga per articolo, il giorno di consegna scritto per intero. Lo manda chi gestisce le case, non l'app.
+  /* Il messaggio per la lavanderia: breve, una riga per articolo, il giorno di consegna scritto per intero. Lo manda chi gestisce le case
+     (copiato, su WhatsApp, nella sua posta) oppure, con un tocco, la funzione del server "posta", che ne ha una copia identica.
      Con "aggiunta" chiede di aggiungere i pezzi all'ordine già mandato per quella consegna, così non lo si prende per un ordine che sostituisce il primo.
      Vuoto se non c'è niente da ordinare. */
   function mgMessaggio(nomeLavanderia, nomeStruttura, consegna, righe, aggiunta) {
     const pulito = s => String(s || '').replace(/\s+/g, ' ').trim(), lavanderia = pulito(nomeLavanderia), struttura = pulito(nomeStruttura);
     const voci = (Array.isArray(righe) ? righe : []).map(r => [Math.ceil(mgNetto(mgNum(r && r.q, 0))), pulito(r && r.nome)]).filter(v => v[0] > 0).map(v => (v[0] + ' x ' + v[1]).trim());
     if (!voci.length) return '';
-    const giorno = mgGiorno(consegna) ? MG_GIORNI[dow(consegna)] + ' ' + toDate(consegna).getUTCDate() + ' ' + MESI_PREZZI[toDate(consegna).getUTCMonth()].toLowerCase() : '';
+    const giorno = mgData(consegna);
     const testa = aggiunta ? 'all\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ' da consegnare ' + giorno : '') + ' vi chiedo di aggiungere'
       : 'vi mando l\'ordine della biancheria' + (struttura ? ' per ' + struttura : '') + (giorno ? ', da consegnare ' + giorno : '');
     return 'Buongiorno' + (lavanderia ? ' ' + lavanderia : '') + ',\n' + testa + ':\n\n' + voci.join('\n') + '\n\nGrazie e buona giornata.';
+  }
+  /* L'oggetto dell'email per la lavanderia: il giorno di consegna e la struttura, e per un'aggiunta che è un'aggiunta: nell'elenco della posta
+     della lavanderia non deve sembrare un doppione dell'ordine di prima. */
+  function mgOggetto(nomeStruttura, consegna, aggiunta) {
+    const struttura = String(nomeStruttura || '').replace(/\s+/g, ' ').trim(), giorno = mgData(consegna);
+    return (aggiunta ? 'Aggiunta all\'ordine della biancheria' : 'Ordine della biancheria') + (giorno ? ' per ' + giorno : '') + (struttura ? ', ' + struttura : '');
+  }
+  /* Le impostazioni per mandare l'ordine con un'email, che il gestionale e la funzione del server "posta" (che ne ha una copia identica)
+     leggono allo stesso modo: da quale indirizzo parte (mittente, con un nome da mostrare), dove arrivano le risposte della lavanderia e la
+     copia di ogni ordine (risposte), a chi va (l'email della lavanderia, dal suo contatto). "manca" dice che cosa manca ancora, nell'ordine
+     in cui lo si scrive; vuoto quando è tutto pronto. La chiave del servizio non c'entra: sta nel deposito cifrato del database. */
+  function mgPosta(posta, magazzino) {
+    const p = posta && typeof posta === 'object' ? posta : {}, m = magazzino && typeof magazzino === 'object' ? magazzino : {};
+    const l = m.lavanderia && typeof m.lavanderia === 'object' ? m.lavanderia : {}, ct = mgContatto(l.contatto);
+    const r = { mittente: mgEmail(p.mittente), nome: String(p.nome || '').replace(/[\u0000-\u001F\u007F<>"\\,;:@()[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60),
+      risposte: mgEmail(p.risposte), lavanderia: { nome: String(l.nome || '').replace(/\s+/g, ' ').trim(), email: ct.k === 'email' ? mgEmail(ct.v) : '' } };
+    r.manca = !r.mittente ? 'mittente' : !r.risposte ? 'risposte' : !r.lavanderia.email ? 'lavanderia' : '';
+    return r;
+  }
+  /* Il contatto della lavanderia: un numero di WhatsApp con il prefisso internazionale (k 'whatsapp', v le sole cifre) oppure un indirizzo
+     email (k 'email'). Vuoto va bene (k ''). Scritto male: k 'errore', con la spiegazione in t. */
+  function mgContatto(v) {
+    const s = String(v || '').trim();
+    if (!s) return { k: '', v: '' };
+    if (s.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) ? { k: 'email', v: s } : { k: 'errore', v: '', t: 'Questo indirizzo email non sembra completo.' };
+    const cifre = s.replace(/[\s().\/-]/g, ''), n = cifre.replace(/^00/, '+');
+    if (/^\+[1-9]\d{7,14}$/.test(n)) return { k: 'whatsapp', v: n.slice(1) };
+    if (/^\d{6,15}$/.test(cifre)) return { k: 'errore', v: '', t: 'Al numero manca il prefisso: scrivilo con +39 davanti.' };
+    return { k: 'errore', v: '', t: 'Scrivi un numero di telefono con il prefisso (+39…) oppure un indirizzo email.' };
   }
 
   /* Il numero che compone il pulsante «Chiama» della chat per gli ospiti. Copiata identica in src/chat/js/20-pagina.js: lo controlla test/allineamento.test.js. */
@@ -1982,7 +2017,7 @@ const G = (() => {
   return { numeroDaChiamare, pad2, toDate, fmtISO, addDays, addMonths, diffDays, todayStr, itDate, dow, conflitto, prezzoNotte, prezzoDettaglio, chiusura, confrontaPrezzo, cambiProposti, PREZZI_VERONA, tassa, normNome, normDoc, schedinaRiga, schedinePren, suggerisciLuoghi, leggiTabella, CAPI, linkValido, linkRecupero, leggiIcs, pianoSync,
     checkin: { MAX: CK_MAX, codice: ckCodice, tipi: ckTipi, aperto: ckAperto, pulisci: ckPulisci, stato: ckStato, invito: invitoCheckin },
     risposte: { LINGUE: R_LINGUE, ARGOMENTI: R_ARGOMENTI, lingua: linguaMessaggio, argomenti: argomentiMessaggio, componi: componiRisposta, richiesta: richiestaSuMisura },
-    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, inUso: mgInUso, minimo: mgMinimo, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio } };
+    magazzino: { ARTICOLI_CONSIGLIATI: MG_ARTICOLI, regole: mgRegole, link: mgLink, inUso: mgInUso, minimo: mgMinimo, ospitiDi: mgOspiti, uso: mgUso, cambi: mgCambi, scorta: mgScorta, previsione: mgPrevisione, consegne: mgConsegne, ordineBiancheria: mgOrdineBiancheria, listaSpesa: mgListaSpesa, corredo: mgCorredo, pezzi: mgPezzi, messaggioOrdine: mgMessaggio, oggettoOrdine: mgOggetto, contatto: mgContatto, email: mgEmail, posta: mgPosta } };
 })();
 </script>
 
@@ -3477,17 +3512,8 @@ function magDurata(p, inLista, oggi) {
   if (!p.finisce) return { k: 'ok', t: 'Basta per più di un mese' };
   return { k: 'ok', t: 'Basta per ' + p.giorni + ' giorni' };
 }
-/* Il contatto della lavanderia: un numero di WhatsApp con il prefisso internazionale (k 'whatsapp', v le sole cifre) oppure un indirizzo
-   email (k 'email'). Vuoto va bene (k ''). Scritto male: k 'errore', con la spiegazione in t. */
-function magContatto(v) {
-  const s = String(v || '').trim();
-  if (!s) return { k: '', v: '' };
-  if (s.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) ? { k: 'email', v: s } : { k: 'errore', v: '', t: 'Questo indirizzo email non sembra completo.' };
-  const cifre = s.replace(/[\s().\/-]/g, ''), n = cifre.replace(/^00/, '+');
-  if (/^\+[1-9]\d{7,14}$/.test(n)) return { k: 'whatsapp', v: n.slice(1) };
-  if (/^\d{6,15}$/.test(cifre)) return { k: 'errore', v: '', t: 'Al numero manca il prefisso: scrivilo con +39 davanti.' };
-  return { k: 'errore', v: '', t: 'Scrivi un numero di telefono con il prefisso (+39…) oppure un indirizzo email.' };
-}
+/* Il contatto della lavanderia: un numero di WhatsApp (k 'whatsapp') oppure un indirizzo email (k 'email'). Vedi G.magazzino.contatto. */
+const magContatto = v => G.magazzino.contatto(v);
 /* A che punto è un articolo nella struttura del contesto: la scorta di adesso (s), la previsione (p), il numero da leggere (q), quanto dura (d).
    Spento: non in uso, oppure non si usa in questa struttura (altrove: si usa in un'altra). "inLista": gli articoli nella lista della spesa.
    Per i prodotti la previsione guarda almeno quanto la lista della spesa, così la pillola dice lo stesso giorno della lista. */
@@ -4127,8 +4153,7 @@ const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nom
    È un link normale: lo apre chi lo tocca, e il messaggio lo manda lei. Nell'oggetto dell'email il giorno di consegna, e per un'aggiunta
    che è un'aggiunta: nell'elenco della posta della lavanderia non deve sembrare un doppione dell'ordine di prima. */
 function magLinkMessaggio(msg, f) {
-  const ct = magContatto(magRegole().lavanderia.contatto), s = String((S.d.strutture[f.sid] || {}).nome || '').trim();
-  const oggetto = (f.aggiunta ? 'Aggiunta all\'ordine della biancheria per ' : 'Ordine della biancheria per ') + dataLunga(f.consegna) + (s ? ', ' + s : '');
+  const ct = magContatto(magRegole().lavanderia.contatto), oggetto = G.magazzino.oggettoOrdine((S.d.strutture[f.sid] || {}).nome, f.consegna, f.aggiunta);
   if (ct.k === 'whatsapp') return { t: 'Apri WhatsApp', ico: 'risposte', href: 'https://wa.me/' + ct.v + '?text=' + encodeURIComponent(msg), nuova: true };
   if (ct.k === 'email') return { t: 'Scrivi un\'email', ico: 'invia', nuova: false,
     href: 'mailto:' + encodeURIComponent(ct.v).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(oggetto) + '&body=' + encodeURIComponent(msg.replace(/\n/g, '\r\n')) };

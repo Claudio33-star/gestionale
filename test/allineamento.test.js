@@ -1,6 +1,7 @@
 // Le funzioni del server contengono una copia di alcune funzioni dell'app: il server non può caricare i file dell'app.
 // - sync-portali: lettura dei calendari e decisione su cosa creare o annullare;
-// - checkin: pulizia e controllo dei dati che gli ospiti scrivono da soli.
+// - checkin: pulizia e controllo dei dati che gli ospiti scrivono da soli;
+// - posta: il testo, l'oggetto e le impostazioni dell'email che manda l'ordine alla lavanderia.
 // In più, per l'assistente, le regole lette dall'app e dalla funzione devono dare lo stesso risultato, e la chat ha una copia di numeroDaChiamare.
 // Questa prova controlla che le copie siano identiche: se ne cambi una, cambia anche l'altra.
 // Uso: node test/allineamento.test.js
@@ -25,6 +26,8 @@ const ok = (c, t) => { if (!c) fail++; console.log((c ? 'ok   ' : 'FAIL ') + t);
 const COPIE = {
   'sync-portali': { funzioni: ['linkValido', 'leggiIcs', 'pianoSync'], aiuti: ['pad2', 'toDate', 'fmtISO', 'addDays', 'diffDays', 'itDate'] },
   'checkin': { funzioni: ['normNome', 'schedinaRiga', 'ckTipi', 'ckAperto', 'ckPulisci'], aiuti: ['pad2', 'toDate', 'fmtISO', 'addDays', 'diffDays', 'itDate', 'SPECIALI', 'normDoc', 'fisso', 'CAPI', 'CK_MAX', 'ckCodice'] },
+  /* posta: il testo e l'oggetto dell'email alla lavanderia, e come si leggono le impostazioni per mandarla. */
+  'posta': { funzioni: ['mgMessaggio', 'mgOggetto', 'mgPosta', 'mgContatto'], aiuti: ['pad2', 'toDate', 'fmtISO', 'addDays', 'dow', 'MESI_PREZZI', 'MG_GIORNI', 'mgGiorno', 'mgNetto', 'mgNum', 'mgData', 'mgEmail'] },
 };
 for (const [nome, c] of Object.entries(COPIE)) {
   const srv = server(nome);
