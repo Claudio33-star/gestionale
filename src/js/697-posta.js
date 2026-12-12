@@ -10,7 +10,9 @@ const postaAzzera = () => { postaLetturaIl = 0; S.posta = { collegato: false, sa
 postaAzzera();
 const postaRegole = () => G.magazzino.posta(S.d.impostazioni.posta, S.d.impostazioni.magazzino);
 /* Si può mandare con un tocco: c'è l'accesso, la chiave c'è e le impostazioni sono complete. */
-const postaPronta = () => S.mode === 'cloud' && S.posta.collegato && !postaRegole().manca;
+/* L'indirizzo degli esempi di Resend non va: da lì le email arrivano solo al proprietario del conto, mai alla lavanderia. */
+const postaEsempi = m => /@resend\.dev$/i.test(m || '');
+const postaPronta = () => S.mode === 'cloud' && S.posta.collegato && !postaRegole().manca && !postaEsempi(postaRegole().mittente);
 /* Chiede al database se la chiave c'è (mai la chiave). Come per l'assistente: entrando nelle Impostazioni o nel Magazzino e tornando sull'app,
    perché può essere stata scritta o tolta da un altro dispositivo; non più di una volta ogni venti secondi, se non è chiesto apposta. */
 async function leggiPosta(subito) {
@@ -61,7 +63,7 @@ function testoPosta(r) {
     case 'troppe': return 'Troppi invii in poco tempo: aspetta un po\' e riprova.';
     case 'non-autorizzato': return 'L\'accesso al gestionale è scaduto: esci e rientra.';
     case 'richiesta': return 'Qualcosa nell\'ordine non va: chiudi il foglio, riaprilo e riprova.';
-    case 'doppio': return 'Con questo stesso ordine era già partita un\'email, quando nelle Impostazioni c\'era un nome o un indirizzo diverso da adesso. Guarda la copia nella tua posta: se c\'è, l\'ordine è partito e basta premere «La copia è arrivata».';
+    case 'doppio': return 'Con questo stesso ordine era già partita un\'email, quando un nome o un indirizzo (nelle Impostazioni, o nel Magazzino in «Lavanderia e regole») era diverso da adesso. Guarda la copia nella tua posta: se è andata all\'indirizzo giusto della lavanderia, premi «La copia è arrivata»; se è andata a un indirizzo che non vale più, premi «Non è arrivata: lascia perdere» e prepara di nuovo l\'ordine.';
     case 'in-corso': return 'L\'invio di questo ordine è ancora in corso. Aspetta un minuto e premi di nuovo: non parte una seconda email.';
     default: return 'Il servizio non ha dato una risposta certa, quindi non so se l\'email è partita. Premi «Riprova a mandare»: se era già partita, non ne parte una seconda. Oppure guarda se ti è arrivata la copia: se c\'è, premi «La copia è arrivata».';
   }
@@ -76,7 +78,7 @@ function postaHtml() {
       <div class="avviso info">${icona('allerta')}<span><b>È pronta, ma manca l'ultimo passo sul server.</b> Per farlo serve un tuo sì mentre sei collegato: apri la chat con Claude e scrivi «attiva l'email per gli ordini». Poi qui compare il campo per la chiave.</span></div>
       <p class="muted small">Fino ad allora l'ordine si manda come adesso: con «Copia il messaggio», WhatsApp o la tua posta.</p>` })}</div>`;
   const reg = postaRegole(), p = S.d.impostazioni.posta || {}, inCorso = ui.posta.inCorso, es = ui.posta.esito, ignoto = !S.posta.letto;
-  const stato = ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : pill('Un attimo…')) : !S.posta.collegato ? pill('Da collegare', 'warn') : reg.manca ? pill('Da completare', 'warn') : pill('Pronta', 'ok');
+  const stato = ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : pill('Un attimo…')) : !S.posta.collegato ? pill('Da collegare', 'warn') : reg.manca || postaEsempi(reg.mittente) ? pill('Da completare', 'warn') : pill('Pronta', 'ok');
   /* Un indirizzo scritto ma che non va bene: si tiene quello che è stato scritto e lo si dice sotto il campo. */
   const storto = k => k === 'nome' || !String(p[k] || '').trim() ? '' : !G.magazzino.email(p[k]) ? `<p class="mg-err">Questo indirizzo non va bene: scrivilo intero, senza spazi e senza nome (per esempio ordini@nomedellestrutture.it).</p>`
     /* L'indirizzo degli esempi di Resend: con quello le email arrivano solo al proprietario del conto, mai alla lavanderia. */
@@ -141,26 +143,51 @@ async function postaTogli() {
 
 /* ===== Il foglio dell'ordine: «Manda l'ordine» =====
    Ogni invio ha un id (f.invio.id), scelto al primo tocco confermato: è l'id dell'ordine che la funzione segna e la chiave contro i doppioni
-   che va al servizio. Prima ancora di chiamare la funzione l'invio si scrive in ui.mag.invii, così si ritrova anche chiudendo il foglio a metà.
+   che va al servizio. Prima ancora di chiamare la funzione l'invio si scrive tra gli invii da ricordare (ui.mag.invii, e in questo dispositivo
+   anche nella memoria del browser: una ricarica della pagina, o un'altra scheda, lo ritrovano), così si ritrova anche chiudendo il foglio a metà.
    Se l'esito non è certo, l'invio resta «in dubbio»: le quantità si bloccano e si può solo riprovare con lo stesso id e le stesse righe
-   (se l'email era già partita, non ne parte un'altra), oppure, vista la copia nella propria posta, segnarlo come ordinato con lo stesso id.
-   Un invio in dubbio si dimentica solo quando arriva una risposta buona o l'ordine compare segnato. Dopo un esito certo del primo tentativo
-   (non è partito niente) l'id si butta e le quantità si sbloccano. */
+   (se l'email era già partita, non ne parte un'altra), oppure, vista la copia nella propria posta, segnarlo come ordinato con lo stesso id,
+   oppure, se la copia non c'è, lasciarlo perdere. Un invio in dubbio si dimentica solo quando arriva una risposta buona, l'ordine compare
+   segnato o lo si lascia perdere. Dopo un esito certo del primo tentativo (non è partito niente) l'id si butta e le quantità si sbloccano. */
 const POSTA_DURA = 20 * 3600 * 1000;   /* quanto si ricorda un invio in dubbio: il servizio riconosce i doppioni per 24 ore */
-/* Gli invii di un foglio in corso o in dubbio, per id: { id, sid, consegna, aggiunta, righe, stato ('invio' o 'dubbio'), quando }. */
-const postaInvii = () => ui.mag.invii || (ui.mag.invii = {});
-/* L'invio da riprendere per l'ordine che si sta aprendo: stessa struttura, stessa consegna, stesso tipo (ordine o aggiunta), non ancora segnato. */
+const POSTA_VIAGGIO = 90 * 1000;       /* oltre questo tempo senza notizie un invio «in viaggio» non lo è più (la pagina aspetta al massimo un minuto) */
+const POSTA_MEMORIA = 'gestionale-invii';
+/* Gli invii in corso o in dubbio, per id: { id, sid, consegna, aggiunta, righe, stato ('invio' o 'dubbio'), viaggio (una richiesta è partita e
+   non è ancora tornata), noti (gli ordini già segnati per quella consegna quando l'invio è nato), quando, toccato }. Niente dati degli ospiti. */
+function postaInvii() {
+  if (!ui.mag.invii) { try { ui.mag.invii = JSON.parse(localStorage.getItem(POSTA_MEMORIA) || '{}') || {}; } catch (e) { ui.mag.invii = {}; } }
+  return ui.mag.invii;
+}
+/* Scrive gli invii anche nella memoria del browser e ridisegna la pagina sotto (il riquadro del Magazzino li ricorda; la finestra non si tocca). */
+const postaScriviInvii = () => { try { localStorage.setItem(POSTA_MEMORIA, JSON.stringify(ui.mag.invii || {})); } catch (e) { /* memoria del browser piena o chiusa: resta quella della pagina */ } chiediRender(); };
+const postaTogliInvio = id => { const t = postaInvii(); if (t[id]) { delete t[id]; postaScriviInvii(); } };
+/* Un'altra scheda del browser ha cambiato gli invii: si riparte dai suoi. */
+window.addEventListener('storage', e => { if (e.key === POSTA_MEMORIA) { ui.mag.invii = null; chiediRender(); } });
+/* L'invio ha una richiesta in viaggio adesso (da questo foglio, da uno chiuso, da un'altra scheda). */
+const postaInViaggio = id => { const x = postaInvii()[id]; return !!(x && x.viaggio && Date.now() - (x.toccato || 0) < POSTA_VIAGGIO); };
+/* Gli invii ancora da chiarire, tolti quelli che risultano segnati o troppo vecchi. */
+function postaPendenti() {
+  const tutti = postaInvii(); let tolti = false;
+  for (const [id, x] of Object.entries(tutti)) if (!x || S.d.ordini[id] || Date.now() - (x.quando || 0) > POSTA_DURA) { delete tutti[id]; tolti = true; }
+  if (tolti) postaScriviInvii();
+  return Object.values(tutti);
+}
+/* L'invio da riprendere per l'ordine che si sta aprendo. Prima quello dello stesso ordine; altrimenti uno qualunque della stessa struttura:
+   nel frattempo il giorno di consegna proposto può essere cambiato (a mezzanotte, o passato l'ultimo giorno utile), e un invio di cui non si sa
+   se è partito va chiarito prima di prepararne un altro. */
 function postaDaRiprendere(sid, consegna, aggiunta) {
-  const tutti = postaInvii();
-  for (const [id, x] of Object.entries(tutti)) if (S.d.ordini[id] || Date.now() - x.quando > POSTA_DURA) delete tutti[id];
-  const di = Object.values(tutti).filter(x => x.sid === sid).sort((a, b) => b.quando - a.quando);
-  /* Prima quello dello stesso ordine; altrimenti uno qualunque della stessa struttura: nel frattempo il giorno di consegna proposto può essere
-     cambiato (a mezzanotte, o passato l'ultimo giorno utile), e un invio di cui non si sa se è partito va chiarito prima di prepararne un altro. */
+  const di = postaPendenti().filter(x => x.sid === sid).sort((a, b) => b.quando - a.quando);
   return di.find(x => x.consegna === consegna && x.aggiunta === !!aggiunta) || di[0] || null;
 }
+/* Gli ordini segnati per la stessa consegna dopo che l'invio è nato (da questo o da un altro dispositivo): la copia che si trova nella posta
+   potrebbe essere di uno di quelli. */
+const postaAltri = f => !f.invio ? [] : arr('ordini').filter(o => o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === f.sid && o.consegna === f.consegna && o.id !== f.invio.id && !(f.invio.noti || []).includes(o.id));
+/* Le parole per l'ordine e per l'aggiunta, che è femminile. */
+const postaParole = f => f.aggiunta ? { cosa: 'l\'aggiunta', Cosa: 'L\'aggiunta', partito: 'partita', segnato: 'segnata' } : { cosa: 'l\'ordine', Cosa: 'L\'ordine', partito: 'partito', segnato: 'segnato' };
 /* «Non è arrivata: lascia perdere»: chi ha guardato nella sua posta e la copia non c'è, dimentica l'invio in dubbio e può prepararne un altro. */
 function postaLascia(f) {
-  if (f.invio) delete postaInvii()[f.invio.id];
+  if (f.invio && postaInViaggio(f.invio.id)) { toast('L\'invio è ancora in corso: aspetta la risposta.'); return; }
+  if (f.invio) postaTogliInvio(f.invio.id);
   f.fatto = true; chiudiDlg();
   toast('Invio lasciato perdere. Se serve, prepara di nuovo l\'ordine.');
 }
@@ -170,11 +197,17 @@ function postaMostraEsito() {
   for (const s of [$('#dlg .dlg-b'), $('#dlg .dlg-foglio')]) if (s && s.scrollHeight > s.clientHeight + 1) s.scrollTop = 0;
 }
 const postaBase = f => f.aggiunta ? 'Manda l\'aggiunta' : 'Manda l\'ordine';
+/* Il foglio aperto adesso è un altro foglio dello stesso invio (riaperto mentre questo aspettava la risposta). */
+const postaAltroAperto = (f, id) => { const g = ui.mag.foglio; return g && g !== f && g.tipo === 'ordine' && g.invio && g.invio.id === id && !g.inCorso && !g.inviando && $('#dlg').open ? g : null; };
 async function magMandaOrdine(f, btn) {
   const dubbio = !!(f.invio && f.invio.dubbio);
   let righe;
-  if (dubbio) righe = f.invio.righe;   /* si riprova esattamente quello che è stato mandato, con lo stesso id */
-  else {
+  if (dubbio) {
+    righe = f.invio.righe;   /* si riprova esattamente quello che è stato mandato, con lo stesso id */
+    if (postaInViaggio(f.invio.id)) { toast('L\'invio è ancora in corso: aspetta la risposta.'); return false; }
+    /* Per lo stesso giorno risulta intanto un altro ordine: la copia nella posta potrebbe essere di quello. Riprovare chiede un secondo tocco. */
+    if (postaAltri(f).length && btn && !confermaDue(btn, 'mag-riprova:' + f.invio.id, 'Sì, riprova lo stesso')) return false;
+  } else {
     const r = magLeggiRighe(f, true);
     if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
     if (!r.righe.length) { toast('Non c\'è niente da ordinare: scrivi almeno una quantità.'); return false; }
@@ -186,27 +219,29 @@ async function magMandaOrdine(f, btn) {
     const corto = window.matchMedia && matchMedia('(max-width: 640px)').matches, nomeL = postaRegole().lavanderia.nome;
     if (btn && !confermaDue(btn, 'mag-manda:' + f.consegna, corto ? 'Sì, manda' : 'Sì, manda ' + (f.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + (nomeL ? ' a ' + nomeL : ''))) return false;
     righe = r.righe;
-    f.invio = { id: nuovoId(), righe, dubbio: false };
+    /* noti: gli ordini già segnati in quel momento, compresi quelli per la stessa consegna che chi manda ha visto e confermato. */
+    f.invio = { id: nuovoId(), righe, dubbio: false, noti: arr('ordini').filter(o => o.stato === 'inviato').map(o => o.id) };
   }
-  const id = f.invio.id;
-  postaRicorda(f, dubbio ? 'dubbio' : 'invio');
+  const id = f.invio.id, p = postaParole(f), eraDubbio = dubbio;
+  postaRicorda(f, dubbio ? 'dubbio' : 'invio', true);
   f.esito = null; f.inviando = true; if (ui.mag.foglio === f) magRidisegnaFoglio();
   const ris = await chiamaPosta({ a: 'manda', id, sid: f.sid, consegna: f.consegna, righe, aggiunta: !!f.aggiunta });
   f.inviando = false;
-  const aperto = ui.mag.foglio === f, cosa = f.aggiunta ? 'L\'aggiunta' : 'L\'ordine';
+  const aperto = ui.mag.foglio === f;
   if (ris.ok) {
     const o = ris.ordine && typeof ris.ordine === 'object' ? ris.ordine : { tipo: 'biancheria', strutturaId: f.sid, creato: new Date().toISOString(), consegna: f.consegna, righe, stato: 'inviato' };
     /* Se la funzione non è riuscita a segnarlo, lo segna questo dispositivo: l'email è partita, la biancheria è in arrivo. Se non ci riesce
        nemmeno lui, l'invio resta in dubbio: «Riprova a mandare» con lo stesso id non manda un'altra email, e la funzione lo segna. */
     if (ris.segnato === false && !await salva('ordini', id, o)) {
-      f.invio.dubbio = true; postaRicorda(f, 'dubbio');
-      f.esito = { ok: false, testo: 'L\'email è partita, ma non sono riuscito a segnare l\'ordine nel gestionale. Premi «Riprova a mandare»: non parte un\'altra email, e l\'ordine viene segnato.' };
-      if (aperto) { magRidisegnaFoglio(); postaMostraEsito(); } else toast(cosa + ' per ' + dataLunga(f.consegna) + ' è partito, ma non è segnato: riapri il foglio e premi «Riprova a mandare».');
+      f.invio.dubbio = true; postaRicorda(f, 'dubbio', false);
+      f.esito = { ok: false, testo: 'L\'email è partita, ma non sono riuscito a segnare ' + p.cosa + ' nel gestionale. Premi «Riprova a mandare»: non parte un\'altra email, e ' + p.cosa + ' viene ' + p.segnato + '.' };
+      if (aperto) { magRidisegnaFoglio(); postaMostraEsito(); }
+      else { const g = postaAltroAperto(f, id); if (g) { g.esito = f.esito; magRidisegnaFoglio(); postaMostraEsito(); } else toast(p.Cosa + ' per ' + dataLunga(f.consegna) + ' è ' + p.partito + ', ma non è ' + p.segnato + ': riapri il foglio e premi «Riprova a mandare».'); }
       return false;
     }
-    delete postaInvii()[id];
+    postaTogliInvio(id);
     if (ris.segnato !== false && !stesso(S.d.ordini[id], o)) { applica('ordini', id, o); chiediRender(); }
-    toast((f.aggiunta ? 'Aggiunta mandata' : 'Ordine mandato') + (ris.a ? ' a ' + ris.a : '') + (ris.gia ? ' (era già partito)' : '') + '. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
+    toast((f.aggiunta ? 'Aggiunta mandata' : 'Ordine mandato') + (ris.a ? ' a ' + ris.a : '') + (ris.gia ? ' (era già ' + p.partito + ')' : '') + '. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
     return true;
   }
   /* Una volta incerto, resta incerto finché non arriva una risposta buona o l'ordine non compare segnato: un tentativo dopo che fallisce di
@@ -215,20 +250,22 @@ async function magMandaOrdine(f, btn) {
   /* La risposta non è certa, ma l'ordine risulta già segnato (lo segna la funzione solo dopo che l'email è partita, e l'aggiornamento dal
      vivo può arrivare prima della risposta): è partito. */
   if (f.invio.dubbio && S.d.ordini[id]) {
-    delete postaInvii()[id];
-    toast(cosa + ' è partito e risulta segnato. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
+    postaTogliInvio(id);
+    toast(p.Cosa + ' è ' + p.partito + ' e risulta ' + p.segnato + '. Una copia arriva nella tua posta. Quando la biancheria arriva, premi «È arrivato».');
     return true;
   }
-  if (f.invio.dubbio) postaRicorda(f, 'dubbio'); else { delete postaInvii()[id]; f.invio = null; }
-  f.esito = { ok: false, testo: testoPosta(ris) };
+  if (f.invio.dubbio) postaRicorda(f, 'dubbio', false); else { postaTogliInvio(id); f.invio = null; }
+  /* Un tentativo che fallisce di sicuro dopo uno incerto: prima di tutto si ricorda che il primo potrebbe essere partito. Con le email del giorno
+     finite non si consiglia di mandarlo a mano, che è proprio il modo di farlo arrivare due volte. */
+  f.esito = { ok: false, testo: eraDubbio && !postaIncerto(ris) ? 'Questo tentativo non è partito, ma il primo potrebbe esserlo: prima di fare altro guarda nella tua posta, anche nello spam, se è arrivata la copia. '
+    + (ris.motivo === 'quota' ? 'Il motivo: sono finite le email che il piano gratuito di Resend permette per oggi (o per questo mese).' : 'Il motivo: ' + testoPosta(ris)) : testoPosta(ris) };
   if (aperto) { magRidisegnaFoglio(); postaMostraEsito(); }
   else {
-    /* Il foglio è stato chiuso mentre l'email partiva, e magari riaperto (fermo su «Riprova a mandare» con questo stesso invio): se non è
-       partito niente, quel foglio torna normale. */
-    const g = ui.mag.foglio;
-    if (!f.invio && g && g.tipo === 'ordine' && g.invio && g.invio.id === id && !g.inCorso && !g.inviando && $('#dlg').open) { g.invio = null; g.esito = { ok: false, testo: f.esito.testo }; magRidisegnaFoglio(); postaMostraEsito(); }
-    /* L'esito si dice lo stesso. */
-    toast(f.invio && f.invio.dubbio ? 'Non so se ' + cosa.toLowerCase() + ' per ' + dataLunga(f.consegna) + ' è partito: riapri il foglio e premi «Riprova a mandare», oppure guarda se ti è arrivata la copia.' : cosa + ' per ' + dataLunga(f.consegna) + ' non è partito. ' + testoPosta(ris));
+    /* Il foglio è stato chiuso mentre l'email partiva, e magari riaperto (fermo su «Invio in corso…» con questo stesso invio): il foglio riaperto
+       prende l'esito; se non è partito niente torna normale. Altrimenti l'esito si dice con un avviso. */
+    const g = postaAltroAperto(f, id);
+    if (g) { if (!f.invio) g.invio = null; g.esito = f.esito; magRidisegnaFoglio(); postaMostraEsito(); }
+    else toast(f.invio && f.invio.dubbio ? 'Non so se ' + p.cosa + ' per ' + dataLunga(f.consegna) + ' è ' + p.partito + ': riapri il foglio, oppure guarda nella tua posta, anche nello spam, se è arrivata la copia.' : p.Cosa + ' per ' + dataLunga(f.consegna) + ' non è ' + p.partito + '. ' + testoPosta(ris));
   }
   /* Senza chiave, o con un'impostazione che manca, il foglio deve tornare quello di prima: si richiede subito lo stato. */
   if (ris.motivo === 'non-collegato' || ris.motivo === 'impostazioni') leggiPosta(true);
@@ -236,28 +273,34 @@ async function magMandaOrdine(f, btn) {
 }
 /* Scrive (o riscrive) l'invio del foglio tra quelli da ricordare. Si riscrive intero perché nel frattempo può essere stato tolto: per esempio
    l'ordine scritto da questo dispositivo compare (e l'invio si dimentica) e poi la scrittura fallisce e l'ordine sparisce di nuovo. */
-function postaRicorda(f, stato) {
+function postaRicorda(f, stato, viaggio) {
   const prima = postaInvii()[f.invio.id];
-  postaInvii()[f.invio.id] = { id: f.invio.id, sid: f.sid, consegna: f.consegna, aggiunta: !!f.aggiunta, righe: f.invio.righe, stato, quando: prima ? prima.quando : Date.now() };
+  postaInvii()[f.invio.id] = { id: f.invio.id, sid: f.sid, consegna: f.consegna, aggiunta: !!f.aggiunta, righe: f.invio.righe, stato, viaggio: !!viaggio,
+    noti: (prima && prima.noti) || f.invio.noti || [], quando: prima ? prima.quando : Date.now(), toccato: Date.now() };
+  postaScriviInvii();
 }
 /* «La copia è arrivata: segna come ordinato», per un invio in dubbio: lo si segna con lo stesso id e le stesse righe, senza mandare niente. */
 async function magSegnaInvio(f) {
   const id = f.invio.id;
+  if (postaInViaggio(id)) { toast('L\'invio è ancora in corso: aspetta la risposta.'); return false; }
   if (!S.d.ordini[id] && !await salva('ordini', id, { tipo: 'biancheria', strutturaId: f.sid, creato: new Date().toISOString(), consegna: f.consegna, righe: f.invio.righe, stato: 'inviato' })) return false;
-  delete postaInvii()[id];
-  toast('Segnato come ordinato. Quando la biancheria arriva, premi «È arrivato».');
+  postaTogliInvio(id);
+  toast((f.aggiunta ? 'Segnata come aggiunta.' : 'Segnato come ordinato.') + ' Quando la biancheria arriva, premi «È arrivato».');
   return true;
 }
-/* L'ordine di un invio in corso o in dubbio risulta segnato (lo segna la funzione del server dopo che l'email è partita): l'email è partita.
-   Si dimentica l'invio, così anche se poi l'ordine viene annullato, riaprendo il foglio non si «riprova» un ordine che la lavanderia ha già.
-   Se il foglio di quell'invio è aperto e fermo su «Riprova a mandare», si chiude dicendolo. */
+/* Un ordine compare segnato. Se è quello di un invio in corso o in dubbio, l'email è partita (lo segna la funzione del server dopo che è
+   partita): si dimentica l'invio, così anche se poi l'ordine viene annullato, riaprendo il foglio non si «riprova» un ordine che la lavanderia
+   ha già; e un foglio aperto su quell'invio si chiude dicendolo. Se invece è un altro ordine per la stessa consegna di un invio in dubbio aperto,
+   il foglio si ridisegna per dirlo (vedi postaAltri). */
 function postaPartito(id) {
-  const tutti = ui.mag.invii; if (tutti && tutti[id]) delete tutti[id];
+  postaTogliInvio(id);
   const f = ui.mag.foglio;
-  if (f && f.tipo === 'ordine' && f.invio && f.invio.id === id && f.invio.dubbio && !f.inCorso && !f.inviando && $('#dlg').open) {
+  if (!f || f.tipo !== 'ordine' || !f.invio || !f.invio.dubbio || f.inCorso || f.inviando || !$('#dlg').open) return;
+  if (f.invio.id === id) {
+    const p = postaParole(f);
     f.fatto = true; chiudiDlg();
-    toast((f.aggiunta ? 'L\'aggiunta' : 'L\'ordine') + ' risulta partito e segnato. Quando la biancheria arriva, premi «È arrivato».');
-  }
+    toast(p.Cosa + ' risulta ' + p.partito + ' e ' + p.segnato + '. Quando la biancheria arriva, premi «È arrivato».');
+  } else if (postaAltri(f).some(o => o.id === id)) magRidisegnaFoglio();
 }
 /* Le impostazioni dell'email sono cambiate (qui o da un altro dispositivo): un foglio dell'ordine aperto cambia pulsanti, senza perdere quello
    che c'è scritto. Non mentre manda e non se c'è un invio in dubbio, che si finisce comunque con «Riprova a mandare». */

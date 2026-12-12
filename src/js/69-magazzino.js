@@ -198,7 +198,10 @@ function magCardOrdine(c) {
       <p class="mg-cons"><b>Da aggiungere per ${esc(dataLunga(ag.consegna))}</b><span${aggUrgente ? ' class="oggi"' : ''}>${o.suRichiesta ? (aggUrgente ? 'Da mandare oggi' : 'Non è urgente: se non la mandi, domani entra nella proposta') : 'Da mandare entro ' + esc(magQuando(ag.entro, c.oggi))}</span></p></div>
     <div class="mg-voci">${ag.righe.map(voce).join('')}</div>
     <div class="card-b"><div class="tools"><button type="button" class="btn primary" data-act="mag-ordine" data-v="aggiunta">Prepara l'aggiunta</button><span class="muted small">La proposta qui sotto la conta già come mandata.</span></div></div>`;
-  const sopra = gia || prima ? `<div class="card-b">${gia}${prima}</div>` : '';
+  /* Un invio per email di cui non si sa se è partito: lo si ricorda qui, finché non lo si chiarisce dal foglio dell'ordine. */
+  const sospeso = postaPendenti().filter(x => x.sid === c.sid).sort((a, b) => b.quando - a.quando)[0];
+  const dubbio = sospeso ? magAvv(esc((sospeso.aggiunta ? 'L\'aggiunta' : 'L\'ordine') + ' per ' + dataLunga(sospeso.consegna) + ' ' + (postaInViaggio(sospeso.id) ? 'sta partendo per email.' : 'è ' + (sospeso.aggiunta ? 'partita' : 'partito') + ' per email senza una risposta certa: apri «Controlla e conferma» per chiarirlo.'))) : '';
+  const sopra = gia || prima || dubbio ? `<div class="card-b">${dubbio}${gia}${prima}</div>` : '';
   const quando = o.suRichiesta
     ? `<p class="mg-cons"><b>Nessun giorno di consegna fisso</b><span${urgente ? ' class="oggi"' : ''}>${urgente ? 'Da ordinare oggi: quella sullo scaffale non basta fino alla prossima consegna' : 'La proposta copre una settimana, da ' + esc(magQuando(o.consegna, c.oggi))}</span></p>
       <div><button type="button" class="testo-link" data-act="mag-regole">Scrivi i giorni della lavanderia</button></div>`
@@ -733,9 +736,10 @@ function magApriOrdine(tipo) {
     const stesso = d.consegna === f.consegna && d.aggiunta === f.aggiunta;
     f.consegna = d.consegna; f.aggiunta = d.aggiunta;
     righe.forEach(r => { const x = d.righe.find(y => y.articoloId === r.articoloId); b[r.k] = String(x ? x.q : 0); });
-    f.invio = { id: d.id, righe: d.righe, dubbio: true };
-    f.esito = { ok: false, testo: stesso ? 'L\'ultimo invio di questo ordine non ha avuto una risposta certa: premi «Riprova a mandare». Se era già partito, non ne parte un altro.'
-      : 'Prima di preparare un ordine nuovo: ' + (d.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + ' per ' + dataLunga(d.consegna) + ' è partito senza una risposta certa. Guarda nella tua posta se è arrivata la copia.' };
+    f.invio = { id: d.id, righe: d.righe, dubbio: true, noti: d.noti || [] };
+    const p = postaParole(f);
+    f.esito = postaInViaggio(d.id) ? null : { ok: false, testo: stesso ? 'L\'ultimo invio ' + (f.aggiunta ? 'di questa aggiunta' : 'di questo ordine') + ' non ha avuto una risposta certa: premi «Riprova a mandare». Se era già ' + p.partito + ', non ne parte un\'altra email.'
+      : 'Prima di preparare un ordine nuovo: ' + p.cosa + ' per ' + dataLunga(d.consegna) + ' è ' + p.partito + ' senza una risposta certa. Guarda nella tua posta, anche nello spam, se è arrivata la copia.' };
   }
   magApri(f);
   leggiPosta();
@@ -757,20 +761,24 @@ MAG_FOGLI.ordine = {
     const s = S.d.strutture[f.sid] || {}, msg = magOrdineMsg(f), k = magLinkMessaggio(msg, f), piu = magStrutture().length > 1 && s.nome;
     /* Con l'email collegata il pulsante in fondo manda l'ordine (vedi 697-posta.js); senza, lo segna come mandato a mano. */
     const pronta = f.pronta = postaPronta(), reg = postaRegole(), dubbio = !!(f.invio && f.invio.dubbio), segna = f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato';
-    const salva = f.inviando ? 'Invio in corso…' : dubbio ? 'Riprova a mandare' : pronta ? postaBase(f) : segna;
+    /* viaggio: l'email di questo invio sta partendo da un foglio chiuso (o da un'altra scheda); la risposta arriva qui da sola. */
+    const viaggio = dubbio && !f.inviando && postaInViaggio(f.invio.id), altri = dubbio && !viaggio ? postaAltri(f) : [], pp = postaParole(f);
+    const salva = f.inviando || viaggio ? 'Invio in corso…' : dubbio ? 'Riprova a mandare' : pronta ? postaBase(f) : segna;
     /* Che cosa copre la proposta: senza giorni fissi una settimana (non c'è una "consegna dopo"), con un'aggiunta quello che manca oltre all'ordine già mandato. */
     const passato = dubbio && f.consegna < G.todayStr();
-    const copre = dubbio ? `Le quantità ${f.aggiunta ? 'dell\'aggiunta' : 'dell\'ordine'} per ${dataLunga(f.consegna)}, partito senza una risposta certa.` : f.aggiunta ? `Quello che manca, oltre all'ordine già mandato, per le partenze da ${dataLunga(f.consegna)} ${f.suRichiesta ? 'a ' + dataLunga(G.addDays(f.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(f.fino)}.`
+    const copre = dubbio ? `Le quantità ${f.aggiunta ? 'dell\'aggiunta' : 'dell\'ordine'} per ${dataLunga(f.consegna)}, ${viaggio ? 'che sta partendo' : pp.partito + ' senza una risposta certa'}.` : f.aggiunta ? `Quello che manca, oltre all'ordine già mandato, per le partenze da ${dataLunga(f.consegna)} ${f.suRichiesta ? 'a ' + dataLunga(G.addDays(f.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(f.fino)}.`
       : f.suRichiesta ? `Quello che serve per una settimana di partenze, da ${dataLunga(f.consegna)} a ${dataLunga(G.addDays(f.fino, -1))}.`
       : `Quello che serve per le partenze da ${dataLunga(f.consegna)} fino alla consegna dopo, ${dataLunga(f.fino)}.`;
     /* Con l'email: a chi va, da dove parte, dove arriva la copia; e, per chi l'ha già mandato in un altro modo, «… senza mandare». */
-    const manda = dubbio ? '<p class="muted small">Prima di riprovare, guarda nella tua posta se è arrivata la copia dell\'ordine: se c\'è, l\'ordine è partito e basta segnarlo.</p>'
+    const manda = viaggio ? '<p class="muted small">L\'email sta partendo: aspetta qualche secondo, l\'esito compare qui.</p>'
+      : dubbio ? `<p class="muted small">Prima di riprovare, guarda nella tua posta, anche nello spam, se è arrivata la copia ${f.aggiunta ? 'dell\'aggiunta' : 'dell\'ordine'}: se c'è (o se l'hai mandato tu in un altro modo), ${pp.cosa} è ${pp.partito} e basta segnarlo.</p>`
       : `<p class="muted small">Con «${esc(postaBase(f))}» l'email parte subito a ${esc(reg.lavanderia.email)}, da ${esc(reg.mittente)}, con questo testo. Le risposte e una copia arrivano a ${esc(reg.risposte)}.</p>`;
-    return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: esc(salva), spento: f.inviando || passato,
-      h: (passato ? esitoInvioHtml({ ok: false, testo: 'Il giorno di consegna di questo invio è passato: non si può più riprovare. Guarda nella tua posta se è arrivata la copia: se c\'è, segnalo come ordinato; se non c\'è, lascialo perdere.' }) : f.esito ? esitoInvioHtml(f.esito) : '') + bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)}${dubbio ? ' Le quantità restano queste finché non si sa se l\'ordine è partito.' : ' Correggi i numeri se vuoi.'}</p>
+    return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: esc(salva), spento: f.inviando || viaggio || passato,
+      h: (altri.length ? esitoInvioHtml({ ok: false, testo: 'Per ' + dataLunga(f.consegna) + ' risulta già un altro ordine, segnato dopo questo invio (da qui o da un altro dispositivo). La copia che trovi nella posta potrebbe essere di quello: controlla le quantità. Se è così, lascia perdere questo invio.' }) : '')
+        + (passato ? esitoInvioHtml({ ok: false, testo: 'Il giorno di consegna di questo invio è passato: non si può più riprovare. Guarda nella tua posta se è arrivata la copia: se c\'è, segnalo come ordinato; se non c\'è, lascialo perdere.' }) : f.esito ? esitoInvioHtml(f.esito) : '') + bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)}${dubbio ? ' Le quantità restano queste finché non si sa se ' + pp.cosa + ' è ' + pp.partito + '.' : ' Correggi i numeri se vuoi.'}</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, true)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, true))}</p>`)
         + bloccoDlg('risposte', 'Il messaggio per la lavanderia', `<textarea id="mg-msg" class="mg-msg" rows="10" readonly aria-label="Messaggio per la lavanderia" placeholder="Scrivi almeno una quantità: il messaggio compare qui.">${esc(msg)}</textarea>
-          ${pronta || dubbio ? `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button><button type="button" class="testo-link" data-act="mag-segna">${dubbio ? 'La copia è arrivata: ' + esc(segna.toLowerCase()) : esc(segna) + ' senza mandare'}</button>${dubbio ? '<button type="button" class="testo-link" data-act="mag-lascia">Non è arrivata: lascia perdere</button>' : ''}</div>${manda}`
+          ${pronta || dubbio ? `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${viaggio ? '' : `<button type="button" class="testo-link" data-act="mag-segna">${dubbio ? 'La copia è arrivata: ' + esc(segna.toLowerCase()) : esc(segna) + ' senza mandare'}</button>`}${dubbio && !viaggio ? '<button type="button" class="testo-link" data-act="mag-lascia">Non è arrivata: lascia perdere</button>' : ''}</div>${manda}`
             : `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${k ? `<a class="btn${msg ? '' : ' spento'}" id="mg-apri"${msg ? ` href="${esc(k.href)}"` : ''}${k.nuova ? ' target="_blank" rel="noopener"' : ''}>${icona(k.ico)}${k.t}</a>` : ''}</div>
           <p class="muted small">Il messaggio lo mandi tu. Poi premi «${segna}», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}${S.mode === 'cloud' && reg.lavanderia.email && !S.posta.collegato && !S.posta.manca ? ' Per mandarlo da qui con un tocco, collega l\'email nelle Impostazioni, riquadro «Email per gli ordini».' : ''}</p>`}`) });
   },
@@ -784,6 +792,7 @@ MAG_FOGLI.ordine = {
     /* Con l'email collegata (o dopo un invio incerto, da finire) il pulsante in fondo manda; «… senza mandare» segna soltanto. Decide quello che
        il foglio mostra (f.pronta): se nel frattempo le impostazioni sono cambiate, il foglio si ridisegna e quel tocco non fa niente. */
     const dubbio = !!(f.invio && f.invio.dubbio);
+    if (dubbio && postaInViaggio(f.invio.id)) { toast('L\'invio è ancora in corso: aspetta la risposta.'); return false; }
     if (modo === 'segna' && dubbio) return magSegnaInvio(f);
     if (modo !== 'segna' && !dubbio && !!f.pronta !== postaPronta()) { magRidisegnaFoglio(); toast('Le impostazioni dell\'email sono cambiate: controlla il pulsante e premi di nuovo.'); return false; }
     if (modo !== 'segna' && dubbio && f.consegna < G.todayStr()) { toast('Il giorno di consegna di questo invio è passato: segnalo come ordinato se la copia è arrivata, altrimenti lascialo perdere.'); return false; }
