@@ -24,6 +24,8 @@ function applica(c, id, v) {
   if (c === 'prenotazioni' && v != null && draft && draft.id === id) allineaDraft(v);
   /* Un invio per email incerto il cui ordine compare segnato è partito: da qui in poi non c'è più niente da riprovare (vedi magMandaOrdine). */
   if (c === 'ordini' && v != null) postaPartito(id);
+  /* Le impostazioni dell'email o della lavanderia cambiate (anche da un altro dispositivo): il foglio dell'ordine aperto cambia pulsante. */
+  if (c === 'impostazioni' && (id === 'posta' || id === 'magazzino')) postaControllaFoglio();
 }
 /* Legge l'archivio. Le tabelle dei codici pesano e non cambiano quasi mai: si scaricano solo all'apertura.
    Il database consegna al massimo un certo numero di righe per volta: si legge a pagine finché ci sono tutte. */
@@ -55,7 +57,7 @@ function caricaTutto(conTabelle) {
       S.d = d; COLL.forEach(c => { S.pronto[c] = true; }); S.errore = ''; S.lento = false;
       ricostruisciT(); chiediRender();
       if (draft && draft.id && S.d.prenotazioni[draft.id]) allineaDraft(S.d.prenotazioni[draft.id]);
-      Object.keys(S.d.ordini || {}).forEach(postaPartito);
+      Object.keys(S.d.ordini || {}).forEach(postaPartito); postaControllaFoglio();
       return true;
     } finally {
       caricamento = null;

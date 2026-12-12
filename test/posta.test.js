@@ -59,7 +59,8 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
     ['nessuna riga', { righe: [] }], ['righe non in elenco', { righe: 'tante' }], ['troppe righe', { righe: Array.from({ length: 61 }, (_, i) => ({ articoloId: 'a' + i, nome: 'Federa', q: 1 })) }],
     ['quantità a zero', { righe: [{ articoloId: 'a', nome: 'Federa', q: 0 }] }], ['quantità con la virgola', { righe: [{ articoloId: 'a', nome: 'Federa', q: 1.5 }] }], ['quantità scritta come testo', { righe: [{ articoloId: 'a', nome: 'Federa', q: '3' }] }],
     ['quantità enorme', { righe: [{ articoloId: 'a', nome: 'Federa', q: 10000 }] }], ['quantità negativa', { righe: [{ articoloId: 'a', nome: 'Federa', q: -2 }] }], ['nome vuoto', { righe: [{ articoloId: 'a', nome: '  \n ', q: 2 }] }],
-    ['articolo con caratteri strani', { righe: [{ articoloId: 'a b', nome: 'Federa', q: 2 }] }], ['riga che non è un oggetto', { righe: [null] }]];
+    ['articolo con caratteri strani', { righe: [{ articoloId: 'a b', nome: 'Federa', q: 2 }] }], ['riga che non è un oggetto', { righe: [null] }],
+    ['una riga buona e una a zero', { righe: [{ articoloId: 'a', nome: 'Federa', q: 3 }, { articoloId: 'b', nome: 'Telo', q: 0 }] }], ['una riga buona e una senza nome', { righe: [{ articoloId: 'a', nome: 'Federa', q: 3 }, { articoloId: 'b', nome: '', q: 2 }] }]];
   for (const [t, o] of storti) {
     r = await chiama(ORDINE(o));
     ok(r.stato === 400 && r.corpo.motivo === 'richiesta' && !mandate.length && !scritte.length, 'ordine rifiutato prima di mandare qualcosa: ' + t, r);
@@ -84,6 +85,13 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
   azzera(); mandate = []; chiave = '';
   r = await chiama(ORDINE());
   ok(r.corpo.ok === false && r.corpo.motivo === 'non-collegato' && !mandate.length && !scritte.length, 'senza chiave: non collegato, non parte niente');
+  azzera(); mandate = []; chiave = 're_chiave_finta_di_prova_0001\u200b';
+  r = await chiama(ORDINE());
+  ok(r.corpo.ok === false && r.corpo.motivo === 'chiave' && !mandate.length, 'una chiave con un carattere invisibile: è la chiave che non va (non la rete), e non parte niente', r.corpo);
+  azzera(); mandate = []; archivio.chiave = async () => { throw new Error('chiave non leggibile'); };
+  let rotta = null; try { await chiama(ORDINE()); } catch (e) { rotta = e; }
+  ok(rotta && /chiave non leggibile/.test(rotta.message) && !mandate.length, 'se il database non dà la chiave per un guasto, l\'errore esce (risposta 500, incerta per la pagina): non si dice «manca la chiave»');
+  archivio.chiave = async () => chiave; chiave = '';
   r = await chiama({ a: 'prova' });
   ok(r.corpo.motivo === 'non-collegato' && !mandate.length, 'anche la prova, senza chiave, non parte');
   azzera(); mandate = [];
@@ -186,6 +194,18 @@ let fail = 0; const ok = (x, t, e) => { if (!x) fail++; console.log((x ? 'ok   '
     v = await mod.mandaVero('k', { to: ['c@example.com'] }, 'ordine/x1234567');
     ok(v.ok === false && v.motivo === motivo && !!v.daVerificare === dubbio && chiamate.length === quante, 'il servizio risponde ' + t + ': "' + motivo + '"' + (dubbio ? ', da verificare' : '') + ', ' + quante + (quante === 1 ? ' tentativo' : ' tentativi'), [v, chiamate.length]);
   }
+  /* Il primo tentativo resta senza risposta certa, il secondo fallisce di sicuro: il risultato resta da verificare (il primo può essere partito). */
+  for (const [t2, primo, secondo, motivo] of [['scadenza, poi troppe richieste', () => { const x = new Error('timeout'); x.name = 'TimeoutError'; return x; }, () => ({ stato: 429, j: { name: 'rate_limit_exceeded' } }), 'limite'],
+    ['guasto, poi chiave rifiutata', () => ({ stato: 500, j: { name: 'application_error' } }), () => ({ stato: 401, j: { name: 'validation_error', message: 'API key is invalid' } }), 'chiave'],
+    ['rete che cade, poi email del giorno finite', () => new TypeError('fetch failed'), () => ({ stato: 429, j: { name: 'daily_quota_exceeded' } }), 'quota'],
+    ['in corso, poi dominio', () => ({ stato: 409, j: { name: 'concurrent_idempotent_requests' } }), () => ({ stato: 403, j: { name: 'validation_error', message: 'The `x` domain is not verified.' } }), 'dominio']]) {
+    chiamate.length = 0; risponde = n => (n === 1 ? primo : secondo)();
+    v = await mod.mandaVero('k', { to: ['c@example.com'] }, 'ordine/x1234567');
+    ok(v.ok === false && v.motivo === motivo && v.daVerificare === true && chiamate.length === 2, 'il primo tentativo senza risposta certa e il secondo che fallisce (' + t2 + '): resta da verificare', v);
+  }
+  chiamate.length = 0; risponde = n => n === 1 ? ({ stato: 429, j: { name: 'rate_limit_exceeded' } }) : ({ stato: 403, j: { name: 'restricted_api_key' } });
+  v = await mod.mandaVero('k', { to: ['c@example.com'] }, 'ordine/x1234567');
+  ok(v.ok === false && v.motivo === 'chiave' && !v.daVerificare, 'due tentativi che non partono di sicuro (troppe richieste, poi chiave): non è da verificare', v);
   chiamate.length = 0; risponde = n => n === 1 ? new TypeError('fetch failed') : { stato: 200, j: { id: 'partita-al-secondo' } };
   v = await mod.mandaVero('k', { to: ['c@example.com'] }, 'ordine/x1234567');
   ok(v.ok && v.id === 'partita-al-secondo' && chiamate.length === 2 && chiamate[1].h['Idempotency-Key'] === 'ordine/x1234567', 'se la prima volta la rete cade, si riprova con lo stesso id: se l\'email era già partita il servizio non la rimanda');

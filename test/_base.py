@@ -188,7 +188,7 @@ FINTO_SUPABASE = """
         const segna = () => { if (M.docs.some(r => r.coll === 'ordini' && r.id === c.id)) return null; const r = { coll: 'ordini', id: c.id, data: { tipo: 'biancheria', strutturaId: c.sid, creato: oggi, consegna: c.consegna, righe: c.righe, stato: 'inviato', posta: { id: 'email-finta-' + M.postate.length, quando: oggi } } };
           M.docs.push(r); scrivi(); if (!window.__postaZitto) ascolti.forEach(cb => cb({ eventType: 'INSERT', new: r, old: {} })); return r; };
         const coda = window.__postaEsiti;
-        if (coda && coda.length) { const e = coda.shift(); if (e._scrivi && c.a === 'manda') segna(); const r = { ...e }; delete r._scrivi; return { data: r, error: null }; }
+        if (coda && coda.length) { const e = coda.shift(); if (e._scrivi && c.a === 'manda') segna(); if (e._guasto) window.__guasto = true; const r = { ...e }; delete r._scrivi; delete r._guasto; return { data: r, error: null }; }
         if (!M.postaChiave) return { data: { ok: false, motivo: 'non-collegato' }, error: null };
         if (c.a === 'prova') return { data: p.mittente && p.risposte ? { ok: true, a: p.risposte, da: p.mittente } : { ok: false, motivo: 'impostazioni', manca: p.mittente ? 'risposte' : 'mittente' }, error: null };
         if (c.a !== 'manda') return { data: { ok: false, motivo: 'richiesta' }, error: null };
