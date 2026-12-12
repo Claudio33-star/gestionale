@@ -684,9 +684,10 @@ function magGiorno(btn) {
 /* ----- Fogli con una riga per articolo: l'ordine alla lavanderia e un arrivo -----
    Le righe si fissano all'apertura (f.righe: k è il nome del campo, poi l'articolo, il nome, la confezione e la riga piccola sotto il nome);
    le quantità scritte stanno in f.b, come in ogni foglio. */
-/* Dopo un invio per email dall'esito incerto (f.invio.dubbio) le quantità non si cambiano: si può solo riprovare lo stesso ordine. */
+/* Mentre l'ordine parte per email, e dopo un invio dall'esito incerto (f.invio.dubbio), le quantità non si cambiano: il foglio mostra quello
+   che è partito (o che si sta riprovando). */
 const magRigaQta = (f, r, interi) => `<div class="mg-qr${magNum(f.b[r.k]) > 0 ? '' : ' zero'}" data-k="${esc(r.k)}"><span><b>${esc(r.nome)}</b><small>${esc(r.sotto)}</small></span>
-  ${magPassoHtml(r.k, f.b[r.k], (interi ? 'inputmode="numeric"' : 'inputmode="decimal"') + (f.invio && f.invio.dubbio ? ' readonly' : ''), r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
+  ${magPassoHtml(r.k, f.b[r.k], (interi ? 'inputmode="numeric"' : 'inputmode="decimal"') + (f.inviando || (f.invio && f.invio.dubbio) ? ' readonly' : ''), r.nome + ', quanti', 'stretto', r.conf)}${magErr(f, r.k)}</div>`;
 /* Legge le quantità: gli errori campo per campo, e le righe con più di zero così come vanno salvate. Un campo lasciato vuoto vale zero. */
 function magLeggiRighe(f, interi) {
   const err = {}, righe = [];
@@ -726,17 +727,17 @@ function magApriOrdine(tipo) {
   const f = { tipo: 'ordine', sid: c.sid, consegna: o.consegna, fino: o.fino, aggiunta, suRichiesta: tutto.suRichiesta, righe, b, err: {}, noti: c.dati.ordini.filter(x => x.stato === 'inviato').map(x => x.id) };
   /* Un invio per email di questo stesso ordine finito senza una risposta certa, con il foglio poi chiuso: si riparte da lì, con le stesse
      quantità e lo stesso id, così riprovando non può partire una seconda email (vedi magMandaOrdine). Se nel frattempo risulta segnato, è partito. */
-  const d = ui.mag.dubbio;
-  if (d && (S.d.ordini[d.id] || Date.now() - d.quando > 20 * 3600 * 1000)) ui.mag.dubbio = null;
-  else if (d && d.sid === f.sid && d.consegna === f.consegna && d.aggiunta === f.aggiunta) {
+  const d = postaDaRiprendere(f.sid, f.consegna, f.aggiunta);
+  if (d) {
     righe.forEach(r => { const x = d.righe.find(y => y.articoloId === r.articoloId); b[r.k] = String(x ? x.q : 0); });
-    f.invio = { id: d.id, firma: d.firma, dubbio: true };
+    f.invio = { id: d.id, righe: d.righe, dubbio: true };
     f.esito = { ok: false, testo: 'L\'ultimo invio di questo ordine non ha avuto una risposta certa: premi «Riprova a mandare». Se era già partito, non ne parte un altro.' };
   }
   magApri(f);
   leggiPosta();
 }
-const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nome, (S.d.strutture[f.sid] || {}).nome, f.consegna, magLeggiRighe(f, true).righe, f.aggiunta);
+/* Il messaggio del foglio. Per un invio in dubbio, quello che è partito (o che si riprova), non quello che dicono i campi. */
+const magOrdineMsg = f => G.magazzino.messaggioOrdine(magRegole().lavanderia.nome, (S.d.strutture[f.sid] || {}).nome, f.consegna, f.invio && f.invio.dubbio ? f.invio.righe : magLeggiRighe(f, true).righe, f.aggiunta);
 /* Dove aprire il messaggio già pronto: WhatsApp se il contatto della lavanderia è un numero, la posta se è un indirizzo.
    È un link normale: lo apre chi lo tocca, e il messaggio lo manda lei. Nell'oggetto dell'email il giorno di consegna, e per un'aggiunta
    che è un'aggiunta: nell'elenco della posta della lavanderia non deve sembrare un doppione dell'ordine di prima. */
@@ -752,19 +753,19 @@ MAG_FOGLI.ordine = {
     const s = S.d.strutture[f.sid] || {}, msg = magOrdineMsg(f), k = magLinkMessaggio(msg, f), piu = magStrutture().length > 1 && s.nome;
     /* Con l'email collegata il pulsante in fondo manda l'ordine (vedi 697-posta.js); senza, lo segna come mandato a mano. */
     const pronta = f.pronta = postaPronta(), reg = postaRegole(), dubbio = !!(f.invio && f.invio.dubbio), segna = f.aggiunta ? 'Segna come aggiunta' : 'Segna come ordinato';
-    const salva = f.inviando ? 'Invio in corso…' : dubbio ? 'Riprova a mandare' : pronta ? (f.aggiunta ? 'Manda l\'aggiunta' : 'Manda l\'ordine') : segna;
+    const salva = f.inviando ? 'Invio in corso…' : dubbio ? 'Riprova a mandare' : pronta ? postaBase(f) : segna;
     /* Che cosa copre la proposta: senza giorni fissi una settimana (non c'è una "consegna dopo"), con un'aggiunta quello che manca oltre all'ordine già mandato. */
     const copre = f.aggiunta ? `Quello che manca, oltre all'ordine già mandato, per le partenze da ${dataLunga(f.consegna)} ${f.suRichiesta ? 'a ' + dataLunga(G.addDays(f.fino, -1)) : 'fino alla consegna dopo, ' + dataLunga(f.fino)}.`
       : f.suRichiesta ? `Quello che serve per una settimana di partenze, da ${dataLunga(f.consegna)} a ${dataLunga(G.addDays(f.fino, -1))}.`
       : `Quello che serve per le partenze da ${dataLunga(f.consegna)} fino alla consegna dopo, ${dataLunga(f.fino)}.`;
     /* Con l'email: a chi va, da dove parte, dove arriva la copia; e, per chi l'ha già mandato in un altro modo, «… senza mandare». */
-    const manda = dubbio ? '<p class="muted small">Prima di fare altro, guarda nella tua posta se è arrivata la copia dell\'ordine.</p>'
-      : `<p class="muted small">Con «${esc(salva)}» l'email parte subito a ${esc(reg.lavanderia.email)}, da ${esc(reg.mittente)}, con questo testo. Le risposte e una copia arrivano a ${esc(reg.risposte)}.</p>`;
+    const manda = dubbio ? '<p class="muted small">Prima di riprovare, guarda nella tua posta se è arrivata la copia dell\'ordine: se c\'è, l\'ordine è partito e basta segnarlo.</p>'
+      : `<p class="muted small">Con «${esc(postaBase(f))}» l'email parte subito a ${esc(reg.lavanderia.email)}, da ${esc(reg.mittente)}, con questo testo. Le risposte e una copia arrivano a ${esc(reg.risposte)}.</p>`;
     return magGuscio({ ico: 'nota', col: 'ottanio', t: f.aggiunta ? 'Aggiunta all\'ordine' : 'Ordine alla lavanderia', s: (piu ? pill(s.nome) : '') + `<span class="muted small">Consegna ${esc(dataLunga(f.consegna))}</span>`, salva: esc(salva), spento: f.inviando,
       h: (f.esito ? esitoInvioHtml(f.esito) : '') + bloccoDlg('letto', f.aggiunta ? 'Che cosa aggiungere' : 'Che cosa ordinare', `<p class="muted small">${esc(copre)}${dubbio ? ' Le quantità restano queste finché non si sa se l\'ordine è partito.' : ' Correggi i numeri se vuoi.'}</p>
           <div class="mg-qta">${f.righe.map(r => magRigaQta(f, r, true)).join('')}</div><p class="muted small" id="mg-tot">${esc(magTotale(f, true))}</p>`)
         + bloccoDlg('risposte', 'Il messaggio per la lavanderia', `<textarea id="mg-msg" class="mg-msg" rows="10" readonly aria-label="Messaggio per la lavanderia" placeholder="Scrivi almeno una quantità: il messaggio compare qui.">${esc(msg)}</textarea>
-          ${pronta || dubbio ? `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${dubbio ? '' : `<button type="button" class="testo-link" data-act="mag-segna">${esc(segna)} senza mandare</button>`}</div>${manda}`
+          ${pronta || dubbio ? `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button><button type="button" class="testo-link" data-act="mag-segna">${dubbio ? 'La copia è arrivata: ' + esc(segna.toLowerCase()) : esc(segna) + ' senza mandare'}</button></div>${manda}`
             : `<div class="tools mg-manda"><button type="button" class="btn" data-act="mag-copia">${icona('copia')}Copia il messaggio</button>${k ? `<a class="btn${msg ? '' : ' spento'}" id="mg-apri"${msg ? ` href="${esc(k.href)}"` : ''}${k.nuova ? ' target="_blank" rel="noopener"' : ''}>${icona(k.ico)}${k.t}</a>` : ''}</div>
           <p class="muted small">Il messaggio lo mandi tu. Poi premi «${segna}», così la biancheria risulta in arrivo e non viene proposta di nuovo.${k ? '' : ' Se in «Lavanderia e regole» scrivi il numero WhatsApp o l\'email della lavanderia, qui trovi anche il pulsante per aprirlo già pronto.'}${S.mode === 'cloud' && reg.lavanderia.email && !S.posta.collegato && !S.posta.manca ? ' Per mandarlo da qui con un tocco, collega l\'email nelle Impostazioni, riquadro «Email per gli ordini».' : ''}</p>`}`) });
   },
@@ -775,9 +776,12 @@ MAG_FOGLI.ordine = {
     magRigheVive(f, true);
   },
   async salva(f, modo, btn) {
-    /* Con l'email collegata (o dopo un invio incerto, da finire) il pulsante in fondo manda; «… senza mandare» segna soltanto. */
-    if (modo !== 'segna' && (postaPronta() || (f.invio && f.invio.dubbio))) return magMandaOrdine(f, btn);
-    if (f.invio && f.invio.dubbio) { toast('Prima di segnarlo a mano guarda nella tua posta se l\'ordine è già partito.'); return false; }
+    /* Con l'email collegata (o dopo un invio incerto, da finire) il pulsante in fondo manda; «… senza mandare» segna soltanto. Decide quello che
+       il foglio mostra (f.pronta): se nel frattempo le impostazioni sono cambiate, il foglio si ridisegna e quel tocco non fa niente. */
+    const dubbio = !!(f.invio && f.invio.dubbio);
+    if (modo === 'segna' && dubbio) return magSegnaInvio(f);
+    if (modo !== 'segna' && !dubbio && !!f.pronta !== postaPronta()) { magRidisegnaFoglio(); toast('Le impostazioni dell\'email sono cambiate: controlla il pulsante e premi di nuovo.'); return false; }
+    if (modo !== 'segna' && (f.pronta || dubbio)) return magMandaOrdine(f, btn);
     const r = magLeggiRighe(f, true);
     if (Object.keys(r.err).length) { f.err = r.err; magErrori(f); return false; }
     if (!r.righe.length) { toast('Non c\'è niente da ordinare: scrivi almeno una quantità.'); return false; }

@@ -90,8 +90,8 @@ with sync_playwright() as p:
     pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'rete', daVerificare: true }]")
     pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
     incerto = (postate() or [{}])[-1]
-    ok(aperta() and 'non so se l\'email è partita' in foglio() and bottone() == 'Riprova a mandare' and pg.evaluate("document.querySelector('#mg-q-fed').readOnly") and pg.locator('[data-act=mag-segna]').count() == 0 and not ordini(),
-       'esito incerto: lo dice, le quantità si bloccano, resta solo «Riprova a mandare» (niente «segna senza mandare»)', foglio()[:300])
+    ok(aperta() and 'non so se l\'email è partita' in foglio() and bottone() == 'Riprova a mandare' and pg.evaluate("document.querySelector('#mg-q-fed').readOnly") and leggi(pg, '[data-act=mag-segna]') == 'La copia è arrivata: segna come ordinato' and not ordini(),
+       'esito incerto: lo dice, le quantità si bloccano, restano «Riprova a mandare» e «La copia è arrivata» (niente «segna senza mandare»)', foglio()[:300])
     pg.click('#mg-q-fed ~ [data-act=mag-piu]'); w(100)
     ok(pg.input_value('#mg-q-fed') == '7', 'esito incerto: il più e il meno non cambiano le quantità bloccate')
     pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(500)
@@ -106,14 +106,28 @@ with sync_playwright() as p:
     pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'servizio', daVerificare: true, _scrivi: true }]")
     pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
     persa = (postate() or [{}])[-1]
-    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(500)
-    ok(len(ordini()) == 1 and ordini()[0]['id'] == persa.get('id') and pg.locator('.mg-arrivo .mg-ord').count() == 1, 'risposta persa: l\'ordine segnato dal server arriva da solo')
-    ok(pg.evaluate('ui.mag.dubbio') is None or pg.locator('.mg-ordine [data-act=mag-ordine]').count() == 0 or (pg.click('.mg-ordine [data-act=mag-ordine]') or w(450) or 'risposta certa' not in foglio()), 'risposta persa: riaprendo, non si ripropone l\'invio incerto di un ordine già segnato')
-    if aperta(): pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
-
-    # ----- Esito certo: non è partito niente; si può correggere, e il prossimo invio è un ordine nuovo (con la sua conferma) -----
+    ok(not aperta() and 'è partito e risulta segnato' in toast() and len(ordini()) == 1 and ordini()[0]['id'] == persa.get('id') and pg.locator('.mg-arrivo .mg-ord').count() == 1 and pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0,
+       'risposta persa, ma l\'ordine è già arrivato segnato dal server: è partito, il foglio si chiude e lo dice', toast())
+    if aperta(): pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(500)
+    # lo stesso, con l'ordine segnato che arriva dopo la risposta incerta: il foglio resta su «Riprova a mandare» e l'invio incerto si dimentica
     pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(persa['id'])); w(500)
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaZitto = true; window.__postaEsiti = [{ ok: false, motivo: 'servizio', daVerificare: true, _scrivi: true }]")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
+    persa = (postate() or [{}])[-1]
+    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate('Object.keys(ui.mag.invii || {}).join()') == persa.get('id'), 'risposta persa, ordine segnato ma non ancora arrivato qui: resta incerto', bottone())
+    pg.evaluate("window.__postaZitto = false; window.__finto.remoto('UPDATE', window.__finto.docs().find(r => r.coll === 'ordini' && r.id === %s))" % json.dumps(persa['id'])); w(500)
+    ok(pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0 and not aperta() and 'risulta partito e segnato' in toast(), 'risposta persa: quando l\'ordine segnato arriva, l\'invio incerto è dimenticato e il foglio si chiude dicendolo', toast())
+    if aperta(): pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(500)
+    ok(len(ordini()) == 1 and ordini()[0]['id'] == persa.get('id') and pg.locator('.mg-arrivo .mg-ord').count() == 1, 'risposta persa: l\'ordine segnato dal server arriva da solo')
+    # l'ordine partito viene poi annullato (da un altro dispositivo), prima di riaprire il foglio: riaprendo non si «riprova» un ordine
+    # che la lavanderia ha già (lo stesso id farebbe solo rispondere al servizio «già partita», e l'ordine tornerebbe segnato senza che parta niente)
+    pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(persa['id'])); w(500)
+    ok(pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0, 'risposta persa: appena l\'ordine compare segnato, l\'invio incerto è dimenticato', pg.evaluate('JSON.stringify(ui.mag.invii)'))
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    ok(aperta() and 'risposta certa' not in foglio() and bottone() == 'Manda l\'ordine', 'risposta persa e ordine poi annullato: riaprendo il foglio è un ordine nuovo, non un «riprova»', foglio()[:200])
+
+    # ----- Esito certo: non è partito niente; si può correggere, e il prossimo invio è un ordine nuovo (con la sua conferma) -----
     pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'dominio' }]")
     pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
     rifiutato = (postate() or [{}])[-1]
@@ -130,8 +144,18 @@ with sync_playwright() as p:
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
     pg.evaluate('window.__guasto = true'); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
     ok(aperta() and bottone() == 'Riprova a mandare' and 'non so se l\'email è partita' in foglio(), 'rete che cade: l\'esito è incerto e si può solo riprovare', foglio()[:200])
-    pg.evaluate('window.__guasto = false'); pg.click('#mag-form [type=submit]'); w(900)
-    ok(not aperta() and len(ordini()) == 1, 'rete che cade: tornata la rete, «Riprova a mandare» finisce l\'invio')
+    pg.evaluate('window.__guasto = false')
+    # nel frattempo la chiave viene tolta da un altro dispositivo: il foglio resta su «Riprova a mandare», e un tentativo che fallisce di sicuro
+    # (senza chiave) non fa dimenticare che il primo potrebbe essere partito
+    pg.evaluate("window.__finto.postaMetti('')"); pg.evaluate('leggiPosta(true)'); w(400)
+    ok(bottone() == 'Riprova a mandare' and leggi(pg, '[data-act=mag-segna]') == 'La copia è arrivata: segna come ordinato', 'esito incerto e chiave tolta altrove: restano «Riprova a mandare» e «La copia è arrivata» (niente «segna senza mandare»)', bottone())
+    dubbio_id = pg.evaluate('ui.mag.foglio.invio.id')
+    pg.click('#mag-form [type=submit]'); w(700)
+    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate("document.querySelector('#mg-q-fed').readOnly") and 'Manca la chiave del servizio' in foglio() and pg.evaluate('ui.mag.foglio.invio.id') == dubbio_id and pg.evaluate('Object.keys(ui.mag.invii || {}).join()') == dubbio_id,
+       'esito incerto, poi un tentativo senza chiave: lo dice, ma resta incerto (stesso id, quantità bloccate)', foglio()[:240])
+    pg.evaluate("window.__finto.postaMetti('re_chiave_finta_di_prova_000001')"); pg.evaluate('leggiPosta(true)'); w(400)
+    pg.click('#mag-form [type=submit]'); w(900)
+    ok(not aperta() and len(ordini()) == 1 and ordini()[0]['id'] == dubbio_id, 'rete che cade: tornate rete e chiave, «Riprova a mandare» finisce l\'invio con lo stesso id')
 
     # ----- Mentre si manda: il pulsante è spento; un ordine segnato altrove per la stessa consegna si dice prima di mandare -----
     pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(ordini()[0]['id'])); w(500)
@@ -146,6 +170,102 @@ with sync_playwright() as p:
     ok(bottone() == 'Invio in corso…' and pg.evaluate("document.querySelector('#mag-form [type=submit]').disabled"), 'mentre l\'email parte il pulsante dice «Invio in corso…» ed è spento', bottone())
     w(1200); pg.evaluate('window.__postaAttesa = 0')
     ok(not aperta() and len(postate()) == quante + 1, 'dopo l\'attesa l\'ordine è partito una volta sola')
+
+    # ----- L'email parte ma la funzione non riesce a segnare l'ordine: lo segna la pagina; se non ci riesce nemmeno lei, si riprova con lo stesso id -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: true, segnato: false, a: 'ordini@lavanderia.example.com' }]")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900)
+    nonsegnato = (postate() or [{}])[-1]; o = ordini()
+    ok(not aperta() and len(o) == 1 and o[0]['id'] == nonsegnato.get('id') and o[0]['stato'] == 'inviato' and [x['q'] for x in o[0]['righe']] == [x['q'] for x in nonsegnato['righe']], 'partita ma non segnata dalla funzione: la segna la pagina, con lo stesso id', o)
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: true, segnato: false, _guasto: true }]")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900)
+    nonsegnato = (postate() or [{}])[-1]
+    ok(aperta() and bottone() == 'Riprova a mandare' and 'non parte un\'altra email' in foglio() and not ordini(), 'partita, ma non si riesce a segnarla da nessuna parte: il foglio resta su «Riprova a mandare»', foglio()[:220])
+    pg.evaluate('window.__guasto = false'); pg.click('#mag-form [type=submit]'); w(900)
+    ok(not aperta() and len(ordini()) == 1 and ordini()[0]['id'] == nonsegnato.get('id') and (postate() or [{}])[-1].get('id') == nonsegnato.get('id'), 'tornata la rete, «Riprova a mandare» con lo stesso id: l\'ordine viene segnato')
+
+    # ----- Il foglio chiuso mentre l'email parte: riaprendolo si riprende lo stesso invio, mai uno nuovo -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate('window.__postaAttesa = 2500'); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(300)
+    ok(bottone() == 'Invio in corso…' and pg.evaluate("document.querySelector('#mg-q-fed').readOnly") and 'Con «Manda l\'ordine» l\'email parte' in foglio(), 'mentre l\'email parte le quantità sono bloccate, e la frase dice il pulsante giusto', foglio()[-260:])
+    pg.click('#mg-q-fed ~ [data-act=mag-piu]'); w(100)
+    in_corso = pg.evaluate('ui.mag.foglio.invio.id')
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate('ui.mag.foglio.invio.id') == in_corso and pg.evaluate("document.querySelector('#mg-q-fed').readOnly"), 'foglio chiuso e riaperto mentre l\'email parte: si riprende lo stesso invio, con lo stesso id', bottone())
+    w(2600); pg.evaluate('window.__postaAttesa = 0')
+    ok(not aperta() and len(ordini()) == 1 and ordini()[0]['id'] == in_corso and len([x for x in postate() if x.get('id') == in_corso]) == 1 and 'Ordine mandato' in toast(),
+       'quando arriva la risposta del primo invio, il foglio riaperto si chiude da solo: un ordine, una email', [len(ordini()), toast()])
+    # la funzione non risponde mai: dopo la scadenza l'esito è incerto, con lo stesso id
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate('window.__postaScadenza = 600; window.__postaAttesa = 3000; window.__postaZitto = true'); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(1100)
+    ok(aperta() and bottone() == 'Riprova a mandare' and 'non so se l\'email è partita' in foglio(), 'la funzione non risponde: dopo la scadenza l\'esito è incerto e si può riprovare', bottone())
+    w(2500); pg.evaluate('window.__postaScadenza = 0; window.__postaAttesa = 0; window.__postaZitto = false')
+    pg.click('#mag-form [type=submit]'); w(900)
+    ok(not aperta() and len(ordini()) == 1, 'scaduta: «Riprova a mandare» trova l\'ordine già segnato e chiude', len(ordini()))
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500)
+    # chiuso mentre parte, e la risposta è un errore certo: lo si dice lo stesso
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaAttesa = 1200; window.__postaEsiti = [{ ok: false, motivo: 'dominio' }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(200)
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(1500); pg.evaluate('window.__postaAttesa = 0')
+    ok('non è partito' in toast() and 'dominio' in toast() and not ordini() and pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0, 'foglio chiuso e risposta certa (non partito): l\'avviso lo dice lo stesso', toast())
+
+    # ----- In dubbio, la copia è arrivata: si segna con lo stesso id e le stesse righe, senza mandare -----
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'rete', daVerificare: true }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
+    vista = (postate() or [{}])[-1]
+    ok(aperta() and 'La copia è arrivata: segna come ordinato' in leggi(pg, '[data-act=mag-segna]') and 'premi «La copia è arrivata»' in foglio(), 'in dubbio: c\'è «La copia è arrivata: segna come ordinato»', foglio()[:260])
+    quante = len(postate())
+    pg.click('[data-act=mag-segna]'); w(800)
+    o = ordini()
+    ok(not aperta() and len(postate()) == quante and len(o) == 1 and o[0]['id'] == vista.get('id') and [x['q'] for x in o[0]['righe']] == [x['q'] for x in vista['righe']] and pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0,
+       '«La copia è arrivata»: l\'ordine si segna con lo stesso id e le righe partite, senza mandare niente', o)
+
+    # ----- «Doppio»: il servizio dice che con lo stesso ordine era già partita un'email -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'servizio', daVerificare: true }, { ok: false, motivo: 'doppio', daVerificare: true }]")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800); pg.click('#mag-form [type=submit]'); w(800)
+    ok(aperta() and 'era già partita un\'email' in foglio() and 'La copia è arrivata' in foglio() and bottone() == 'Riprova a mandare', '«doppio»: lo dice, e offre di segnarlo con lo stesso id', foglio()[:300])
+    pg.click('[data-act=mag-segna]'); w(800)
+    ok(not aperta() and len(ordini()) == 1, '«doppio»: segnato con «La copia è arrivata»')
+
+    # ----- Le impostazioni cambiano mentre il foglio è aperto: il pulsante cambia, e un tocco sul pulsante vecchio non fa niente -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    mag = pg.evaluate("window.__finto.docs().find(r => r.coll === 'impostazioni' && r.id === 'magazzino')")
+    pg.evaluate("([m]) => window.__finto.remoto('UPDATE', { ...m, data: { ...m.data, lavanderia: { ...m.data.lavanderia, contatto: '+39 333 1234567' } } })", [mag]); w(500)
+    ok(aperta() and bottone() == 'Segna come ordinato' and pg.locator('#mg-apri').count() == 1, 'la lavanderia passa a WhatsApp da un altro dispositivo: il foglio aperto torna a «Segna come ordinato»', bottone())
+    pg.evaluate("([m]) => window.__finto.remoto('UPDATE', m)", [mag]); w(500)
+    ok(bottone() == 'Manda l\'ordine', 'e torna «Manda l\'ordine» quando l\'email della lavanderia torna')
+    pg.evaluate('ui.mag.foglio.pronta = false'); quante = len(postate()); n_ord = len(ordini())
+    pg.click('#mag-form [type=submit]'); w(500)
+    ok(aperta() and 'impostazioni dell\'email sono cambiate' in toast() and len(postate()) == quante and len(ordini()) == n_ord and bottone() == 'Manda l\'ordine', 'un tocco su un pulsante rimasto vecchio non manda e non segna: il foglio si ridisegna e lo dice', toast())
+    # un invio riuscito non fa dimenticare l'invio in dubbio di un altro ordine
+    pg.evaluate("ui.mag.invii = { ...(ui.mag.invii || {}), xaltro0001: { id: 'xaltro0001', sid: 'altra', consegna: %s, aggiunta: false, righe: [], stato: 'dubbio', quando: Date.now() } }" % json.dumps(d(5)))
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900)
+    ok(not aperta() and pg.evaluate('Object.keys(ui.mag.invii).join()') == 'xaltro0001', 'un invio riuscito non fa dimenticare l\'invio in dubbio di un altro ordine', pg.evaluate('Object.keys(ui.mag.invii).join()'))
+    pg.evaluate('ui.mag.invii = {}')
+    # senza l'avviso dal vivo, l'ordine mandato compare lo stesso subito tra quelli in arrivo
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate('window.__postaZitto = true'); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900); pg.evaluate('window.__postaZitto = false')
+    ok(not aperta() and pg.locator('.mg-arrivo .mg-ord').count() == 1, 'mandato con l\'avviso dal vivo perso: compare subito tra la biancheria in arrivo')
+    # la prima volta senza chiave (tolta altrove, qui non lo si sapeva ancora): il foglio torna quello di prima
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__finto.postaMetti('')")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900)
+    ok(aperta() and 'Manca la chiave' in foglio() and bottone() == 'Segna come ordinato', 'manca la chiave (tolta altrove): lo dice e il foglio torna a «Segna come ordinato»', [bottone(), foglio()[:120]])
+    pg.evaluate("window.__finto.postaMetti('re_chiave_finta_di_prova_000001')"); pg.evaluate('leggiPosta(true)'); w(400)
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
 
     # ----- «Segna come ordinato senza mandare»: per chi l'ha già mandato in un altro modo -----
     for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))

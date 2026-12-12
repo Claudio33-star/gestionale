@@ -121,6 +121,9 @@ async function esegui(archivio, corpo, x) {
   if (reg.manca && !(a === 'prova' && reg.manca === 'lavanderia')) return no(200, 'impostazioni', { manca: reg.manca });
   const chiave = await archivio.chiave();
   if (!chiave) return no(200, 'non-collegato');
+  /* Una chiave con un carattere che non può stare in un'intestazione (per esempio uno spazio invisibile incollato con lei) farebbe fallire la
+     richiesta prima ancora di partire: è la chiave che non va, non la rete. */
+  if (!/^[\x21-\x7E]+$/.test(chiave)) return no(200, 'chiave');
   const da = (reg.nome || NOME_MITTENTE) + ' <' + reg.mittente + '>';
   const esito = r => no(200, r.motivo || 'servizio', r.daVerificare ? { daVerificare: true } : {});
   if (a === 'prova') {
@@ -168,7 +171,10 @@ function esitoServizio(stato, j) {
 }
 /* Il servizio vero. Con una chiave contro i doppioni (gli ordini) riprova una volta quando non ha una risposta certa; senza (la prova), mai. */
 async function mandaVero(chiave, email, idem) {
-  let ultimo = { ok: false, motivo: 'rete', daVerificare: true };
+  /* incerto: un tentativo prima non ha avuto una risposta certa. Allora anche l'esito finale, se non è buono, resta da verificare: che il
+     secondo tentativo non sia partito non dice niente del primo. */
+  let ultimo = { ok: false, motivo: 'rete', daVerificare: true }, incerto = false;
+  const fine = e => (e.ok || !incerto ? e : { ...e, daVerificare: true });
   for (let giro = 0; giro < (idem ? TENTATIVI : 1); giro++) {
     if (giro) await new Promise(f => setTimeout(f, 800));
     let r;
@@ -177,15 +183,16 @@ async function mandaVero(chiave, email, idem) {
         headers: { 'Authorization': 'Bearer ' + chiave, 'Content-Type': 'application/json', 'User-Agent': 'gestionale-affitti/1.0', ...(idem ? { 'Idempotency-Key': idem } : {}) } });
     } catch (e) {
       console.error('posta: il servizio non risponde (' + String((e && e.name) || 'errore').slice(0, 40) + ')');
-      ultimo = { ok: false, motivo: 'rete', daVerificare: true };
+      ultimo = { ok: false, motivo: 'rete', daVerificare: true }; incerto = true;
       continue;
     }
     let j = {}; try { j = (await r.json()) || {}; } catch (e) { /* una risposta senza testo: conta il codice */ }
     const esito = esitoServizio(r.status, j);
-    if (esito.ok || !esito.riprova) return esito;
+    if (esito.ok || !esito.riprova) return fine(esito);
+    if (esito.daVerificare) incerto = true;
     ultimo = esito;
   }
-  return ultimo;
+  return fine(ultimo);
 }
 
 /* L'archivio vero. Legge e scrive con la chiave del server, ma solo quello che serve a mandare l'ordine. */
@@ -199,7 +206,8 @@ function archivioSupabase(db) {
     async impostazioni(id) { return (await scheda('impostazioni', id)) || {}; },
     async struttura(sid) { return /^[A-Za-z0-9_-]{1,80}$/.test(sid) ? scheda('strutture', sid) : null; },
     async ordine(id) { return scheda('ordini', id); },
-    async chiave() { const { data, error } = await db.rpc('posta_chiave'); return error || typeof data !== 'string' ? '' : data; },
+    /* La chiave, oppure '' se non c'è. Se il database non risponde non si fa finta che manchi: l'errore esce, e la pagina sa che l'esito non è certo. */
+    async chiave() { const { data, error } = await db.rpc('posta_chiave'); if (error) throw new Error('chiave non leggibile'); return typeof data === 'string' ? data : ''; },
     /* Un ordine nuovo si inserisce, mai sopra a un altro: 'ok', 'esiste' (c'era già, con questo id) oppure 'errore'. */
     async segna(id, doc) {
       try {
@@ -259,9 +267,11 @@ Deno.serve(async (req) => {
     let membro = false;
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     if (jwt.split('.').length === 3) {
-      const { data } = await db.auth.getUser(jwt);
+      /* Un accesso scaduto o finto è «non autorizzato»; un guasto nel controllo no: l'errore esce (500), e la pagina non lo prende per certo. */
+      const { data, error } = await db.auth.getUser(jwt);
+      if (error && !(error.status >= 400 && error.status < 500)) throw new Error('accesso non verificabile');
       const id = data && data.user && data.user.id;
-      if (id) { const { data: si } = await db.rpc('utente_abilitato', { utente: id }); membro = si === true; }
+      if (id) { const { data: si, error: e2 } = await db.rpc('utente_abilitato', { utente: id }); if (e2) throw new Error('accesso non verificabile'); membro = si === true; }
     }
     const r = await esegui(archivioSupabase(db), corpo, { oggi: oggiRoma(), ora: new Date().toISOString(), membro, manda: mandaVero });
     return risposta(r.corpo, r.stato, cors);

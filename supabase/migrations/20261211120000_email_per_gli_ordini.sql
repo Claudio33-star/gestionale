@@ -13,7 +13,8 @@ declare
 begin
   if not riservato.abilitato((select auth.uid())) then raise exception 'non autorizzato'; end if;
   chiave := btrim(coalesce(chiave, ''));
-  if char_length(chiave) not between 20 and 400 or chiave ~ '\s' then raise exception 'chiave non valida'; end if;
+  -- Solo caratteri stampabili, senza spazi: uno spazio invisibile incollato con la chiave la renderebbe inutilizzabile senza che si veda.
+  if char_length(chiave) not between 20 and 400 or chiave !~ '^[!-~]+$' then raise exception 'chiave non valida'; end if;
   valore := jsonb_build_object('chiave', chiave, 'salvato', now())::text;
   select s.id into esistente from vault.secrets s where s.name = 'posta';
   if esistente is null then
@@ -115,6 +116,12 @@ begin
     begin
       perform riservato.posta_salva('chiave finta con gli spazi in mezzo');
       raise exception 'collaudo: è stata accettata una chiave con gli spazi';
+    exception when others then
+      if sqlerrm <> 'chiave non valida' then raise; end if;
+    end;
+    begin
+      perform riservato.posta_salva('chiave-finta-di-collaudo-0004' || chr(8203));
+      raise exception 'collaudo: è stata accettata una chiave con uno spazio invisibile';
     exception when others then
       if sqlerrm <> 'chiave non valida' then raise; end if;
     end;

@@ -11,6 +11,7 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const DENO = process.env.DENO || 'deno';
 const SORGENTE = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'posta', 'index.ts'), 'utf8');
 const CHIAVE_POSTA = 're_chiave_finta_di_prova_0001', CHIAVE_SERVER = 'chiave-finta-del-server', JWT_SI = 'aaa.bbb.ccc', JWT_NO = 'ddd.eee.fff';
+const JWT_GUASTO = 'ggg.hhh.iii', JWT_RPC_GUASTO = 'jjj.kkk.lll';   /* il servizio di accesso che si guasta; la domanda «è abilitato?» che si guasta */
 const salta = perche => { console.log('SALTATA: ' + perche); process.exit(2); };
 
 const versione = spawnSync(DENO, ['--version'], { encoding: 'utf8' });
@@ -48,8 +49,8 @@ function finteRest(req, res, url, corpo) {
   viste.db.push({ m: req.method, p, q: q.toString(), prefer: h.prefer || '', chiave: h.apikey || '', corpo });
   const json = (stato, o) => { res.writeHead(stato, { 'Content-Type': 'application/json' }); res.end(o === undefined ? '' : JSON.stringify(o)); };
   if (h.apikey !== CHIAVE_SERVER) return json(401, { message: 'chiave del server sbagliata' });
-  if (p === '/rest/v1/rpc/posta_chiave') return json(200, chiaveDb);
-  if (p === '/rest/v1/rpc/utente_abilitato') return json(200, JSON.parse(corpo || '{}').utente === 'utente-abilitato');
+  if (p === '/rest/v1/rpc/posta_chiave') return chiaveDb === 'GUASTO' ? json(500, { code: 'XX000', message: 'guasto finto' }) : json(200, chiaveDb);
+  if (p === '/rest/v1/rpc/utente_abilitato') { const u = JSON.parse(corpo || '{}').utente; return u === 'utente-rpc-guasto' ? json(503, { code: 'PGRST000', message: 'guasto finto' }) : json(200, u === 'utente-abilitato' || u === 'utente-rpc-guasto-no'); }
   if (p !== '/rest/v1/docs') { viste.sconosciuti.push(req.method + ' ' + p); return json(404, { message: 'non previsto' }); }
   if (req.method === 'GET') return json(200, filtra(q).map(r => scegli(r, q.get('select'))));
   if (req.method === 'POST') {
@@ -69,6 +70,8 @@ function finteAuth(req, res) {
   const utente = (id, email) => ({ id, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' });
   if (jwt === JWT_SI) return json(200, utente('utente-abilitato', 'titolare@example.com'));
   if (jwt === JWT_NO) return json(200, utente('utente-qualsiasi', 'altro@example.com'));
+  if (jwt === JWT_GUASTO) return json(500, { code: 500, error_code: 'unexpected_failure', msg: 'guasto finto' });
+  if (jwt === JWT_RPC_GUASTO) return json(200, utente('utente-rpc-guasto', 'titolare@example.com'));
   return json(401, { code: 401, error_code: 'bad_jwt', msg: 'invalid JWT' });
 }
 /* ---------- il finto servizio di posta (come Resend: POST /emails) ---------- */
@@ -159,6 +162,17 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
     ok(r.stato === 401 && r.corpo.motivo === 'non-autorizzato' && !viste.posta.length && !viste.db.some(x => x.p === '/rest/v1/docs' || /posta_chiave/.test(x.p)), 'manda ' + t + ': non si entra, nessuna email, nessuna lettura dei dati', r);
   }
 
+  /* --- un guasto nel controllo dell'accesso o nella lettura della chiave: 500, cioè «non so», mai «non autorizzato» o «manca la chiave» --- */
+  for (const [t2, jwt] of [['il servizio di accesso si guasta', JWT_GUASTO], ['la domanda «è abilitato?» si guasta', JWT_RPC_GUASTO]]) {
+    viste.posta.length = 0;
+    r = await chiama(ORDINE({ id: 'xguasto0001' }), jwt);
+    ok(r.stato === 500 && r.corpo.motivo === 'errore' && !viste.posta.length && !doc('ordini', 'xguasto0001'), t2 + ': 500 (la pagina lo prende per incerto), nessuna email', r);
+  }
+  viste.posta.length = 0; chiaveDb = 'GUASTO';
+  r = await chiama(ORDINE({ id: 'xguasto0002' }), JWT_SI);
+  ok(r.stato === 500 && r.corpo.motivo === 'errore' && !viste.posta.length, 'la chiave non si legge per un guasto del database: 500, non «manca la chiave»', r);
+  chiaveDb = CHIAVE_POSTA;
+
   /* --- la prova --- */
   viste.db.length = 0;
   r = await chiama({ a: 'prova' }, JWT_SI);
@@ -207,7 +221,7 @@ setTimeout(() => { console.log('NO   la prova non è finita in tre minuti'); chi
   chiaveDb = CHIAVE_POSTA;
 
   ok(!viste.sconosciuti.length, 'nessuna richiesta imprevista verso il database o il servizio', viste.sconosciuti);
-  const resto = registri.split('\n').filter(x => x && !/^Listening on /.test(x) && !/^posta: (il servizio ha risposto \d+( [a-z_]+)?|il servizio non risponde \(\w+\))$/.test(x));
+  const resto = registri.split('\n').filter(x => x && !/^Listening on /.test(x) && !/^posta: (il servizio ha risposto \d+( [a-z_]+)?|il servizio non risponde \(\w+\)|accesso non verificabile|chiave non leggibile)$/.test(x));
   ok(!resto.length && !/re_chiave|example\.com|Federa/.test(registri), 'nei registri della funzione non c\'è niente di inatteso (mai la chiave, gli indirizzi o il testo)', resto.slice(0, 5));
 
   console.log(fail ? fail + ' FALLITI' : 'TUTTO OK');
