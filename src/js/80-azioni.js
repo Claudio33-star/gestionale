@@ -141,6 +141,7 @@ document.addEventListener('click', async e => {
   if (act === 'mag-ordine') { magApriOrdine(t.dataset.v); return; }
   if (act === 'mag-copia') { await magCopiaMsg(); return; }
   if (act === 'mag-segna') { await magSalva('segna'); return; }
+  if (act === 'mag-lascia') { const f = ui.mag.foglio; if (f && f.invio && f.invio.dubbio && !f.inCorso && confermaDue(t, 'mag-lascia', 'Sì, lascia perdere')) postaLascia(f); return; }
   if (act === 'mag-spunta') { const sid = magSid(); (ui.mag.spesa[sid] || (ui.mag.spesa[sid] = {}))[t.dataset.id] = !t.checked; render(); return; }
   if (act === 'mag-comprati') { await magComprati(); return; }
   if (act === 'mag-arrivato') { magApriArrivo(t.dataset.id); return; }
@@ -283,7 +284,7 @@ document.addEventListener('change', async e => {
   if (t.dataset && t.dataset.edit) {
     const [c, id, f] = t.dataset.edit.split(':'), cur = { ...(S.d[c][id] || {}) };
     cur[f] = t.type === 'checkbox' ? t.checked : t.dataset.type === 'num' ? (Number(String(t.value).replace(',', '.')) || 0) : t.value.trim();
-    if (f === 'nome' && !cur[f]) { toast('Il nome non può essere vuoto.'); render(); return; }
+    if (f === 'nome' && !cur[f] && !(c === 'impostazioni' && id === 'posta')) { toast('Il nome non può essere vuoto.'); render(); return; }   /* il nome che vede la lavanderia è facoltativo */
     if ((f === 'icalBooking' || f === 'icalAirbnb') && cur[f] && !G.linkValido(cur[f], f === 'icalBooking' ? 'booking' : 'airbnb')) { toast('Questo non sembra un link calendario di ' + (f === 'icalBooking' ? 'Booking' : 'Airbnb') + '.'); render(); return; }
     /* Il limite di risposte al giorno protegge dalla spesa: un campo vuoto, uno zero o un numero scritto male non si salvano. */
     if (c === 'impostazioni' && id === 'assistente' && f === 'maxGiorno') {
@@ -295,7 +296,7 @@ document.addEventListener('change', async e => {
     if (c === 'impostazioni' && (id === 'assistente' || (id.startsWith('ospiti-') && (f === 'chatWifi' || f === 'chatNote')))) { await astScrivi(id, { [f]: cur[f] }); return; }
     /* Gli indirizzi dell'email per gli ordini: un campo alla volta, partendo dal database. Anche un indirizzo che non va si tiene (non si perde
        quello che è stato scritto): il riquadro lo dice sotto il campo, e finché non va l'ordine non parte con l'email. */
-    if (c === 'impostazioni' && id === 'posta') { await astScrivi(id, { [f]: cur[f] }); render(); return; }
+    if (c === 'impostazioni' && id === 'posta') { await astScrivi(id, { [f]: cur[f] }); chiediRender(); return; }   /* chiediRender: chi sta già scrivendo nel campo dopo non perde niente */
     await salva(c, id, cur); return;
   }
   suCampo(e, true);

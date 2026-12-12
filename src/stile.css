@@ -1036,5 +1036,5 @@ dialog#dlg::backdrop{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(7px)
 .c-chat .pill{flex:none}
 #assistente .alg-str>.check{align-items:flex-start}
 #assistente textarea{width:100%;resize:vertical;line-height:1.5}
-#assistente .mg-avv a{color:var(--accent);font-weight:600}
+#assistente .mg-avv a,#posta .mg-avv a{color:var(--accent);font-weight:600}
 .main[data-v=altro]{--tinta-1:#8e8e96;--tinta-2:#706ef2}
