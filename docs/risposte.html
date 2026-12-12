@@ -4777,8 +4777,7 @@ async function magMandaOrdine(f, btn) {
   const dubbio = !!(f.invio && f.invio.dubbio);
   let righe;
   if (dubbio) {
-    righe = f.invio.righe;   /* si riprova esattamente quello che è stato mandato, con lo stesso id */
-    if (postaInViaggio(f.invio.id)) { toast('L\'invio è ancora in corso: aspetta la risposta.'); return false; }
+    righe = f.invio.righe;   /* si riprova esattamente quello che è stato mandato, con lo stesso id (che non sia in viaggio lo ha già guardato salva) */
     /* Per lo stesso giorno risulta intanto un altro ordine: la copia nella posta potrebbe essere di quello. Riprovare chiede un secondo tocco. */
     if (postaAltri(f).length && btn && !confermaDue(btn, 'mag-riprova:' + f.invio.id, 'Sì, riprova lo stesso')) return false;
   } else {
