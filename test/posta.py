@@ -308,6 +308,8 @@ with sync_playwright() as p:
     pg.evaluate("ui.mag.invii[%s].consegna = %s" % (json.dumps(in_dubbio), json.dumps(d(-1))))
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
     ok(aperta() and pg.evaluate("document.querySelector('#mag-form [type=submit]').disabled") and 'giorno di consegna di questo invio è passato' in foglio() and pg.locator('[data-act=mag-lascia]').count() == 1, 'giorno di consegna passato: «Riprova a mandare» è spento, e il foglio dice che cosa fare', foglio()[:220])
+    quante = len(postate()); pg.evaluate('magSalva()'); w(500)
+    ok(aperta() and len(postate()) == quante and 'giorno di consegna di questo invio è passato' in toast(), 'giorno di consegna passato: anche senza il pulsante (per esempio dalla tastiera) non si riprova', toast())
     pg.click('[data-act=mag-lascia]'); w(450); pg.click('[data-act=mag-lascia]'); w(500)
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
     ok(aperta() and bottone() == 'Manda l\'ordine' and pg.evaluate('ui.mag.foglio.consegna') != prima_consegna, 'lasciato perdere: riaprendo c\'è la proposta di adesso', bottone())
