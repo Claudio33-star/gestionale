@@ -78,7 +78,9 @@ function postaHtml() {
   const reg = postaRegole(), p = S.d.impostazioni.posta || {}, inCorso = ui.posta.inCorso, es = ui.posta.esito, ignoto = !S.posta.letto;
   const stato = ignoto ? (S.posta.fallita ? pill('Da verificare', 'warn') : pill('Un attimo…')) : !S.posta.collegato ? pill('Da collegare', 'warn') : reg.manca ? pill('Da completare', 'warn') : pill('Pronta', 'ok');
   /* Un indirizzo scritto ma che non va bene: si tiene quello che è stato scritto e lo si dice sotto il campo. */
-  const storto = k => k !== 'nome' && String(p[k] || '').trim() && !G.magazzino.email(p[k]) ? `<p class="mg-err">Questo indirizzo non va bene: scrivilo intero, senza spazi e senza nome (per esempio ordini@nomedellestrutture.it).</p>` : '';
+  const storto = k => k === 'nome' || !String(p[k] || '').trim() ? '' : !G.magazzino.email(p[k]) ? `<p class="mg-err">Questo indirizzo non va bene: scrivilo intero, senza spazi e senza nome (per esempio ordini@nomedellestrutture.it).</p>`
+    /* L'indirizzo degli esempi di Resend: con quello le email arrivano solo al proprietario del conto, mai alla lavanderia. */
+    : k === 'mittente' && /@resend\.dev$/i.test(G.magazzino.email(p[k])) ? `<p class="mg-err">Questo è l'indirizzo degli esempi di Resend: da lì le email arrivano solo a te, mai alla lavanderia. Usa un indirizzo del tuo dominio.</p>` : '';
   const campo = (k, etichetta, segnaposto, tipo) => `<div class="f"><label for="posta-${k}">${etichetta}</label><input id="posta-${k}" type="${tipo || 'email'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-edit="impostazioni:posta:${k}" placeholder="${esc(segnaposto)}" value="${esc(p[k] || '')}">${storto(k)}</div>`;
   const lav = reg.lavanderia.email ? `<p class="small">Gli ordini vanno a <b>${esc(reg.lavanderia.email)}</b>${reg.lavanderia.nome ? ' (' + esc(reg.lavanderia.nome) + ')' : ''}, l'email della lavanderia scritta nel Magazzino.</p>`
     : `<p class="mg-avv">${icona('allerta')}<span>Manca l'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole». <a href="#magazzino">Vai al Magazzino</a>.</span></p>`;
@@ -105,7 +107,10 @@ async function postaProva() {
   const r = await chiamaPosta({ a: 'prova' });
   ui.posta.inCorso = '';
   /* La prova non ha la protezione contro i doppioni degli ordini: con un esito incerto, premendo di nuovo può arrivarne una seconda. Va solo a te. */
-  ui.posta.esito = r.ok ? { ok: true, testo: 'Email di prova mandata a ' + (r.a || 'te') + ': guarda nella posta, anche tra lo spam. Se è arrivata, è tutto pronto.' }
+  const manca = postaRegole().manca, esempi = /@resend\.dev$/i.test(postaRegole().mittente);
+  ui.posta.esito = r.ok ? { ok: true, testo: 'Email di prova mandata a ' + (r.a || 'te') + ': guarda nella posta, anche tra lo spam. '
+      + (esempi ? 'Attenzione: l\'indirizzo da cui partono è quello degli esempi di Resend, e da lì gli ordini non arriverebbero alla lavanderia. Usa un indirizzo del tuo dominio.'
+        : manca === 'lavanderia' ? 'Se è arrivata, manca solo l\'email della lavanderia: scrivila nel Magazzino, in «Lavanderia e regole».' : 'Se è arrivata, è tutto pronto.') }
     : { ok: false, testo: postaIncerto(r) ? 'Non so se la prova è partita: il servizio non ha dato una risposta certa. Guarda nella tua posta tra qualche minuto, anche tra lo spam, prima di riprovare.' : testoPosta(r) };
   render();
 }
@@ -148,7 +153,21 @@ const postaInvii = () => ui.mag.invii || (ui.mag.invii = {});
 function postaDaRiprendere(sid, consegna, aggiunta) {
   const tutti = postaInvii();
   for (const [id, x] of Object.entries(tutti)) if (S.d.ordini[id] || Date.now() - x.quando > POSTA_DURA) delete tutti[id];
-  return Object.values(tutti).filter(x => x.sid === sid && x.consegna === consegna && x.aggiunta === !!aggiunta).sort((a, b) => b.quando - a.quando)[0] || null;
+  const di = Object.values(tutti).filter(x => x.sid === sid).sort((a, b) => b.quando - a.quando);
+  /* Prima quello dello stesso ordine; altrimenti uno qualunque della stessa struttura: nel frattempo il giorno di consegna proposto può essere
+     cambiato (a mezzanotte, o passato l'ultimo giorno utile), e un invio di cui non si sa se è partito va chiarito prima di prepararne un altro. */
+  return di.find(x => x.consegna === consegna && x.aggiunta === !!aggiunta) || di[0] || null;
+}
+/* «Non è arrivata: lascia perdere»: chi ha guardato nella sua posta e la copia non c'è, dimentica l'invio in dubbio e può prepararne un altro. */
+function postaLascia(f) {
+  if (f.invio) delete postaInvii()[f.invio.id];
+  f.fatto = true; chiudiDlg();
+  toast('Invio lasciato perdere. Se serve, prepara di nuovo l\'ordine.');
+}
+/* Porta in vista l'esito, che sta in cima al foglio: il foglio può essere scorso in fondo, dove c'è il pulsante. Torna in cima quello che scorre
+   (sul computer il corpo del foglio, sul telefono tutto il foglio). */
+function postaMostraEsito() {
+  for (const s of [$('#dlg .dlg-b'), $('#dlg .dlg-foglio')]) if (s && s.scrollHeight > s.clientHeight + 1) s.scrollTop = 0;
 }
 const postaBase = f => f.aggiunta ? 'Manda l\'aggiunta' : 'Manda l\'ordine';
 async function magMandaOrdine(f, btn) {
@@ -163,7 +182,9 @@ async function magMandaOrdine(f, btn) {
     const doppio = arr('ordini').some(o => o.stato === 'inviato' && o.tipo === 'biancheria' && o.strutturaId === f.sid && o.consegna === f.consegna && !f.noti.includes(o.id));
     if (doppio && !f.doppio) { f.doppio = true; toast('Per questa consegna c\'è già un ordine, segnato poco fa da un altro dispositivo. Per mandarne un altro premi di nuovo.'); return false; }
     /* Un tocco solo non basta: il primo prepara, il secondo manda. Un ordine partito per sbaglio arriverebbe davvero. */
-    if (btn && !confermaDue(btn, 'mag-manda:' + f.consegna, 'Sì, manda ' + (f.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + (postaRegole().lavanderia.nome ? ' a ' + postaRegole().lavanderia.nome : ''))) return false;
+    /* Sul telefono la conferma è corta (a chi va lo dice la riga sopra il pulsante): un nome lungo la farebbe uscire dallo schermo. */
+    const corto = window.matchMedia && matchMedia('(max-width: 640px)').matches, nomeL = postaRegole().lavanderia.nome;
+    if (btn && !confermaDue(btn, 'mag-manda:' + f.consegna, corto ? 'Sì, manda' : 'Sì, manda ' + (f.aggiunta ? 'l\'aggiunta' : 'l\'ordine') + (nomeL ? ' a ' + nomeL : ''))) return false;
     righe = r.righe;
     f.invio = { id: nuovoId(), righe, dubbio: false };
   }
@@ -180,7 +201,7 @@ async function magMandaOrdine(f, btn) {
     if (ris.segnato === false && !await salva('ordini', id, o)) {
       f.invio.dubbio = true; postaRicorda(f, 'dubbio');
       f.esito = { ok: false, testo: 'L\'email è partita, ma non sono riuscito a segnare l\'ordine nel gestionale. Premi «Riprova a mandare»: non parte un\'altra email, e l\'ordine viene segnato.' };
-      if (aperto) magRidisegnaFoglio(); else toast(cosa + ' per ' + dataLunga(f.consegna) + ' è partito, ma non è segnato: riapri il foglio e premi «Riprova a mandare».');
+      if (aperto) { magRidisegnaFoglio(); postaMostraEsito(); } else toast(cosa + ' per ' + dataLunga(f.consegna) + ' è partito, ma non è segnato: riapri il foglio e premi «Riprova a mandare».');
       return false;
     }
     delete postaInvii()[id];
@@ -200,9 +221,15 @@ async function magMandaOrdine(f, btn) {
   }
   if (f.invio.dubbio) postaRicorda(f, 'dubbio'); else { delete postaInvii()[id]; f.invio = null; }
   f.esito = { ok: false, testo: testoPosta(ris) };
-  if (aperto) magRidisegnaFoglio();
-  /* Il foglio è stato chiuso mentre l'email partiva: l'esito si dice lo stesso. */
-  else toast(f.invio && f.invio.dubbio ? 'Non so se ' + cosa.toLowerCase() + ' per ' + dataLunga(f.consegna) + ' è partito: riapri il foglio e premi «Riprova a mandare», oppure guarda se ti è arrivata la copia.' : cosa + ' per ' + dataLunga(f.consegna) + ' non è partito. ' + testoPosta(ris));
+  if (aperto) { magRidisegnaFoglio(); postaMostraEsito(); }
+  else {
+    /* Il foglio è stato chiuso mentre l'email partiva, e magari riaperto (fermo su «Riprova a mandare» con questo stesso invio): se non è
+       partito niente, quel foglio torna normale. */
+    const g = ui.mag.foglio;
+    if (!f.invio && g && g.tipo === 'ordine' && g.invio && g.invio.id === id && !g.inCorso && !g.inviando && $('#dlg').open) { g.invio = null; g.esito = { ok: false, testo: f.esito.testo }; magRidisegnaFoglio(); postaMostraEsito(); }
+    /* L'esito si dice lo stesso. */
+    toast(f.invio && f.invio.dubbio ? 'Non so se ' + cosa.toLowerCase() + ' per ' + dataLunga(f.consegna) + ' è partito: riapri il foglio e premi «Riprova a mandare», oppure guarda se ti è arrivata la copia.' : cosa + ' per ' + dataLunga(f.consegna) + ' non è partito. ' + testoPosta(ris));
+  }
   /* Senza chiave, o con un'impostazione che manca, il foglio deve tornare quello di prima: si richiede subito lo stato. */
   if (ris.motivo === 'non-collegato' || ris.motivo === 'impostazioni') leggiPosta(true);
   return false;

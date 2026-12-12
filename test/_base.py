@@ -187,8 +187,14 @@ FINTO_SUPABASE = """
         const imp = k => ((M.docs.find(r => r.coll === 'impostazioni' && r.id === k) || {}).data || {}), p = imp('posta'), lav = imp('magazzino').lavanderia || {};
         const segna = () => { if (M.docs.some(r => r.coll === 'ordini' && r.id === c.id)) return null; const r = { coll: 'ordini', id: c.id, data: { tipo: 'biancheria', strutturaId: c.sid, creato: oggi, consegna: c.consegna, righe: c.righe, stato: 'inviato', posta: { id: 'email-finta-' + M.postate.length, quando: oggi } } };
           M.docs.push(r); scrivi(); if (!window.__postaZitto) ascolti.forEach(cb => cb({ eventType: 'INSERT', new: r, old: {} })); return r; };
+        /* Come la funzione vera: un esito con un codice di errore (_stato: 400, 401, 500…) arriva alla pagina come errore, con il testo dentro. */
+        const risposta = (r, stato) => stato && stato >= 300 ? { data: null, error: { name: 'FunctionsHttpError', context: { status: stato, json: async () => r } } } : { data: r, error: null };
+        /* E controlla la richiesta come leggiOrdine: un ordine scritto male non arriva mai al servizio. */
+        if (c.a === 'manda' && !(/^[A-Za-z0-9_-]{8,64}$/.test(String(c.id || '')) && /^[A-Za-z0-9_-]{1,80}$/.test(String(c.sid || '')) && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.consegna || ''))
+            && Array.isArray(c.righe) && c.righe.length && c.righe.length <= 60 && c.righe.every(x => x && Number.isInteger(x.q) && x.q >= 1 && x.q <= 9999 && String(x.nome || '').trim() && /^[A-Za-z0-9_-]{1,120}$/.test(String(x.articoloId || '')))
+            && typeof c.aggiunta === 'boolean')) return risposta({ ok: false, motivo: 'richiesta' }, 400);
         const coda = window.__postaEsiti;
-        if (coda && coda.length) { const e = coda.shift(); if (e._scrivi && c.a === 'manda') segna(); if (e._guasto) window.__guasto = true; const r = { ...e }; delete r._scrivi; delete r._guasto; return { data: r, error: null }; }
+        if (coda && coda.length) { const e = coda.shift(); if (e._scrivi && c.a === 'manda') segna(); if (e._guasto) window.__guasto = true; const r = { ...e }; delete r._scrivi; delete r._guasto; delete r._stato; return risposta(r, e._stato); }
         if (!M.postaChiave) return { data: { ok: false, motivo: 'non-collegato' }, error: null };
         if (c.a === 'prova') return { data: p.mittente && p.risposte ? { ok: true, a: p.risposte, da: p.mittente } : { ok: false, motivo: 'impostazioni', manca: p.mittente ? 'risposte' : 'mittente' }, error: null };
         if (c.a !== 'manda') return { data: { ok: false, motivo: 'richiesta' }, error: null };
