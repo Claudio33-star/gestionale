@@ -204,7 +204,9 @@ with sync_playwright() as p:
     in_corso = pg.evaluate('ui.mag.foglio.invio.id')
     pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
-    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate('ui.mag.foglio.invio.id') == in_corso and pg.evaluate("document.querySelector('#mg-q-fed').readOnly"), 'foglio chiuso e riaperto mentre l\'email parte: si riprende lo stesso invio, con lo stesso id', bottone())
+    ok(aperta() and bottone() == 'Invio in corso…' and pg.evaluate("document.querySelector('#mag-form [type=submit]').disabled") and pg.evaluate('ui.mag.foglio.invio.id') == in_corso and pg.evaluate("document.querySelector('#mg-q-fed').readOnly")
+       and pg.locator('[data-act=mag-segna]').count() == 0 and pg.locator('[data-act=mag-lascia]').count() == 0 and 'sta partendo' in foglio() and 'risposta certa' not in foglio(),
+       'foglio chiuso e riaperto mentre l\'email parte: si riprende lo stesso invio, fermo su «Invio in corso…», senza «La copia è arrivata» né «lascia perdere»', [bottone(), foglio()[:200]])
     w(2600); pg.evaluate('window.__postaAttesa = 0')
     ok(not aperta() and len(ordini()) == 1 and ordini()[0]['id'] == in_corso and len([x for x in postate() if x.get('id') == in_corso]) == 1 and 'Ordine mandato' in toast(),
        'quando arriva la risposta del primo invio, il foglio riaperto si chiude da solo: un ordine, una email', [len(ordini()), toast()])
@@ -335,7 +337,7 @@ with sync_playwright() as p:
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
     pg.evaluate("window.__postaAttesa = 1500; window.__postaEsiti = [{ ok: false, motivo: 'dominio' }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(200)
     pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400); pg.click('.mg-ordine [data-act=mag-ordine]'); w(300)
-    ok(bottone() == 'Riprova a mandare', 'riaperto mentre il primo invio aspetta la risposta: «Riprova a mandare»')
+    ok(bottone() == 'Invio in corso…', 'riaperto mentre il primo invio aspetta la risposta: «Invio in corso…»', bottone())
     w(1500); pg.evaluate('window.__postaAttesa = 0')
     ok(aperta() and bottone() == 'Manda l\'ordine' and 'dominio non è ancora verificato' in foglio() and not pg.evaluate("document.querySelector('#mg-q-fed').readOnly"), 'arriva la risposta «non partito»: il foglio riaperto torna normale e dice perché', [bottone(), foglio()[:160]])
     pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
@@ -357,6 +359,62 @@ with sync_playwright() as p:
     pg.click('#mag-form [type=submit]'); w(900)
     ok(not aperta() and 'Aggiunta mandata' in toast() and len(ordini()) == 2 and (postate() or [{}])[-1].get('aggiunta') is True, 'aggiunta: riprovata e mandata, l\'avviso dice «Aggiunta mandata»', toast())
     pg.evaluate("window.__finto.remoto('DELETE', { coll: 'prenotazioni', id: 'c', data: {} })"); w(300)
+
+    # ----- Invio in dubbio e, intanto, un altro ordine per lo stesso giorno (dal Mac): il foglio lo dice e chiede un secondo tocco -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'rete', daVerificare: true }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
+    cons = pg.evaluate('ui.mag.foglio.consegna'); x_id = pg.evaluate('ui.mag.foglio.invio.id')
+    ok('L\'ordine per' in leggi(pg, '.mg-ordine') and 'senza una risposta certa' in leggi(pg, '.mg-ordine'), 'il riquadro del Magazzino ricorda l\'invio da chiarire', leggi(pg, '.mg-ordine')[:200])
+    pg.evaluate("window.__finto.remoto('INSERT', { coll: 'ordini', id: 'ord-dal-mac', data: { tipo: 'biancheria', strutturaId: 'pal', creato: new Date().toISOString(), consegna: %s, righe: [{ articoloId: 'len', nome: 'PROVA Lenzuolo', q: 6 }], stato: 'inviato', posta: { id: 'altra', quando: '' } } })" % json.dumps(cons)); w(600)
+    ok(aperta() and 'risulta già un altro ordine' in foglio(), 'arriva un altro ordine per lo stesso giorno: il foglio in dubbio lo dice subito', foglio()[:240])
+    quante = len(postate())
+    pg.click('#mag-form [type=submit]'); w(450)
+    ok(len(postate()) == quante and bottone() == 'Sì, riprova lo stesso', '«Riprova a mandare» con un altro ordine per lo stesso giorno: il primo tocco chiede conferma e non manda', bottone())
+    pg.click('[data-act=mag-segna]'); w(450)
+    ok(aperta() and leggi(pg, '[data-act=mag-segna]') == 'Sì, segnalo lo stesso' and not pg.evaluate("!!window.__finto.docs().find(r => r.coll === 'ordini' && r.id === %s)" % json.dumps(x_id)), '«La copia è arrivata» con un altro ordine per lo stesso giorno: il primo tocco chiede conferma e non segna', leggi(pg, '[data-act=mag-segna]'))
+    pg.click('[data-act=mag-lascia]'); w(450); pg.click('[data-act=mag-lascia]'); w(500)
+    ok(not aperta() and len(postate()) == quante and len([o for o in ordini() if o['consegna'] == cons]) == 1, 'lasciato perdere: per quel giorno resta solo l\'ordine mandato dal Mac, e non è partito niente')
+
+    # ----- L'invio in dubbio sopravvive a una ricarica della pagina (sull'iPhone, passando all'app Mail per cercare la copia) -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'servizio', daVerificare: true }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
+    ricaricato = pg.evaluate('ui.mag.foglio.invio.id')
+    pg.reload(); w(1300)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(500)
+    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate('ui.mag.foglio.invio.id') == ricaricato and 'La copia è arrivata' in foglio(), 'dopo una ricarica della pagina l\'invio in dubbio si ritrova, con lo stesso id', [bottone(), pg.evaluate('ui.mag.foglio.invio && ui.mag.foglio.invio.id'), ricaricato])
+    ok('gestionale-invii' in pg.evaluate('Object.keys(localStorage).join()') and 'PROVA Uno' not in pg.evaluate("localStorage.getItem('gestionale-invii')"), 'nella memoria del browser c\'è solo l\'invio (struttura, giorno, righe): niente dati degli ospiti')
+    # dubbio, poi un tentativo che fallisce di sicuro perché le email del giorno sono finite: prima di tutto si ricorda il primo invio
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'quota' }]"); pg.click('#mag-form [type=submit]'); w(800)
+    ok(aperta() and 'il primo potrebbe esserlo' in foglio() and 'Copia il messaggio»' not in leggi(pg, '#dlg .avviso') and bottone() == 'Riprova a mandare', 'in dubbio, poi «email del giorno finite»: dice che il primo potrebbe essere partito e non consiglia di mandarlo a mano', leggi(pg, '#dlg .avviso'))
+    pg.click('#mag-form [type=submit]'); w(900)
+    ok(not aperta() and len(ordini()) == 1 and ordini()[0]['id'] == ricaricato, '…e alla fine «Riprova a mandare» lo finisce con lo stesso id')
+
+    # ----- Un'aggiunta: i testi sono al femminile -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(900)
+    pg.evaluate("window.__finto.remoto('INSERT', { coll: 'prenotazioni', id: 'c', data: { unitaId: 'p1', arrivo: %s, partenza: %s, referente: 'PROVA Tre', adulti: 2, bambini: 0, canale: 'booking', totale: 200, stato: 'confermata', pagato: true, ospiti: [] } })" % (json.dumps(d(3)), json.dumps(d(5)))); w(600)
+    pg.click('.mg-ordine [data-act=mag-ordine][data-v=aggiunta]'); w(450)
+    pg.evaluate("window.__postaAttesa = 1200; window.__postaEsiti = [{ ok: false, motivo: 'rete', daVerificare: true }]"); pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(200)
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(1500); pg.evaluate('window.__postaAttesa = 0')
+    ok('Non so se l\'aggiunta per' in toast() and 'è partita' in toast() and 'è partito' not in toast(), 'aggiunta incerta a foglio chiuso: l\'avviso è al femminile', toast())
+    pg.click('.mg-ordine [data-act=mag-ordine][data-v=aggiunta]'); w(450)
+    ok('partita senza una risposta certa' in foglio() and 'partito senza' not in foglio(), 'il foglio dell\'aggiunta in dubbio è al femminile', foglio()[:300])
+    pg.click('[data-act=mag-segna]'); w(700)
+    ok(not aperta() and 'Segnata come aggiunta' in toast(), '«La copia è arrivata» per un\'aggiunta: «Segnata come aggiunta»', toast())
+    pg.evaluate("window.__finto.remoto('DELETE', { coll: 'prenotazioni', id: 'c', data: {} })"); w(300)
+
+    # ----- Le impostazioni cambiate senza avviso dal vivo: tornando sull'app (caricaTutto) il foglio aperto cambia pulsante -----
+    for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
+    w(500); pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    mag = pg.evaluate("window.__finto.docs().find(r => r.coll === 'impostazioni' && r.id === 'magazzino')")
+    pg.evaluate("([m]) => window.__finto.zitto({ ...m, data: { ...m.data, lavanderia: { ...m.data.lavanderia, contatto: '+39 333 1234567' } } })", [mag]); w(200)
+    ok(bottone() == 'Manda l\'ordine', 'il cambio non è ancora arrivato: il pulsante è quello di prima')
+    pg.evaluate('caricaTutto(false)'); w(700)
+    ok(bottone() == 'Segna come ordinato', 'rilette tutte le schede (come tornando sull\'app), il foglio aperto cambia pulsante', bottone())
+    pg.evaluate("([m]) => window.__finto.remoto('UPDATE', m)", [mag]); w(500)
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(400)
 
     # ----- «Segna come ordinato senza mandare»: per chi l'ha già mandato in un altro modo -----
     for r in ordini(): pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(r['id']))
@@ -391,15 +449,25 @@ with sync_playwright() as p:
     pg.evaluate("window.__finto.postaMetti('re_chiave_finta_di_prova_000001')"); pg.evaluate('leggiPosta(true)'); w(400)
     pg.click('[data-act=posta-prova]'); w(600)
     ok('Email di prova mandata' in carta() and 'manca solo l\'email della lavanderia' in carta() and 'è tutto pronto' not in carta(), 'prova riuscita ma senza l\'email della lavanderia: lo dice, invece di «è tutto pronto»', carta()[-300:])
-    # l'indirizzo degli esempi di Resend: lo si segnala sotto il campo e nella prova
+    # l'indirizzo degli esempi di Resend: lo si segnala sotto il campo e nella prova, e il riquadro non dice «Pronta»
+    pg.evaluate("window.__finto.remoto('UPDATE', { coll: 'impostazioni', id: 'magazzino', data: { lavanderia: { nome: 'PROVA Lavanderia', contatto: 'ordini@lavanderia.example.com', giorni: [], anticipo: 0 } } })"); w(400)
     scrivi('#posta-mittente', 'onboarding@resend.dev')
-    ok('indirizzo degli esempi di Resend' in carta(), 'mittente con l\'indirizzo degli esempi di Resend: il riquadro lo segnala', carta()[300:700])
+    ok('indirizzo degli esempi di Resend' in carta() and 'Da completare' in carta() and 'Pronta' not in carta() and not pg.evaluate('postaPronta()'), 'mittente con l\'indirizzo degli esempi di Resend: il riquadro lo segnala, dice «Da completare», e l\'ordine non parte per email', carta()[:120])
     pg.click('[data-act=posta-prova]'); w(600)
     ok('gli ordini non arriverebbero alla lavanderia' in carta() and 'è tutto pronto' not in carta(), 'la prova da quell\'indirizzo non dice «è tutto pronto»')
     scrivi('#posta-mittente', 'ordini@ordini.example.com')
     # il nome che vede la lavanderia è facoltativo: si può svuotare
     scrivi('#posta-nome', '')
     ok((doc('impostazioni', 'posta') or {}).get('nome') == '' and 'non può essere vuoto' not in toast(), 'il nome che vede la lavanderia si può svuotare (vale quello di partenza)', doc('impostazioni', 'posta'))
+    pg.evaluate("window.__finto.remoto('UPDATE', { coll: 'impostazioni', id: 'magazzino', data: { lavanderia: { nome: 'PROVA Lavanderia', contatto: '+39 333 1234567', giorni: [], anticipo: 0 } } })"); w(400)
+    # la prova senza una risposta certa: non promette niente, dice di guardare nella posta
+    pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'errore', _stato: 500 }]"); pg.click('[data-act=posta-prova]'); w(600)
+    ok('Non so se la prova è partita' in carta() and 'Riprova a mandare' not in carta(), 'una prova senza risposta certa: «Non so se la prova è partita», senza i pulsanti degli ordini', carta()[-300:])
+    # una chiave incollata con un carattere invisibile non si salva
+    chiamate_prima = len([x for x in chiamate() if x == 'rpc:posta_salva'])
+    pg.click('#posta-chiave'); pg.fill('#posta-chiave', 're_chiave_finta_di_prova_000009\u200b'); pg.click('[data-act=posta-salva]'); w(400)
+    ok('non sembra una chiave completa' in toast() and len([x for x in chiamate() if x == 'rpc:posta_salva']) == chiamate_prima, 'una chiave con un carattere invisibile non si salva, e lo dice', toast())
+    pg.fill('#posta-chiave', '')
     pg.evaluate("window.__finto.postaMetti('')"); pg.evaluate('leggiPosta(true)'); w(300)
     # uscendo dalle Impostazioni una chiave scritta e non salvata si dimentica
     pg.click('#posta-chiave'); pg.fill('#posta-chiave', 're_non_salvata_00000000000001'); pg.dispatch_event('#posta-chiave', 'input')

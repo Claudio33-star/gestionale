@@ -140,7 +140,11 @@ document.addEventListener('click', async e => {
   /* L'ordine alla lavanderia, la lista della spesa, quello che deve arrivare; da Oggi, il magazzino della struttura che ha qualcosa da fare. */
   if (act === 'mag-ordine') { magApriOrdine(t.dataset.v); return; }
   if (act === 'mag-copia') { await magCopiaMsg(); return; }
-  if (act === 'mag-segna') { await magSalva('segna'); return; }
+  if (act === 'mag-segna') {
+    /* Un invio in dubbio, con un altro ordine segnato intanto per lo stesso giorno: la copia nella posta potrebbe essere di quello. Secondo tocco. */
+    const f = ui.mag.foglio; if (f && f.invio && f.invio.dubbio && postaAltri(f).length && !confermaDue(t, 'mag-segna:' + f.invio.id, 'Sì, segnalo lo stesso')) return;
+    await magSalva('segna'); return;
+  }
   if (act === 'mag-lascia') { const f = ui.mag.foglio; if (f && f.invio && f.invio.dubbio && !f.inCorso && confermaDue(t, 'mag-lascia', 'Sì, lascia perdere')) postaLascia(f); return; }
   if (act === 'mag-spunta') { const sid = magSid(); (ui.mag.spesa[sid] || (ui.mag.spesa[sid] = {}))[t.dataset.id] = !t.checked; render(); return; }
   if (act === 'mag-comprati') { await magComprati(); return; }
