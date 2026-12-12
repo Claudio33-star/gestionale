@@ -134,6 +134,22 @@ with sync_playwright() as p:
     ok(pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0, 'risposta persa: appena l\'ordine compare segnato, l\'invio incerto è dimenticato', pg.evaluate('JSON.stringify(ui.mag.invii)'))
     pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
     ok(aperta() and 'risposta certa' not in foglio() and bottone() == 'Manda l\'ordine', 'risposta persa e ordine poi annullato: riaprendo il foglio è un ordine nuovo, non un «riprova»', foglio()[:200])
+    # lo stesso mentre si guarda un'altra sezione: l'ordine segnato arriva e viene annullato mentre si è in Oggi (il Magazzino non si
+    # ridisegna, quindi non c'è il suo elenco degli invii in sospeso a fare pulizia): tornando, il foglio è un ordine nuovo
+    pg.evaluate("window.__postaZitto = true; window.__postaEsiti = [{ ok: false, motivo: 'servizio', daVerificare: true, _scrivi: true }]")
+    pg.click('#mag-form [type=submit]'); w(450); pg.click('#mag-form [type=submit]'); w(800)
+    altrove = (postate() or [{}])[-1]
+    pg.evaluate("window.__postaZitto = false")
+    ok(aperta() and bottone() == 'Riprova a mandare' and pg.evaluate('Object.keys(ui.mag.invii || {}).join()') == altrove.get('id'), 'in un\'altra sezione: prima, l\'invio è incerto', bottone())
+    pg.click('#mag-form [data-act=dlg-chiudi] >> nth=-1'); w(500)
+    pg.evaluate("location.hash = '#oggi'"); w(500)
+    pg.evaluate("window.__finto.remoto('UPDATE', window.__finto.docs().find(r => r.coll === 'ordini' && r.id === %s))" % json.dumps(altrove['id'])); w(500)
+    pg.evaluate("window.__finto.remoto('DELETE', { coll: 'ordini', id: %s, data: {} })" % json.dumps(altrove['id'])); w(500)
+    ok(pg.evaluate('Object.keys(ui.mag.invii || {}).length') == 0 and pg.evaluate("localStorage.getItem('gestionale-invii') || '{}'") == '{}',
+       'in un\'altra sezione: l\'ordine segnato che arriva fa dimenticare l\'invio incerto, anche nella memoria del browser', pg.evaluate('JSON.stringify(ui.mag.invii)'))
+    pg.evaluate("location.hash = '#magazzino'"); w(600)
+    pg.click('.mg-ordine [data-act=mag-ordine]'); w(450)
+    ok(aperta() and 'risposta certa' not in foglio() and bottone() == 'Manda l\'ordine', 'in un\'altra sezione: tornando nel Magazzino, il foglio è un ordine nuovo, non un «riprova»', foglio()[:200])
 
     # ----- Esito certo: non è partito niente; si può correggere, e il prossimo invio è un ordine nuovo (con la sua conferma) -----
     pg.evaluate("window.__postaEsiti = [{ ok: false, motivo: 'dominio' }]")
